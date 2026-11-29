@@ -46,4 +46,31 @@ public sealed class InMemoryUserMemoryStore : IUserMemoryStore
                 .ToList());
         }
     }
+
+    public Task DeleteAllAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (sync)
+        {
+            entries.RemoveAll(entry => entry.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task ReplaceAllAsync(
+        string userId,
+        IReadOnlyList<UserMemoryEntry> replacements,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (sync)
+        {
+            entries.RemoveAll(entry => entry.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase));
+            entries.AddRange(replacements.Where(entry =>
+                entry.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return Task.CompletedTask;
+    }
 }

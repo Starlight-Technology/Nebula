@@ -26,4 +26,11 @@ public interface IUserMemoryStore
         string userId,
         int limit = 40,
         CancellationToken cancellationToken = default);
+
+    Task DeleteAllAsync(string userId, CancellationToken cancellationToken = default);
+
+    Task ReplaceAllAsync(
+        string userId,
+        IReadOnlyList<UserMemoryEntry> entries,
+        CancellationToken cancellationToken = default);
 }

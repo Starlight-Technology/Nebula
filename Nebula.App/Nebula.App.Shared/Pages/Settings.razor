@@ -1,7 +1,18 @@
 @page "/settings"
+@using Nebula.Agent.Application
+@using Nebula.Core.Identity
+@using Nebula.Core.Memory
+@using Nebula.Services.Identity
 @implements IDisposable
 @inject NebulaWorkspaceState WorkspaceState
 @inject NavigationManager NavigationManager
+@inject Nebula.Services.Identity.NebulaIdentityService IdentityService
+@inject Nebula.Services.Identity.NebulaOperatorDataService OperatorDataService
+@inject NebulaSemanticMemoryService SemanticMemoryService
+@inject NebulaProceduralMemoryService ProceduralMemoryService
+@inject NebulaEpisodeConsolidationService EpisodeConsolidationService
+@inject NebulaAutobiographicalMemoryService AutobiographicalMemoryService
+@inject Microsoft.JSInterop.IJSRuntime JSRuntime
 
 <CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
     <section class="nebula-screen-header">
@@ -64,6 +75,348 @@
 
     <div class="nebula-settings-layout">
         <main class="nebula-settings-main">
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Identidade, presenca e dados pessoais</h3>
+                        <p>A identidade estavel e editavel fica separada das preferencias aprendidas. A presenca abaixo descreve atividade operacional registrada; nao representa sentimentos ou consciencia.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field">
+                            <span>Nome do Nebula</span>
+                            <input @bind="identityName" maxlength="120" />
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Idioma da identidade</span>
+                            <input @bind="identityLanguage" maxlength="32" />
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Proposito</span>
+                            <textarea @bind="identityPurpose" rows="2" maxlength="2000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Biografia operacional</span>
+                            <textarea @bind="identityBiography" rows="3" maxlength="4000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Principios (um por linha)</span>
+                            <textarea @bind="identityPrinciplesText" rows="4" maxlength="4000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Limites (um por linha)</span>
+                            <textarea @bind="identityBoundariesText" rows="4" maxlength="4000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Estilo de comunicacao</span>
+                            <input @bind="identityCommunicationStyle" maxlength="256" />
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Preferencias estaveis (uma por linha)</span>
+                            <textarea @bind="identityPreferencesText" rows="3" maxlength="4000"></textarea>
+                            <small>Preferencias aprendidas no uso continuam na secao separada de memoria do usuario.</small>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Relacoes importantes autorizadas (uma por linha: rotulo | descricao)</span>
+                            <textarea @bind="identityRelationshipsText"
+                                      @bind:after="OnRelationshipsTextChanged"
+                                      rows="3"
+                                      maxlength="4000"></textarea>
+                        </label>
+                        @if (!string.IsNullOrWhiteSpace(identityRelationshipsText))
+                        {
+                            <label class="nebula-settings-option nebula-settings-option--wide">
+                                <input type="checkbox" @bind="relationshipsAuthorized" />
+                                Confirmo que cada relacao listada foi autorizada pelo operador.
+                            </label>
+                        }
+                    </div>
+
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="LoadOperatorDataAsync">
+                            Recarregar estado
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="SaveIdentityAsync">
+                            Salvar identidade
+                        </CoronaButton>
+                    </CoronaStack>
+
+                    @if (operatorSnapshot?.Presence is { } currentPresence)
+                    {
+                        <div class="nebula-info-panel">
+                            <p class="nebula-info-panel__title">Presenca atual: @currentPresence.Status</p>
+                            <p>@(currentPresence.CurrentActivity ?? "Sem atividade em andamento") — @currentPresence.Reason</p>
+                            <small>Atualizada em @currentPresence.ChangedAt.ToLocalTime().ToString("g"). Contexto: @currentPresence.Context</small>
+                        </div>
+                    }
+                    else
+                    {
+                        <small>Sem estado de presenca registrado.</small>
+                    }
+
+                    <div class="nebula-section-title">
+                        <h4>Revisar, exportar, importar ou apagar</h4>
+                        <p>A exportacao inclui manifesto, presenca, preferencias e memorias episodicas, semanticas e procedimentais deste usuario. Na importacao, fatos e playbooks voltam para revisao; apagar remove esses dados e mantem somente metadados de auditoria.</p>
+                    </div>
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="ExportOperatorDataAsync">
+                            Exportar JSON
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Warning"
+                                      Disabled="@(isManagingOperatorData || string.IsNullOrWhiteSpace(operatorJson))"
+                                      OnClick="ImportOperatorDataAsync">
+                            Importar JSON
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Danger"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="DeleteOperatorDataAsync">
+                            Apagar identidade e preferencias
+                        </CoronaButton>
+                    </CoronaStack>
+                    <label class="nebula-settings-field nebula-settings-field--wide">
+                        <span>Arquivo JSON de exportacao/importacao</span>
+                        <textarea @bind="operatorJson" rows="10" maxlength="1000000" spellcheck="false"></textarea>
+                    </label>
+
+                    @if (operatorSnapshot is not null)
+                    {
+                        <details>
+                            <summary>Preferencias aprendidas deste usuario (@operatorSnapshot.UserPreferences.Count)</summary>
+                            @if (operatorSnapshot.UserPreferences.Count == 0)
+                            {
+                                <p>Nenhuma preferencia aprendida armazenada.</p>
+                            }
+                            else
+                            {
+                                <ul>
+                                    @foreach (var preference in operatorSnapshot.UserPreferences)
+                                    {
+                                        <li><strong>@preference.Kind / @preference.Key:</strong> @preference.Value</li>
+                                    }
+                                </ul>
+                            }
+                        </details>
+                        <details>
+                            <summary>Auditoria recente (@(operatorSnapshot.Audit?.Count ?? 0))</summary>
+                            @foreach (var auditEvent in operatorSnapshot.Audit ?? [])
+                            {
+                                <p><strong>@auditEvent.Kind</strong> — @auditEvent.OccurredAt.ToLocalTime().ToString("g") — @auditEvent.Source</p>
+                            }
+                        </details>
+                        <details>
+                            <summary>Episodios recentes (mostrando ate 50 de @(operatorSnapshot.Episodes?.Count ?? 0))</summary>
+                            @foreach (var episode in (operatorSnapshot.Episodes ?? []).Take(50))
+                            {
+                                <div class="nebula-info-panel">
+                                    <p class="nebula-info-panel__title">@episode.OccurredAt.ToLocalTime().ToString("g") — @episode.Objective</p>
+                                    <p><strong>Observação:</strong> @episode.Observation</p>
+                                    <small>Fonte: @episode.Provenance · confiança @episode.Confidence.ToString("F2") · workspace @episode.Workspace · conversa @episode.ConversationId</small>
+                                    <small>Evidências: @string.Join("; ", episode.Evidence)</small>
+                                    <label class="nebula-settings-field nebula-settings-field--wide">
+                                        <span>Corrigir ação observada</span>
+                                        <textarea @bind="episodeActionEdits[episode.Id]" rows="2" maxlength="4000"></textarea>
+                                    </label>
+                                    <label class="nebula-settings-field nebula-settings-field--wide">
+                                        <span>Corrigir resultado</span>
+                                        <textarea @bind="episodeOutcomeEdits[episode.Id]" rows="2" maxlength="2000"></textarea>
+                                    </label>
+                                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                        <CoronaButton Size="CoronaComponentSize.Small" Color="CoronaColorSemantic.Warning"
+                                                      Disabled="@isManagingOperatorData"
+                                                      OnClick="@(() => CorrectEpisodeAsync(episode.Id))">
+                                            Salvar correção
+                                        </CoronaButton>
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Danger" Disabled="@isManagingOperatorData"
+                                                      OnClick="@(() => ForgetEpisodeAsync(episode.Id))">
+                                            Esquecer episódio
+                                        </CoronaButton>
+                                    </CoronaStack>
+                                </div>
+                            }
+                        </details>
+                        <details>
+                            <summary>Memorias semanticas armazenadas (@(operatorSnapshot.SemanticMemories?.Count ?? 0))</summary>
+                            @foreach (var fact in operatorSnapshot.SemanticMemories ?? [])
+                            {
+                                <div class="nebula-info-panel">
+                                    <p><strong>@fact.Status — @fact.Scope:</strong> @fact.Statement</p>
+                                    <small>Tipo: @fact.Kind · @(fact.Sensitivity == NebulaMemorySensitivity.Sensitive ? "Sensível (nunca recuperado automaticamente)" : "Sensibilidade normal")</small><br />
+                                    <small>Fonte: @fact.Provenance · episódios @string.Join(", ", fact.EffectiveSourceEpisodeIds) · confiança @fact.Confidence.ToString("F2") · validado em @(fact.LastValidatedAt?.ToLocalTime().ToString("g") ?? "nunca")</small>
+                                    <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                                  Color="CoronaColorSemantic.Danger" Disabled="@isManagingOperatorData"
+                                                  OnClick="@(() => ForgetSemanticMemoryAsync(fact.Id))">
+                                        Esquecer fato
+                                    </CoronaButton>
+                                </div>
+                            }
+                        </details>
+                        <details>
+                            <summary>Playbooks armazenados (@(operatorSnapshot.ProceduralMemories?.Count ?? 0))</summary>
+                            @foreach (var procedure in operatorSnapshot.ProceduralMemories ?? [])
+                            {
+                                <div class="nebula-info-panel">
+                                    <p><strong>@procedure.Status — @procedure.Name</strong></p>
+                                    <p>@string.Join(" → ", procedure.Steps)</p>
+                                    <small>Risco @procedure.Risk · v@procedure.Version · @(procedure.Sensitivity == NebulaMemorySensitivity.Sensitive ? "Sensível (nunca recuperado automaticamente)" : "Sensibilidade normal") · episódios @string.Join(", ", procedure.SourceEpisodeIds) · evidências @string.Join("; ", procedure.Evidence)</small>
+                                    <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                                  Color="CoronaColorSemantic.Danger" Disabled="@isManagingOperatorData"
+                                                  OnClick="@(() => ForgetProceduralMemoryAsync(procedure.Id))">
+                                        Esquecer playbook
+                                    </CoronaButton>
+                                </div>
+                            }
+                        </details>
+                    }
+
+                    <div class="nebula-section-title">
+                        <h4>Memorias semanticas para confirmar</h4>
+                        <p>Resultados de tarefas viram propostas, nunca fatos ativos por conta propria. Apenas itens confirmados podem voltar ao planner e precisam ser revalidados apos 90 dias.</p>
+                    </div>
+                    @if (semanticMemoryProposals.Count == 0)
+                    {
+                        <small>Nenhuma proposta aguardando confirmacao.</small>
+                    }
+                    else
+                    {
+                        @foreach (var proposal in semanticMemoryProposals)
+                        {
+                            <div class="nebula-info-panel">
+                                <p class="nebula-info-panel__title">@(proposal.Status switch { NebulaSemanticMemoryStatus.Conflicted => "Conflito detectado", NebulaSemanticMemoryStatus.NeedsRevalidation => "Revalidacao necessaria", _ => "Proposta" }) — @proposal.Scope</p>
+                                <p>@proposal.Statement</p>
+                                <small>Tipo: @proposal.Kind · @(proposal.Sensitivity == NebulaMemorySensitivity.Sensitive ? "Sensível (nunca recuperado automaticamente)" : "Sensibilidade normal")</small><br />
+                                <small>Confianca observada: @proposal.Confidence.ToString("F2") · Fonte: @proposal.Provenance · Episodios: @string.Join(", ", proposal.EffectiveSourceEpisodeIds)</small>
+                                @if (proposal.Status == NebulaSemanticMemoryStatus.Conflicted)
+                                {
+                                    <p><strong>Os episódios de origem têm resultados conflitantes.</strong> Revise a consolidação; a confirmação só é aceita quando o conflito não se aplica mais.</p>
+                                }
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                    @if (proposal.Status == NebulaSemanticMemoryStatus.Conflicted)
+                                    {
+                                        <CoronaButton Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Warning"
+                                                      Disabled="@isManagingOperatorData"
+                                                      OnClick="@(() => ResolveSemanticConflictAsync(proposal.Id))">
+                                            Resolver e confirmar
+                                        </CoronaButton>
+                                    }
+                                    else
+                                    {
+                                        <CoronaButton Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Success"
+                                                      Disabled="@isManagingOperatorData"
+                                                      OnClick="@(() => ReviewSemanticMemoryAsync(proposal.Id, confirm: true))">
+                                            @(proposal.Status == NebulaSemanticMemoryStatus.NeedsRevalidation ? "Revalidar para este workspace" : "Confirmar para este workspace")
+                                        </CoronaButton>
+                                    }
+                                    <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                  Size="CoronaComponentSize.Small"
+                                                  Color="CoronaColorSemantic.Danger"
+                                                  Disabled="@isManagingOperatorData"
+                                                  OnClick="@(() => ReviewSemanticMemoryAsync(proposal.Id, confirm: false))">
+                                        Rejeitar proposta
+                                    </CoronaButton>
+                                </CoronaStack>
+                            </div>
+                        }
+                    }
+
+                    <div class="nebula-section-title">
+                        <h4>Playbooks para revisar</h4>
+                        <p>Playbooks vêm de execuções concluídas com evidências. A confirmação é necessária antes do recall; cada etapa continua sujeita à política de segurança e aprovação atual.</p>
+                    </div>
+                    @if (proceduralMemoryProposals.Count == 0)
+                    {
+                        <small>Nenhum playbook aguardando revisão.</small>
+                    }
+                    else
+                    {
+                        @foreach (var procedure in proceduralMemoryProposals)
+                        {
+                            <div class="nebula-info-panel">
+                                <p class="nebula-info-panel__title">@(procedure.Status == NebulaProceduralMemoryStatus.NeedsRevalidation ? "Revalidação necessária" : "Proposta") — @procedure.Name</p>
+                                <p><strong>Pré-condições:</strong> @string.Join("; ", procedure.Preconditions)</p>
+                                <p><strong>Etapas:</strong> @string.Join(" → ", procedure.Steps)</p>
+                                <p><strong>Risco:</strong> @procedure.Risk — @string.Join("; ", procedure.RiskNotes)</p>
+                                <small>Versão @procedure.Version · confiança @procedure.Confidence.ToString("F2") · @(procedure.Sensitivity == NebulaMemorySensitivity.Sensitive ? "Sensível (nunca recuperado automaticamente)" : "Sensibilidade normal") · episódios: @string.Join(", ", procedure.SourceEpisodeIds) · evidências: @string.Join("; ", procedure.Evidence)</small>
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                    <CoronaButton Size="CoronaComponentSize.Small" Color="CoronaColorSemantic.Success"
+                                                  Disabled="@isManagingOperatorData"
+                                                  OnClick="@(() => ReviewProceduralMemoryAsync(procedure.Id, confirm: true))">
+                                        @(procedure.Status == NebulaProceduralMemoryStatus.NeedsRevalidation ? "Revalidar" : "Confirmar playbook")
+                                    </CoronaButton>
+                                    <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                                  Color="CoronaColorSemantic.Danger" Disabled="@isManagingOperatorData"
+                                                  OnClick="@(() => ReviewProceduralMemoryAsync(procedure.Id, confirm: false))">
+                                        Rejeitar playbook
+                                    </CoronaButton>
+                                </CoronaStack>
+                            </div>
+                        }
+                    }
+
+                    <div class="nebula-section-title">
+                        <h4>Consolidar e comparar episodios</h4>
+                        <p>A análise textual procura experiências parecidas e resultados possivelmente conflitantes neste workspace. Os sinais são heurísticos, não alteram memórias e precisam de revisão humana.</p>
+                    </div>
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="AnalyzeEpisodeConsolidationAsync">
+                            Analisar episodios recentes
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Disabled="@isManagingOperatorData"
+                                      OnClick="ProposeSynthesizedConceptsAsync">
+                            Gerar conceitos sintetizados
+                        </CoronaButton>
+                    </CoronaStack>
+                    @if (episodeConsolidationReport is { } consolidationReport)
+                    {
+                        <div class="nebula-info-panel">
+                            <p class="nebula-info-panel__title">@consolidationReport.EpisodesAnalyzed episodios analisados</p>
+                            @if (consolidationReport.SimilarGroups.Count == 0 && consolidationReport.PotentialConflicts.Count == 0)
+                            {
+                                <small>Nenhum grupo semelhante ou conflito possivel foi encontrado.</small>
+                            }
+                            @foreach (var group in consolidationReport.SimilarGroups.Take(20))
+                            {
+                                <p><strong>Experiencias possivelmente duplicadas (similaridade @group.Similarity.ToString("P0")):</strong> @group.Reason</p>
+                                @foreach (var episode in group.Episodes)
+                                {
+                                    <small>• @episode.OccurredAt.ToLocalTime().ToString("g") — @episode.Objective — @episode.Outcome — @episode.Provenance</small>
+                                }
+                            }
+                            @foreach (var conflict in consolidationReport.PotentialConflicts.Take(20))
+                            {
+                                <p><strong>Possível contradição (revisão humana):</strong> @conflict.Reason</p>
+                                <small>@conflict.First.Objective — @conflict.First.Outcome (@conflict.First.Provenance)</small><br />
+                                <small>@conflict.Second.Objective — @conflict.Second.Outcome (@conflict.Second.Provenance)</small>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(operatorDataFeedback))
+                    {
+                        <small class="nebula-feedback">@operatorDataFeedback</small>
+                    }
+                </section>
+            </CoronaCard>
             <CoronaCard Class="nebula-settings-card">
                 <section class="nebula-tab-panel">
                     <div class="nebula-section-title">
@@ -732,6 +1085,7 @@
     {
         await WorkspaceState.EnsureRuntimeAsync();
         await WorkspaceState.RefreshGitStatusAsync();
+        await LoadOperatorDataAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -754,6 +1108,434 @@
             .OrderBy(model => model, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    private NebulaOperatorDataExport? operatorSnapshot;
+    private IReadOnlyList<NebulaSemanticMemoryFact> semanticMemoryProposals = [];
+    private IReadOnlyList<NebulaProceduralMemory> proceduralMemoryProposals = [];
+    private NebulaEpisodeConsolidationReport? episodeConsolidationReport;
+    private Dictionary<Guid, string> episodeActionEdits = [];
+    private Dictionary<Guid, string> episodeOutcomeEdits = [];
+    private string identityName = "Nebula";
+    private string identityPurpose = string.Empty;
+    private string identityBiography = string.Empty;
+    private string identityPrinciplesText = string.Empty;
+    private string identityBoundariesText = string.Empty;
+    private string identityCommunicationStyle = string.Empty;
+    private string identityLanguage = "pt-BR";
+    private string identityPreferencesText = string.Empty;
+    private string identityRelationshipsText = string.Empty;
+    private bool relationshipsAuthorized;
+    private string operatorJson = string.Empty;
+    private string operatorDataFeedback = string.Empty;
+    private bool isManagingOperatorData;
+
+    private string OperatorUserId => WorkspaceState.UserMemoryUserId;
+
+    private async Task LoadOperatorDataAsync()
+    {
+        try
+        {
+            operatorSnapshot = await OperatorDataService.ReviewAsync(OperatorUserId);
+            semanticMemoryProposals = await SemanticMemoryService.GetProposalsAsync(OperatorUserId);
+            proceduralMemoryProposals = await ProceduralMemoryService.GetReviewQueueAsync(OperatorUserId);
+            episodeActionEdits = (operatorSnapshot.Episodes ?? []).ToDictionary(episode => episode.Id, episode => episode.Action);
+            episodeOutcomeEdits = (operatorSnapshot.Episodes ?? []).ToDictionary(episode => episode.Id, episode => episode.Outcome);
+            var identity = operatorSnapshot.Identity;
+            if (identity is null)
+            {
+                identityName = "Nebula";
+                identityPurpose = "Assistente local-first, transparente e controlavel pelo operador.";
+                identityBiography = "Sistema de software cuja atividade corresponde a processos e evidencias observaveis.";
+                identityPrinciplesText = "Transparencia\nSeguranca\nEvidencias verificaveis";
+                identityBoundariesText = "Curiosidade nao concede permissao.";
+                identityCommunicationStyle = "Claro e direto";
+                identityLanguage = "pt-BR";
+                identityPreferencesText = string.Empty;
+                identityRelationshipsText = string.Empty;
+                relationshipsAuthorized = false;
+            }
+            else
+            {
+                identityName = identity.Name;
+                identityPurpose = identity.Purpose;
+                identityBiography = identity.OperationalBiography;
+                identityPrinciplesText = string.Join(Environment.NewLine, identity.Principles);
+                identityBoundariesText = string.Join(Environment.NewLine, identity.Boundaries);
+                identityCommunicationStyle = identity.CommunicationStyle;
+                identityLanguage = identity.Language;
+                identityPreferencesText = string.Join(Environment.NewLine, identity.Preferences);
+                identityRelationshipsText = string.Join(
+                    Environment.NewLine,
+                    identity.ImportantRelationships.Select(relationship => $"{relationship.Label} | {relationship.Description}"));
+                relationshipsAuthorized = identity.ImportantRelationships.Count > 0;
+            }
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel carregar identidade e presenca: {exception.Message}";
+        }
+    }
+
+    private async Task ReviewSemanticMemoryAsync(Guid factId, bool confirm)
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            if (confirm)
+            {
+                await SemanticMemoryService.ConfirmAsync(OperatorUserId, factId);
+                operatorDataFeedback = "Proposta confirmada; so sera usada no workspace indicado e por ate 90 dias sem revalidacao.";
+            }
+            else
+            {
+                await SemanticMemoryService.RejectAsync(OperatorUserId, factId);
+                operatorDataFeedback = "Proposta rejeitada e removida da fila de revisao.";
+            }
+
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel revisar a proposta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ResolveSemanticConflictAsync(Guid factId)
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            var resolved = await SemanticMemoryService.ResolveConflictedAsync(
+                OperatorUserId, factId, confirm: true);
+            operatorDataFeedback = resolved?.Status == NebulaSemanticMemoryStatus.Confirmed
+                ? "Conflito resolvido; o fato foi confirmado para este workspace."
+                : "O conflito ainda se aplica; revise os episódios antes de confirmar.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel resolver o conflito: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ProposeSynthesizedConceptsAsync()
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            var created = await SemanticMemoryService.ProposeSynthesizedAsync(
+                OperatorUserId,
+                WorkspaceState.ResolvedWorkspace.Root,
+                cancellationToken: CancellationToken.None);
+            operatorDataFeedback = created.Count == 0
+                ? "Nenhum grupo consistente de episodios foi encontrado para sintetizar."
+                : $"{created.Count} conceito(s) sintetizado(s) aguardam confirmacao.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel sintetizar conceitos: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ReviewProceduralMemoryAsync(Guid procedureId, bool confirm)
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            if (confirm)
+            {
+                await ProceduralMemoryService.ConfirmAsync(OperatorUserId, procedureId);
+                operatorDataFeedback = "Playbook confirmado; será usado apenas como orientação neste workspace por até 90 dias sem revalidação.";
+            }
+            else
+            {
+                await ProceduralMemoryService.RejectAsync(OperatorUserId, procedureId);
+                operatorDataFeedback = "Playbook rejeitado e removido da fila de revisão.";
+            }
+
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Não foi possível revisar o playbook: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task AnalyzeEpisodeConsolidationAsync()
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            episodeConsolidationReport = await EpisodeConsolidationService.AnalyzeAsync(
+                OperatorUserId,
+                WorkspaceState.ResolvedWorkspace.Root,
+                cancellationToken: CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel analisar os episodios: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task CorrectEpisodeAsync(Guid episodeId)
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            var corrected = await AutobiographicalMemoryService.CorrectEpisodeAsync(
+                OperatorUserId,
+                episodeId,
+                episodeActionEdits.GetValueOrDefault(episodeId, string.Empty),
+                episodeOutcomeEdits.GetValueOrDefault(episodeId, string.Empty));
+            operatorDataFeedback = corrected is null
+                ? "O episodio nao existe mais ou pertence a outro usuario."
+                : "Episodio corrigido. Memorias derivadas anteriores foram esquecidas e novas propostas aguardam confirmacao.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel corrigir o episodio: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ForgetEpisodeAsync(Guid episodeId)
+    {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "Esquecer este episodio e todas as memorias derivadas dele?"))
+        {
+            return;
+        }
+
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            var deleted = await AutobiographicalMemoryService.ForgetEpisodeAsync(OperatorUserId, episodeId);
+            operatorDataFeedback = deleted
+                ? "Episodio esquecido; fatos e playbooks derivados tambem foram removidos."
+                : "O episodio nao existe mais ou pertence a outro usuario.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel esquecer o episodio: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ForgetSemanticMemoryAsync(Guid factId)
+    {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "Esquecer este fato semantico?"))
+        {
+            return;
+        }
+
+        isManagingOperatorData = true;
+        try
+        {
+            operatorDataFeedback = await AutobiographicalMemoryService.ForgetSemanticMemoryAsync(OperatorUserId, factId)
+                ? "Fato semantico esquecido."
+                : "O fato nao existe mais ou pertence a outro usuario.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel esquecer o fato: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ForgetProceduralMemoryAsync(Guid procedureId)
+    {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "Esquecer este playbook?"))
+        {
+            return;
+        }
+
+        isManagingOperatorData = true;
+        try
+        {
+            operatorDataFeedback = await AutobiographicalMemoryService.ForgetProceduralMemoryAsync(OperatorUserId, procedureId)
+                ? "Playbook esquecido."
+                : "O playbook nao existe mais ou pertence a outro usuario.";
+            await LoadOperatorDataAsync();
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel esquecer o playbook: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task SaveIdentityAsync()
+    {
+        isManagingOperatorData = true;
+        operatorDataFeedback = string.Empty;
+        try
+        {
+            var relationships = new List<AuthorizedRelationship>();
+            foreach (var line in SplitLines(identityRelationshipsText))
+            {
+                if (!relationshipsAuthorized)
+                {
+                    throw new InvalidOperationException("Confirme a autorizacao explicita de cada relacao antes de salvar.");
+                }
+
+                var parts = line.Split('|', 2, StringSplitOptions.TrimEntries);
+                if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
+                {
+                    throw new InvalidOperationException("Use o formato rotulo | descricao para cada relacao.");
+                }
+
+                relationships.Add(new AuthorizedRelationship(parts[0], parts[1], IsAuthorized: true));
+            }
+
+            var manifest = new NebulaIdentityManifest(
+                NebulaIdentityManifest.CurrentSchemaVersion,
+                identityName.Trim(),
+                identityPurpose.Trim(),
+                identityBiography.Trim(),
+                SplitLines(identityPrinciplesText),
+                SplitLines(identityBoundariesText),
+                identityCommunicationStyle.Trim(),
+                identityLanguage.Trim(),
+                SplitLines(identityPreferencesText),
+                relationships,
+                DateTimeOffset.UtcNow);
+            await IdentityService.SaveIdentityAsync(manifest);
+            await LoadOperatorDataAsync();
+            operatorDataFeedback = "Identidade salva e registrada na auditoria.";
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel salvar a identidade: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ExportOperatorDataAsync()
+    {
+        isManagingOperatorData = true;
+        try
+        {
+            operatorJson = await OperatorDataService.ExportJsonAsync(OperatorUserId);
+            operatorDataFeedback = "Exportacao pronta. Copie o JSON para um local protegido.";
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel exportar os dados: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task ImportOperatorDataAsync()
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>(
+            "confirm",
+            "Importar este arquivo substituira as preferencias aprendidas deste usuario e atualizara a identidade. Continuar?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        isManagingOperatorData = true;
+        try
+        {
+            await OperatorDataService.ImportJsonAsync(OperatorUserId, operatorJson);
+            await LoadOperatorDataAsync();
+            operatorDataFeedback = "Dados importados e validados.";
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"A importacao foi rejeitada: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private async Task DeleteOperatorDataAsync()
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>(
+            "confirm",
+            "Apagar identidade, presenca e preferencias aprendidas deste usuario? A trilha de auditoria sem conteudo pessoal sera mantida.");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        isManagingOperatorData = true;
+        try
+        {
+            await OperatorDataService.DeleteOperatorDataAsync(OperatorUserId);
+            WorkspaceState.UserLanguagePreference = "pt-BR";
+            WorkspaceState.UserDetailPreference = "normal";
+            WorkspaceState.UserAutonomyPreference = "normal";
+            WorkspaceState.UserStylePreference = "direto";
+            operatorJson = string.Empty;
+            await LoadOperatorDataAsync();
+            operatorDataFeedback = "Identidade, presenca e preferencias aprendidas foram apagadas.";
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel apagar os dados: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOperatorData = false;
+        }
+    }
+
+    private static IReadOnlyList<string> SplitLines(string text) =>
+        text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void OnRelationshipsTextChanged() => relationshipsAuthorized = false;
 
     private string GetProviderClass(string providerKey)
     {

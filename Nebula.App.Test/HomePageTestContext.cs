@@ -7,12 +7,17 @@ using Corona.Theming;
 using Microsoft.Extensions.DependencyInjection;
 
 using Nebula.Agent;
+using Nebula.Agent.Application;
 using Nebula.App.Shared.Pages;
 using Nebula.App.Shared.Setup;
 using Nebula.App.Shared.State;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
+using Nebula.Core.Identity;
+using Nebula.Core.Memory;
 using Nebula.Llama.Client;
+using Nebula.Services.Identity;
+using Nebula.Services.Memory;
 
 namespace Nebula.App.Test;
 
@@ -44,6 +49,17 @@ public abstract class HomePageTestContext : BunitContext
             SandboxModeFloor = sandboxModeFloor
         });
         Services.AddScoped<NebulaWorkspaceState>();
+        Services.AddSingleton<INebulaStateStore, InMemoryNebulaStateStore>();
+        Services.AddSingleton<INebulaEpisodeStore, InMemoryNebulaEpisodeStore>();
+        Services.AddSingleton<INebulaSemanticMemoryStore, InMemoryNebulaSemanticMemoryStore>();
+        Services.AddSingleton<INebulaProceduralMemoryStore, InMemoryNebulaProceduralMemoryStore>();
+        Services.AddSingleton<IUserMemoryStore, InMemoryUserMemoryStore>();
+        Services.AddSingleton<NebulaIdentityService>();
+        Services.AddSingleton<NebulaOperatorDataService>();
+        Services.AddSingleton<NebulaSemanticMemoryService>();
+        Services.AddSingleton<NebulaProceduralMemoryService>();
+        Services.AddSingleton<NebulaEpisodeConsolidationService>();
+        Services.AddSingleton<NebulaAutobiographicalMemoryService>();
 
         var module = JSInterop.SetupModule("./_content/Nebula.App.Shared/nebula-runtime.js");
         module

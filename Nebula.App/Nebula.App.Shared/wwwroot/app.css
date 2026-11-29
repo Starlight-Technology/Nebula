@@ -429,6 +429,28 @@ pre {
     color: var(--nebula-text);
 }
 
+.nebula-settings-field--wide {
+    grid-column: 1 / -1;
+}
+
+.nebula-settings-field input,
+.nebula-settings-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 2.75rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--nebula-border);
+    border-radius: 6px;
+    background: rgba(7, 8, 9, 0.86);
+    color: var(--nebula-text);
+    font: inherit;
+}
+
+.nebula-settings-field textarea {
+    resize: vertical;
+    line-height: 1.45;
+}
+
 .nebula-settings-field small,
 .nebula-settings-option small {
     color: var(--nebula-muted);

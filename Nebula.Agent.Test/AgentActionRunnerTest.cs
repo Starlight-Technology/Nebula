@@ -7,6 +7,7 @@ using Nebula.Core.Agent;
 using Nebula.Core.Configuration;
 using Nebula.Core.Commands;
 using Nebula.Core.Execution;
+using Nebula.Core.Identity;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
@@ -16,11 +17,55 @@ using Nebula.Llama.Client;
 using Nebula.Runner;
 using Nebula.Services.Projects;
 using Nebula.Services.Safety;
+using Nebula.Services.Identity;
 
 namespace Nebula.Agent.Test;
 
 public sealed class AgentActionRunnerTest
 {
+    [Fact]
+    public async Task generate_next_step_must_include_scoped_episodic_recall_with_provenance()
+    {
+        string? capturedPrompt = null;
+        var llamaClientMock = CreateLlamaClientMock();
+        llamaClientMock
+            .Setup(client => client.GetStructuredResponseAsync(
+                It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object?, CancellationToken>((prompt, _, _) => capturedPrompt = prompt)
+            .ReturnsAsync(ActionDecision("Use the previous migration evidence.", "Inspect migration", "ls"));
+        var store = new InMemoryNebulaEpisodeStore();
+        var conversationId = Guid.NewGuid();
+        var workspace = Path.Combine(Path.GetTempPath(), "nebula-episode-recall-prompt");
+        var episode = new NebulaAutobiographicalEpisode(
+            Guid.NewGuid(), "operator-a", conversationId, Guid.NewGuid(), DateTimeOffset.UtcNow,
+            workspace, "PostgreSQL migration restart validation", "Applied migration",
+            "The episode store recovered the migration", "Restart persistence was verified",
+            ["user", "nebula"], ["evidence:restart-check"], 0.95, "agent-run:verified-source",
+            DateTimeOffset.UtcNow.AddDays(30));
+        var unrelated = episode with { Id = Guid.NewGuid(), UserId = "operator-b" };
+        await store.SaveIfAbsentAsync(episode);
+        await store.SaveIfAbsentAsync(unrelated);
+        var runner = CreateRunner(
+            llamaClientMock,
+            runtimeSettings: new NebulaRuntimeSettings { UserId = "operator-a" },
+            episodeRecallService: new NebulaEpisodeRecallService(store));
+
+        await runner.GenerateNextStepAsync(new AgentActionDecisionRequest
+        {
+            Objective = "PostgreSQL migration restart",
+            ConversationId = conversationId,
+            WorkspaceRoot = workspace,
+            StepNumber = 1
+        });
+
+        Assert.NotNull(capturedPrompt);
+        Assert.Contains("Relevant past episodes", capturedPrompt);
+        Assert.Contains("agent-run:verified-source", capturedPrompt);
+        Assert.Contains("Evidence references: evidence:restart-check", capturedPrompt);
+        Assert.Contains("Why this episode matched", capturedPrompt);
+        Assert.DoesNotContain("operator-b", capturedPrompt);
+    }
+
     [Fact]
     public async Task generate_next_step_async_must_use_os_specific_shell_guidance_for_linux()
     {
@@ -4740,6 +4785,7 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
         IPortDetectionService? portDetectionService = null,
         ISmokeTestService? smokeTestService = null,
         IScreenshotService? screenshotService = null,
+        NebulaEpisodeRecallService? episodeRecallService = null,
         bool useTestPolicyEngines = false)
     {
         return new AgentActionRunner(
@@ -4768,7 +4814,8 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
             environmentValidator: environmentValidator,
             portDetectionService: portDetectionService,
             smokeTestService: smokeTestService,
-            screenshotService: screenshotService);
+            screenshotService: screenshotService,
+            episodeRecallService: episodeRecallService);
     }
 
     private static IDeterministicVerificationService CreateDeterministicVerificationService(

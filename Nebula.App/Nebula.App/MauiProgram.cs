@@ -22,6 +22,7 @@ using Nebula.Core.Background;
 using Nebula.Core.Commands;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
+using Nebula.Core.Identity;
 using Nebula.Core.Learning;
 using Nebula.Core.MachineLearning;
 using Nebula.Core.Memory;
@@ -38,6 +39,7 @@ using Nebula.Services.Learning;
 using Nebula.Services.Operations;
 using Nebula.Services.Projects;
 using Nebula.Services.Safety;
+using Nebula.Services.Identity;
 
 namespace Nebula.App;
 
@@ -366,6 +368,21 @@ builder.Services.AddHttpClient();
 builder.Services.AddScoped<IWorkspaceMemoryStore, PostgresWorkspaceMemoryStore>();
         builder.Services.AddScoped<WorkspaceMemoryService>();
         builder.Services.AddScoped<IUserMemoryStore, PostgresUserMemoryStore>();
+        builder.Services.AddScoped<PostgresNebulaStateStore>();
+        builder.Services.AddScoped<INebulaStateStore>(provider => provider.GetRequiredService<PostgresNebulaStateStore>());
+        builder.Services.AddScoped<NebulaIdentityService>();
+        builder.Services.AddScoped<NebulaOperatorDataService>();
+        builder.Services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
+        builder.Services.AddScoped<NebulaObjectiveService>();
+        builder.Services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
+        builder.Services.AddScoped<NebulaEpisodeMemoryService>();
+        builder.Services.AddScoped<NebulaEpisodeRecallService>();
+        builder.Services.AddScoped<NebulaEpisodeConsolidationService>();
+        builder.Services.AddScoped<INebulaSemanticMemoryStore, PostgresNebulaSemanticMemoryStore>();
+        builder.Services.AddScoped<NebulaSemanticMemoryService>();
+        builder.Services.AddScoped<INebulaProceduralMemoryStore, PostgresNebulaProceduralMemoryStore>();
+        builder.Services.AddScoped<NebulaProceduralMemoryService>();
+        builder.Services.AddScoped<NebulaAutobiographicalMemoryService>();
         builder.Services.AddScoped<ISandboxSettingsStore, PostgresSandboxSettingsStore>();
         builder.Services.AddScoped<IUserMemoryService, UserMemoryService>();
         builder.Services.AddScoped<IKnowledgeSearchService, KnowledgeSearchService>();
@@ -442,6 +459,10 @@ builder.Services.AddScoped<IWorkspaceMemoryStore, PostgresWorkspaceMemoryStore>(
     portDetectionService: provider.GetService<IPortDetectionService>(),
     smokeTestService: provider.GetService<ISmokeTestService>(),
     screenshotService: provider.GetService<IScreenshotService>(),
+    episodeMemoryService: provider.GetRequiredService<NebulaEpisodeMemoryService>(),
+    episodeRecallService: provider.GetRequiredService<NebulaEpisodeRecallService>(),
+    semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
+    proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>(),
     resultValidator: provider.GetService<IResultValidator>()));
         builder.Services.AddScoped<IManager>(provider => new Manager(
             provider.GetRequiredService<ILlamaClient>(),

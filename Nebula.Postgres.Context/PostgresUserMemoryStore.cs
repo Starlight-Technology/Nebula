@@ -49,6 +49,30 @@ public sealed class PostgresUserMemoryStore(PostgresContext context)
         return entities.Select(Map).ToList();
     }
 
+    public async Task DeleteAllAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var entries = await context.UserMemoryEntries
+            .Where(entry => entry.UserId == userId)
+            .ToListAsync(cancellationToken);
+        context.UserMemoryEntries.RemoveRange(entries);
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task ReplaceAllAsync(
+        string userId,
+        IReadOnlyList<UserMemoryEntry> replacements,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await context.UserMemoryEntries
+            .Where(entry => entry.UserId == userId)
+            .ToListAsync(cancellationToken);
+        context.UserMemoryEntries.RemoveRange(existing);
+        context.UserMemoryEntries.AddRange(replacements
+            .Where(entry => entry.UserId == userId)
+            .Select(Map));
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
     private static UserMemoryEntryEntity Map(
         UserMemoryEntry entry) =>
         new()

@@ -10,7 +10,7 @@ Objetivo: transformar o Nebula de um assistente local-first e agente de desenvol
 - `[~]` Parcial: existe codigo/servico/UI, mas falta wiring, teste, enforcement ou prova E2E.
 - `[ ]` Planejado ou nao encontrado no codigo atual.
 
-Ultima reconciliacao documental: 2026-11-27. Inspecao remota do branch `master`, de `README.md`, `AGENTS.md`, estrutura dos projetos e `plan.md`. Nenhum build ou teste foi executado nesta reconciliacao; status existentes foram preservados e nao equivalem a validacao de runtime.
+Ultima reconciliacao documental: 2026-11-28. A Fase 13 e os incrementos de memoria episodica, recuperacao, memoria semantica, conceitos sintetizados, bloqueio de conflitos, classificacao de sensibilidade e playbooks procedimentais da Fase 14 foram validados com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
 
 ## Principios
 
@@ -162,29 +162,29 @@ Ultima reconciliacao documental: 2026-11-27. Inspecao remota do branch `master`,
 
 > Objetivo: estabelecer quem e o Nebula e garantir que sua identidade sobreviva a reinicios, atualizacoes e trocas de modelo. Esta fase cria a base sem alegar consciencia, sentimentos biologicos ou vontade independente.
 
-- [ ] Definir um manifesto de identidade versionado e editavel (Nebula.Identity): nome, proposito, biografia operacional, principios, limites, estilo de comunicacao, idioma, preferencias e relacoes importantes autorizadas pelo usuario.
-- [ ] Separar identidade estavel, preferencias aprendidas, estado momentaneo e memoria autobiografica; nao misturar tudo em um prompt gigante.
-- [ ] Criar um modelo persistente de estado do ser: NebulaPresenceState com status (idle, thinking, researching, working, resting, waiting_for_user, blocked, offline), atividade atual, contexto, timestamps e motivo da transicao.
-- [ ] Criar contratos de dominio em Nebula.Core para identidade, estado, eventos de vida, objetivos, consentimentos e preferencias; manter LLMs e UI fora do dominio.
-- [ ] Persistir identidade e estado no PostgreSQL, com migrations idempotentes, indices, versionamento e auditoria. MongoDB permanece opcional para os usos atuais; nao criar uma segunda fonte de verdade.
-- [ ] Criar servicos de aplicacao e stores por interfaces, seguindo o padrao atual de Nebula.Core + Nebula.Services + Nebula.Postgres.Context.
-- [ ] Permitir exportar, importar, revisar, corrigir e apagar dados de identidade/memoria pelo operador; implementar retencao e minimizacao de dados.
-- [ ] Definir testes de reinicio: identidade, estado recuperavel e objetivos persistem sem duplicar eventos ou tarefas.
-- [ ] Documentar que estados afetivos exibidos (curiosidade, satisfacao, frustracao, energia) sao variaveis simuladas de interface/comportamento, nao experiencias subjetivas.
+- [x] Definir um manifesto de identidade versionado e editavel (Nebula.Identity): contrato `NebulaIdentityManifest` v1 em `Nebula.Core.Identity`, validacao de campos obrigatorios e autorizacao explicita de relacoes; `NebulaIdentityService` le e valida alteracoes; Settings permite revisar/editar e o fluxo do operador exporta/importa JSON validado.
+- [x] Separar identidade estavel, preferencias aprendidas, estado momentaneo e memoria autobiografica; manifesto, preferencias (`UserMemoryEntry`), presenca e registro episodico (`NebulaAutobiographicalEpisode`) possuem contratos distintos e nao sao combinados em um prompt unico. Consolidacao/recuperacao autobiografica permanece na Fase 14.
+- [x] Criar um modelo persistente de estado do ser: `NebulaPresenceState` cobre os oito status, atividade/contexto, timestamps e motivo; validacao exige atividade em Thinking/Researching/Working; o worker persiste Working e finais Idle, WaitingForUser, Blocked ou Offline, e Settings mostra a presenca recuperada.
+- [x] Criar contratos de dominio em Nebula.Core para identidade, estado, eventos de vida, objetivos, consentimentos e preferencias; `Nebula.Core.Identity` contem manifesto, presenca, relacao autorizada, eventos de auditoria, objetivos, consentimentos, preferencias e contrato episodico, com validacoes de dominio.
+- [x] Persistir identidade e estado no PostgreSQL com migration versionada `20261127000000_add_nebula_identity_state`, indices, token de concorrencia, auditoria metadata-only limitada a 500 eventos e stores de objetivos; `NebulaPostgresRestartIntegrationTest` valida migration, persistencia apos novo contexto, conflito concorrente, idempotencia de objetivo e retencao em PostgreSQL 15 real.
+- [x] Criar servicos de aplicacao e stores por interfaces, seguindo o padrao atual de Nebula.Core + Nebula.Services + Nebula.Postgres.Context (`INebulaStateStore`, `NebulaIdentityService`, store em memoria/PostgreSQL e DI em Web/CLI/MAUI).
+- [x] Permitir exportar, importar, revisar, corrigir e apagar dados de identidade/memoria pelo operador; Settings revisa/edita identidade e preferencias, inspeciona presenca/auditoria, importa/exporta pacote JSON validado e apaga identidade, presenca e preferencias. A auditoria retém somente metadados, limitada a 500 eventos; objetivos e consentimentos continuam sem gestao de operador e nao fazem parte deste pacote de identidade/memoria.
+- [x] Definir testes de reinicio: `NebulaPostgresRestartIntegrationTest` aplica migrations em PostgreSQL real e verifica identidade/presenca em novo contexto, repeticao de objetivo sem evento duplicado, conflito otimista, importacao/exportacao e exclusao/minimizacao.
+- [x] Documentar que estados afetivos exibidos (curiosidade, satisfacao, frustracao, energia) sao variaveis simuladas de interface/comportamento, nao experiencias subjetivas (`docs/identity-and-presence.md`).
 
 ## Fase 14 — Memoria autobiografica e continuidade
 
 > Objetivo: evoluir a memoria atual de conhecimento e preferencias para uma linha do tempo coerente de experiencias, sem duplicar os stores existentes.
 
-- [ ] Auditar UserMemoryService, WorkspaceMemoryService, KnowledgeQueryService, IKnowledgeStore, IAgentRunStore e ConversationTurn para definir limites e reaproveitar o que ja existe.
-- [ ] Implementar memoria episodica: eventos com quando, onde (workspace/conversa), objetivo, acao, observacao, resultado, participantes, evidencias, confianca e politica de retencao.
-- [ ] Implementar memoria semantica consolidada: fatos e conceitos derivados de episodios, sempre com fonte, proveniencia, confianca, ultima validacao e relacao com episodios de origem.
-- [ ] Implementar memoria procedimental: habilidades, playbooks e estrategias que funcionaram, com pre-condicoes, riscos, versao e evidencias de sucesso.
-- [ ] Criar ciclo de consolidacao: resumir episodios, detectar duplicatas/contradicoes, propor conhecimentos e solicitar confirmacao para memorias pessoais sensiveis ou inferencias incertas.
-- [ ] Criar recuperacao contextual hibrida (filtros estruturados + full-text + busca vetorial local opcional), com ranking por relevancia, recencia, confianca e escopo de permissao.
-- [ ] Adicionar esquecimento, expiracao, revalidacao e correcao de memorias; uma lembranca antiga ou inferida nunca deve ser apresentada como certeza atual.
-- [ ] Registrar de onde veio cada lembranca e permitir ao usuario inspecionar "por que o Nebula sabe disso?".
-- [ ] Implementar testes de isolamento entre usuarios, conversas e workspaces, alem de testes de recuperacao apos reinicio e migracao.
+- [x] Auditar UserMemoryService, WorkspaceMemoryService, KnowledgeQueryService, IKnowledgeStore, IAgentRunStore e ConversationTurn para definir limites e reaproveitar o que ja existe (`docs/autobiographical-memory.md`).
+- [x] Implementar memoria episodica: `NebulaAutobiographicalEpisode` e `INebulaEpisodeStore` persistem quando, usuario, conversa, run/workspace, objetivo, acao, observacao, resultado, participantes, referencias de evidencia, confianca, proveniencia e expiracao; execucoes concluidas sao registradas com redacao e idempotencia, expiracao e isolamento por usuario; migration `20261128000000_add_nebula_episodic_memory`, stores em memoria/PostgreSQL e validacao real de restart.
+- [x] Implementar memoria semantica consolidada: `NebulaSemanticMemoryService` deriva propostas deduplicadas por usuario/workspace/conteudo dos resultados episodicos, guardando episodio de origem, proveniencia, confianca e validacao; PostgreSQL/in-memory, revisao em Settings, export/import e recall apenas apos confirmacao explicita. `ProposeSynthesizedAsync` gera conceitos sintetizados (`NebulaSemanticMemoryKind.Synthesized`) a partir de grupos consistentes, vinculando todos os episodios de origem; fatos carregam `Kind` e `Sensitivity`, e `NebulaMemorySensitivityClassifier` marca credenciais/dados pessoais como sensiveis (nunca recuperados automaticamente).
+- [x] Implementar memoria procedimental: `NebulaProceduralMemoryService` cria playbooks deduplicados apenas de episodios concluidos com evidencias, preserva pre-condicoes, etapas, risco/nota de risco, versao, confiança e referencias; stores PostgreSQL/in-memory, migration `20261128043000_add_nebula_procedural_memory`, revisao em Settings, export/import com rebaixamento para proposta e recall por usuario/workspace somente apos confirmacao e revalidacao de 90 dias. Playbooks sao apenas orientacao e nunca aprovam execucao.
+- [x] Criar ciclo de consolidacao: propostas semanticas/procedimentais sao deduplicadas e exigem confirmacao explicita antes do recall; `NebulaEpisodeConsolidationService` agrupa episodios lexicalmente semelhantes e sinaliza resultados possivelmente contraditorios para revisao em Settings, sem alterar ou fundir dados. Apos cada episodio, `AnalyzeEpisodeAsync` sinaliza conflitos e a proposta correspondente passa para `Conflicted`; a confirmacao so e aceita quando o conflito deixa de se aplicar (`ResolveConflictedAsync`). A sintese multi-episodio e sob demanda e a classificacao de sensibilidade bloqueia recall automatico de memorias sensiveis.
+- [x] Criar recuperacao contextual hibrida (`NebulaEpisodeRecallService`: filtros estruturados por usuario/conversa/workspace e busca textual deterministica, com ranking por correspondencia, recencia, confianca e escopo; busca vetorial continua opcional) e injecao no decision prompt com proveniencia, referencias e motivo do match.
+- [x] Adicionar esquecimento, expiracao, revalidacao e correcao de memorias: Settings permite corrigir acao/resultado de um episodio e re-propoe fatos/playbooks como nao confirmados; corrigir/apagar episodio invalida os derivados, apagar fato/playbook e possivel individualmente, episodios expiram em 180 dias e confirmacoes semanticas/procedimentais exigem revalidacao apos 90 dias.
+- [x] Registrar de onde veio cada lembranca e permitir ao usuario inspecionar "por que o Nebula sabe disso?": a linha do tempo em Settings mostra acao, observacao, resultado, workspace/conversa, confianca, proveniencia e evidencias; fatos/playbooks mostram episodio de origem, validacao e evidencias; recall explica os termos e o escopo que levaram ao resultado. Historico de versoes de correcao continua pendente.
+- [x] Implementar testes de isolamento entre usuarios, conversas e workspaces, alem de recuperacao apos reinicio/migration; testes Agent cobrem ranking/escopo e o PostgreSQL 15 real cobre persistencia e consulta apos novo contexto.
 
 ## Fase 15 — Habitat digital e avatar vivo
 

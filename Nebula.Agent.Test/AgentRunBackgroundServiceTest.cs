@@ -5,9 +5,11 @@ using Moq;
 using Nebula.Agent.Application;
 using Nebula.Agent.Application.Events;
 using Nebula.Core.Agent;
+using Nebula.Core.Identity;
 using Nebula.Core.Interactions;
 using Nebula.Core.Operations;
 using Nebula.Core.Safety;
+using Nebula.Services.Identity;
 
 namespace Nebula.Agent.Test;
 
@@ -17,6 +19,7 @@ public sealed class AgentRunBackgroundServiceTest
     public async Task failed_run_must_be_persisted_as_failed()
     {
         var runStore = new RecordingRunStore();
+        var presenceStore = new InMemoryNebulaStateStore();
         var runner = new Mock<IAgentActionRunner>();
         runner
             .Setup(value => value.RunAsync(
@@ -30,6 +33,8 @@ public sealed class AgentRunBackgroundServiceTest
         services.AddLogging();
         services.AddAgentRunProcessing();
         services.AddSingleton<IAgentRunStore>(runStore);
+        services.AddSingleton<INebulaStateStore>(presenceStore);
+        services.AddScoped<NebulaIdentityService>();
         services.AddScoped(_ => runner.Object);
 
         await using var provider = services.BuildServiceProvider();
@@ -49,6 +54,7 @@ public sealed class AgentRunBackgroundServiceTest
             Assert.NotNull(saved.FinishedAt);
             Assert.False(saved.IsCancelled);
             Assert.Contains("HttpClient.Timeout", saved.Response);
+            Assert.Equal(NebulaPresenceStatus.Blocked, (await presenceStore.GetPresenceAsync())?.Status);
         }
         finally
         {
@@ -60,6 +66,7 @@ public sealed class AgentRunBackgroundServiceTest
     public async Task cancelled_run_must_be_persisted_as_cancelled()
     {
         var runStore = new RecordingRunStore();
+        var presenceStore = new InMemoryNebulaStateStore();
         var runner = new Mock<IAgentActionRunner>();
         runner
             .Setup(value => value.RunAsync(
@@ -77,6 +84,8 @@ public sealed class AgentRunBackgroundServiceTest
         services.AddLogging();
         services.AddAgentRunProcessing();
         services.AddSingleton<IAgentRunStore>(runStore);
+        services.AddSingleton<INebulaStateStore>(presenceStore);
+        services.AddScoped<NebulaIdentityService>();
         services.AddScoped(_ => runner.Object);
 
         await using var provider = services.BuildServiceProvider();
@@ -101,11 +110,32 @@ public sealed class AgentRunBackgroundServiceTest
             var saved = await WaitForStatusAsync(runStore, runId, "Cancelled");
             Assert.True(saved.IsCancelled);
             Assert.NotNull(saved.FinishedAt);
+            Assert.Equal(NebulaPresenceStatus.Idle, (await presenceStore.GetPresenceAsync())?.Status);
         }
         finally
         {
             await worker.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task worker_shutdown_must_persist_offline_presence()
+    {
+        var presenceStore = new InMemoryNebulaStateStore();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton<INebulaStateStore>(presenceStore);
+        services.AddScoped<NebulaIdentityService>();
+
+        await using var provider = services.BuildServiceProvider();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        var presence = await presenceStore.GetPresenceAsync();
+        Assert.Equal(NebulaPresenceStatus.Offline, presence?.Status);
+        Assert.Contains("stopped", presence?.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

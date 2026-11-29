@@ -27,6 +27,12 @@ public class PostgresContext : DbContext
     public DbSet<WorkspaceMemoryEntry> WorkspaceMemoryEntries { get; set; } = null!;
     public DbSet<UserMemoryEntry> UserMemoryEntries { get; set; } = null!;
     public DbSet<SandboxSettingsEntity> SandboxSettings { get; set; } = null!;
+    public DbSet<NebulaStateEntity> NebulaStates { get; set; } = null!;
+    public DbSet<NebulaStateAuditEntity> NebulaStateAudit { get; set; } = null!;
+    public DbSet<NebulaObjectiveEntity> NebulaObjectives { get; set; } = null!;
+    public DbSet<NebulaEpisodeEntity> NebulaEpisodes { get; set; } = null!;
+    public DbSet<NebulaSemanticMemoryEntity> NebulaSemanticMemories { get; set; } = null!;
+    public DbSet<NebulaProceduralMemoryEntity> NebulaProceduralMemories { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -357,6 +363,112 @@ public class PostgresContext : DbContext
 
             b.HasIndex(x => new { x.UserId, x.Workspace })
                 .IsUnique();
+        });
+
+        modelBuilder.Entity<NebulaStateEntity>(b =>
+        {
+            b.ToTable("nebula_state");
+            b.HasKey(x => x.StateKey);
+            b.Property(x => x.StateKey).HasMaxLength(64);
+            b.Property(x => x.Version).IsConcurrencyToken().HasDefaultValueSql("gen_random_uuid()");
+            b.Property(x => x.IdentityJson).HasColumnType("jsonb");
+            b.Property(x => x.PresenceJson).HasColumnType("jsonb");
+            b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+        });
+
+        modelBuilder.Entity<NebulaStateAuditEntity>(b =>
+        {
+            b.ToTable("nebula_state_audit");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Kind).IsRequired();
+            b.Property(x => x.OccurredAt).IsRequired();
+            b.Property(x => x.Source).IsRequired().HasMaxLength(128);
+            b.Property(x => x.ContextId).HasMaxLength(128);
+            b.HasIndex(x => x.OccurredAt);
+        });
+
+        modelBuilder.Entity<NebulaObjectiveEntity>(b =>
+        {
+            b.ToTable("nebula_objectives");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(256);
+            b.Property(x => x.Origin).IsRequired();
+            b.Property(x => x.Status).IsRequired();
+            b.Property(x => x.SuccessCriteria).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => x.CreatedAt);
+            b.HasIndex(x => new { x.Origin, x.Status });
+        });
+
+        modelBuilder.Entity<NebulaEpisodeEntity>(b =>
+        {
+            b.ToTable("nebula_episodes");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.ConversationId).IsRequired();
+            b.Property(x => x.RunId).IsRequired();
+            b.Property(x => x.OccurredAt).IsRequired();
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Objective).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.Action).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.Observation).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.Outcome).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.ParticipantsJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.EvidenceJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.Confidence).IsRequired();
+            b.Property(x => x.Provenance).IsRequired().HasMaxLength(256);
+            b.HasIndex(x => new { x.UserId, x.OccurredAt });
+            b.HasIndex(x => new { x.UserId, x.ConversationId, x.OccurredAt });
+            b.HasIndex(x => new { x.UserId, x.Workspace, x.OccurredAt });
+            b.HasIndex(x => x.ExpiresAt);
+        });
+
+        modelBuilder.Entity<NebulaSemanticMemoryEntity>(b =>
+        {
+            b.ToTable("nebula_semantic_memories");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Scope).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Key).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Statement).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.SourceEpisodeId).IsRequired();
+            b.Property(x => x.Provenance).IsRequired().HasMaxLength(256);
+            b.Property(x => x.Confidence).IsRequired();
+            b.Property(x => x.Status).IsRequired();
+            b.Property(x => x.Kind).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.Sensitivity).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.SourceEpisodeIdsJson).IsRequired().HasDefaultValue("[]");
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => new { x.UserId, x.Scope, x.Key }).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.Status, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.Sensitivity });
+            b.HasIndex(x => x.SourceEpisodeId);
+            b.HasIndex(x => x.LastValidatedAt);
+        });
+
+        modelBuilder.Entity<NebulaProceduralMemoryEntity>(b =>
+        {
+            b.ToTable("nebula_procedural_memories");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Key).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Name).IsRequired().HasMaxLength(256);
+            b.Property(x => x.PreconditionsJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.StepsJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.Risk).IsRequired();
+            b.Property(x => x.RiskNotesJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.Version).IsRequired();
+            b.Property(x => x.SourceEpisodeIdsJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.EvidenceJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.Confidence).IsRequired();
+            b.Property(x => x.Status).IsRequired();
+            b.Property(x => x.Sensitivity).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => new { x.UserId, x.Workspace, x.Key }).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.Status, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.Sensitivity });
+            b.HasIndex(x => x.LastValidatedAt);
         });
     }
 }

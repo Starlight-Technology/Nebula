@@ -6,6 +6,8 @@ using Nebula.Agent.Application;
 using Nebula.Agent.Application.Events;
 using Nebula.Agent.Data;
 using Nebula.Core.Agent;
+using Nebula.Core.Identity;
+using Nebula.Services.Identity;
 
 namespace Nebula.Agent.Infrastructure.Execution;
 
@@ -34,6 +36,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         _logger.LogInformation("Agent run background service started");
 
         await ReconcileInterruptedRunsAsync(DateTimeOffset.UtcNow, stoppingToken);
+        await PersistHostPresenceAsync(NebulaPresenceStatus.Idle, "The agent run worker started.");
 
         await foreach (var workItem in _queue.Reader.ReadAllAsync(stoppingToken))
         {
@@ -52,9 +55,15 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
         using var scope = _serviceProvider.CreateScope();
         var runStore = scope.ServiceProvider.GetService<IAgentRunStore>();
+        var identityService = scope.ServiceProvider.GetService<NebulaIdentityService>();
 
         try
         {
+            await PersistPresenceAsync(
+                identityService,
+                NebulaPresenceStatus.Working,
+                runId,
+                "An agent run is executing.");
             var runner = scope.ServiceProvider.GetRequiredService<IAgentActionRunner>();
 
             var progress = new AgentRunTypedProgressReporter(_eventPublisher, runId);
@@ -71,6 +80,11 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     response: turn.Response ?? cancelledResponse,
                     isCancelled: true,
                     overwriteFinished: true);
+                await PersistPresenceAsync(
+                    identityService,
+                    NebulaPresenceStatus.Idle,
+                    runId,
+                    "The agent run was cancelled.");
                 _eventPublisher.Publish(
                     new AgentRunCancelledEvent(runId, DateTimeOffset.UtcNow, turn));
                 _logger.LogInformation("Agent run {RunId} cancelled", runId);
@@ -91,6 +105,11 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     response,
                     isCancelled: false,
                     overwriteFinished: true);
+                await PersistPresenceAsync(
+                    identityService,
+                    NebulaPresenceStatus.Blocked,
+                    runId,
+                    $"The agent run ended with status {status}.");
                 _eventPublisher.Publish(
                     new AgentRunFailedEvent(
                         runId,
@@ -121,6 +140,19 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 }
             }
 
+            var presenceStatus = turn.ActionStatus switch
+            {
+                ActionExecutionStatus.AwaitingApproval => NebulaPresenceStatus.WaitingForUser,
+                ActionExecutionStatus.Blocked or ActionExecutionStatus.Failed or ActionExecutionStatus.Unsafe =>
+                    NebulaPresenceStatus.Blocked,
+                _ => NebulaPresenceStatus.Idle
+            };
+            await PersistPresenceAsync(
+                identityService,
+                presenceStatus,
+                runId,
+                $"The agent run ended with status {turn.ActionStatus?.ToString() ?? "Completed"}.");
+
             _logger.LogInformation("Agent run {RunId} completed with status {Status}", runId, turn.ActionStatus);
         }
         catch (OperationCanceledException) when (linkedCts.Token.IsCancellationRequested)
@@ -131,6 +163,11 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 status: "Cancelled",
                 response: "Run cancelado antes da conclusão.",
                 isCancelled: true);
+            await PersistPresenceAsync(
+                identityService,
+                NebulaPresenceStatus.Idle,
+                runId,
+                "The agent run was cancelled.");
             _eventPublisher.Publish(new AgentRunCancelledEvent(runId, DateTimeOffset.UtcNow));
             _logger.LogInformation("Agent run {RunId} cancelled", runId);
         }
@@ -143,6 +180,11 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 status: "Failed",
                 response: $"Agent run failed: {ex.Message}",
                 isCancelled: false);
+            await PersistPresenceAsync(
+                identityService,
+                NebulaPresenceStatus.Blocked,
+                runId,
+                "The agent run failed before completion.");
             _eventPublisher.Publish(new AgentRunFailedEvent(runId, DateTimeOffset.UtcNow, ex.Message, null));
         }
         finally
@@ -236,9 +278,65 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         }
     }
 
+    private async Task PersistPresenceAsync(
+        NebulaIdentityService? identityService,
+        NebulaPresenceStatus status,
+        Guid runId,
+        string reason)
+    {
+        if (identityService is null)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var activity = status == NebulaPresenceStatus.Working ? "Agent run" : null;
+        try
+        {
+            await identityService.SavePresenceAsync(
+                new NebulaPresenceState(
+                    status,
+                    activity,
+                    $"run:{runId:D}",
+                    now,
+                    now,
+                    reason),
+                CancellationToken.None,
+                source: "agent-run-worker");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist Nebula presence state {Status}", status);
+        }
+    }
+
+    private async Task PersistHostPresenceAsync(NebulaPresenceStatus status, string reason)
+    {
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var identityService = scope.ServiceProvider.GetService<NebulaIdentityService>();
+            if (identityService is null)
+            {
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            await identityService.SavePresenceAsync(
+                new NebulaPresenceState(status, null, "agent-run-worker", now, now, reason),
+                CancellationToken.None,
+                source: "agent-run-worker");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist agent run worker presence state {Status}", status);
+        }
+    }
+
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _queue.Writer.Complete();
         await base.StopAsync(cancellationToken);
+        await PersistHostPresenceAsync(NebulaPresenceStatus.Offline, "The agent run worker stopped.");
     }
 }
