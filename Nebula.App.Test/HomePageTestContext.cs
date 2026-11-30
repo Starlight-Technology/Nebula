@@ -51,6 +51,7 @@ public abstract class HomePageTestContext : BunitContext
         Services.AddScoped<NebulaWorkspaceState>();
         Services.AddSingleton<INebulaStateStore, InMemoryNebulaStateStore>();
         Services.AddSingleton<INebulaEpisodeStore, InMemoryNebulaEpisodeStore>();
+        Services.AddSingleton<INebulaEpisodeCorrectionStore, InMemoryNebulaEpisodeCorrectionStore>();
         Services.AddSingleton<INebulaSemanticMemoryStore, InMemoryNebulaSemanticMemoryStore>();
         Services.AddSingleton<INebulaProceduralMemoryStore, InMemoryNebulaProceduralMemoryStore>();
         Services.AddSingleton<IUserMemoryStore, InMemoryUserMemoryStore>();

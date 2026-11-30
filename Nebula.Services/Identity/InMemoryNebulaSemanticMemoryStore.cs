@@ -41,6 +41,23 @@ public sealed class InMemoryNebulaSemanticMemoryStore : INebulaSemanticMemorySto
         }
     }
 
+    public Task<IReadOnlyList<NebulaSemanticMemoryFact>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            IReadOnlyList<NebulaSemanticMemoryFact> result = facts.Values
+                .Where(fact => fact.UserId == userId
+                    && fact.EffectiveSourceEpisodeIds.Contains(episodeId))
+                .OrderByDescending(fact => fact.CreatedAt)
+                .ToList();
+            return Task.FromResult(result);
+        }
+    }
+
     public Task<NebulaSemanticMemoryFact> SaveProposalIfAbsentAsync(
         NebulaSemanticMemoryFact fact,
         CancellationToken cancellationToken = default)

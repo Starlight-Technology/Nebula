@@ -118,15 +118,21 @@ o episodio com proveniencia `operator-correction`, remove fatos/playbooks que
 apontavam para o conteudo anterior e cria novas propostas que precisam de
 confirmacao.
 
+Cada correcao gera um registro versionado (`nebula_episode_corrections`) com a
+acao/resultado/proveniencia anteriores e corrigidos, data, origem e um snapshot
+das memorias semanticas e procedimentais invalidadas naquele momento. O
+historico e carregado sob demanda por episodio em Settings ("Historico de
+correcoes"), ordenado da versao mais recente para a mais antiga, e acompanha o
+pacote de exportacao/importacao do operador. Importacoes remapeiam ids de
+episodio e de memorias invalidadas de forma deterministica.
+
 O operador tambem pode esquecer episodio, fato semantico ou playbook
 individualmente. Esquecer um episodio remove os fatos e playbooks derivados
-daquele episodio. Exclusao global continua removendo todos os registros de
-memoria do usuario. A tela mostra os campos para inspecao no proprio Settings;
-ainda nao existe uma pagina dedicada com historico de versoes da correcao.
+daquele episodio e o seu historico de correcoes. Exclusao global continua
+removendo todos os registros de memoria do usuario.
 
 ## Ainda nao implementado
 
 Esta etapa ainda nao detecta contradicoes semanticamente robustas nem inferencias
-sensiveis, nem registra historico de versoes das correcoes. A interface de
-inspecao e embutida em Settings e nao oferece uma pagina dedicada para explorar
-o episodio de origem.
+sensiveis. A interface de inspecao e embutida em Settings e nao oferece uma
+pagina dedicada para explorar o episodio de origem.

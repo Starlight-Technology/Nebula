@@ -12,10 +12,11 @@ public sealed class NebulaAutobiographicalMemoryServiceTest
         var episodes = new InMemoryNebulaEpisodeStore();
         var semanticStore = new InMemoryNebulaSemanticMemoryStore();
         var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
         var semanticService = new NebulaSemanticMemoryService(semanticStore, episodes);
         var procedureService = new NebulaProceduralMemoryService(procedureStore, episodes);
         var memoryService = new NebulaAutobiographicalMemoryService(
-            episodes, semanticStore, procedureStore, semanticService, procedureService);
+            episodes, semanticStore, procedureStore, correctionStore, semanticService, procedureService);
         var episode = CreateEpisode("user-a", "/workspace/api");
         await episodes.SaveIfAbsentAsync(episode);
         var oldFact = await semanticService.ProposeFromEpisodeAsync("user-a", episode.Id);
@@ -45,10 +46,11 @@ public sealed class NebulaAutobiographicalMemoryServiceTest
         var episodes = new InMemoryNebulaEpisodeStore();
         var semanticStore = new InMemoryNebulaSemanticMemoryStore();
         var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
         var semanticService = new NebulaSemanticMemoryService(semanticStore, episodes);
         var procedureService = new NebulaProceduralMemoryService(procedureStore, episodes);
         var memoryService = new NebulaAutobiographicalMemoryService(
-            episodes, semanticStore, procedureStore, semanticService, procedureService);
+            episodes, semanticStore, procedureStore, correctionStore, semanticService, procedureService);
         var target = CreateEpisode("user-a", "/workspace/api");
         var otherUser = CreateEpisode("user-b", "/workspace/api");
         await episodes.SaveIfAbsentAsync(target);
@@ -75,10 +77,11 @@ public sealed class NebulaAutobiographicalMemoryServiceTest
         var episodes = new InMemoryNebulaEpisodeStore();
         var semanticStore = new InMemoryNebulaSemanticMemoryStore();
         var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
         var semanticService = new NebulaSemanticMemoryService(semanticStore, episodes);
         var procedureService = new NebulaProceduralMemoryService(procedureStore, episodes);
         var memoryService = new NebulaAutobiographicalMemoryService(
-            episodes, semanticStore, procedureStore, semanticService, procedureService);
+            episodes, semanticStore, procedureStore, correctionStore, semanticService, procedureService);
         var episode = CreateEpisode("user-a", "/workspace/api");
         await episodes.SaveIfAbsentAsync(episode);
         var fact = await semanticService.ProposeFromEpisodeAsync("user-a", episode.Id);
@@ -91,6 +94,41 @@ public sealed class NebulaAutobiographicalMemoryServiceTest
         Assert.Empty(await semanticStore.GetRecentAsync("user-a"));
         Assert.Empty(await procedureStore.GetRecentAsync("user-a"));
         Assert.Single(await episodes.GetRecentAsync("user-a"));
+    }
+
+    [Fact]
+    public async Task corrections_record_ordered_versions_and_snapshots_and_are_forgotten_with_the_episode()
+    {
+        var episodes = new InMemoryNebulaEpisodeStore();
+        var semanticStore = new InMemoryNebulaSemanticMemoryStore();
+        var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
+        var semanticService = new NebulaSemanticMemoryService(semanticStore, episodes);
+        var procedureService = new NebulaProceduralMemoryService(procedureStore, episodes);
+        var memoryService = new NebulaAutobiographicalMemoryService(
+            episodes, semanticStore, procedureStore, correctionStore, semanticService, procedureService);
+        var episode = CreateEpisode("user-a", "/workspace/api");
+        await episodes.SaveIfAbsentAsync(episode);
+        await semanticService.ProposeFromEpisodeAsync("user-a", episode.Id);
+        await procedureService.ProposeFromEpisodeAsync("user-a", episode.Id);
+
+        await memoryService.CorrectEpisodeAsync("user-a", episode.Id, "first action", "first outcome");
+        await memoryService.CorrectEpisodeAsync("user-a", episode.Id, "second action", "second outcome");
+
+        var history = await memoryService.GetEpisodeHistoryAsync("user-a", episode.Id);
+        Assert.Equal(2, history.Count);
+        Assert.Equal(2, history[0].Version);
+        Assert.Equal(1, history[1].Version);
+        Assert.Equal("first action", history[0].PreviousAction);
+        Assert.Equal("second action", history[0].CorrectedAction);
+        Assert.Equal("second outcome", history[0].CorrectedOutcome);
+        Assert.Equal(2, history[0].InvalidatedMemories!.Count);
+        Assert.Equal("semantic", history[0].InvalidatedMemories![0].Kind);
+        Assert.Equal("procedural", history[0].InvalidatedMemories![1].Kind);
+        Assert.Empty(await memoryService.GetEpisodeHistoryAsync("user-b", episode.Id));
+
+        Assert.True(await memoryService.ForgetEpisodeAsync("user-a", episode.Id));
+        Assert.Empty(await memoryService.GetEpisodeHistoryAsync("user-a", episode.Id));
     }
 
     private static NebulaAutobiographicalEpisode CreateEpisode(string user, string workspace)

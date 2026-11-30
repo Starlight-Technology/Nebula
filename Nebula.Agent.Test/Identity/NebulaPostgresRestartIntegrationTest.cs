@@ -70,7 +70,7 @@ public sealed class NebulaPostgresRestartIntegrationTest
         {
             await firstContext.Database.MigrateAsync();
             await firstContext.Database.ExecuteSqlRawAsync(
-                "TRUNCATE TABLE nebula_procedural_memories, nebula_semantic_memories, nebula_episodes, nebula_objectives, nebula_state_audit; " +
+                "TRUNCATE TABLE nebula_episode_corrections, nebula_procedural_memories, nebula_semantic_memories, nebula_episodes, nebula_objectives, nebula_state_audit; " +
                 "UPDATE nebula_state SET \"IdentityJson\" = NULL, \"PresenceJson\" = NULL, " +
                 "\"Version\" = gen_random_uuid(), \"UpdatedAt\" = now() WHERE \"StateKey\" = 'default';");
             var store = new PostgresNebulaStateStore(firstContext);
@@ -116,6 +116,7 @@ public sealed class NebulaPostgresRestartIntegrationTest
             var restartedStore = new PostgresNebulaStateStore(restartedContext);
             var restartedObjectiveStore = new PostgresNebulaObjectiveStore(restartedContext, restartedStore);
             var restartedEpisodeStore = new PostgresNebulaEpisodeStore(restartedContext);
+            var restartedCorrectionStore = new PostgresNebulaEpisodeCorrectionStore(restartedContext);
             var restartedSemanticStore = new PostgresNebulaSemanticMemoryStore(restartedContext);
             var restartedSemanticService = new NebulaSemanticMemoryService(restartedSemanticStore, restartedEpisodeStore);
             var restartedProcedureStore = new PostgresNebulaProceduralMemoryStore(restartedContext);
@@ -179,7 +180,7 @@ public sealed class NebulaPostgresRestartIntegrationTest
             Assert.Null(await restartedEpisodeStore.GetAsync("different-user", episode.Id));
             Assert.Single(await restartedEpisodeStore.GetRecentAsync(episode.UserId, episode.ConversationId, episode.Workspace));
             var autobiographicalMemoryService = new NebulaAutobiographicalMemoryService(
-                restartedEpisodeStore, restartedSemanticStore, restartedProcedureStore,
+                restartedEpisodeStore, restartedSemanticStore, restartedProcedureStore, restartedCorrectionStore,
                 restartedSemanticService, restartedProcedureService);
             var correctedEpisode = await autobiographicalMemoryService.CorrectEpisodeAsync(
                 episode.UserId,
@@ -188,6 +189,12 @@ public sealed class NebulaPostgresRestartIntegrationTest
                 "The corrected PostgreSQL integration test passed successfully.");
             Assert.NotNull(correctedEpisode);
             Assert.StartsWith("operator-correction:", correctedEpisode.Provenance);
+            var correctionHistory = Assert.Single(await autobiographicalMemoryService.GetEpisodeHistoryAsync(
+                episode.UserId, episode.Id));
+            Assert.Equal(1, correctionHistory.Version);
+            Assert.Equal(episode.Action, correctionHistory.PreviousAction);
+            Assert.Equal(correctedEpisode.Action, correctionHistory.CorrectedAction);
+            Assert.Equal(2, correctionHistory.InvalidatedMemories!.Count);
             Assert.Empty(await restartedSemanticService.SearchConfirmedAsync(
                 episode.UserId, "episode provenance evidence", episode.Workspace));
             Assert.Equal(NebulaSemanticMemoryStatus.Proposed,
@@ -242,10 +249,12 @@ public sealed class NebulaPostgresRestartIntegrationTest
         var stateStore = new PostgresNebulaStateStore(operatorContext);
         var memoryStore = new PostgresUserMemoryStore(operatorContext);
         var operatorEpisodeStore = new PostgresNebulaEpisodeStore(operatorContext);
+        var operatorCorrectionStore = new PostgresNebulaEpisodeCorrectionStore(operatorContext);
         var operatorSemanticStore = new PostgresNebulaSemanticMemoryStore(operatorContext);
         var operatorProcedureStore = new PostgresNebulaProceduralMemoryStore(operatorContext);
         var operatorData = new NebulaOperatorDataService(
-            new NebulaIdentityService(stateStore), memoryStore, operatorEpisodeStore, operatorSemanticStore, operatorProcedureStore);
+            new NebulaIdentityService(stateStore), memoryStore, operatorEpisodeStore, operatorSemanticStore,
+            operatorProcedureStore, operatorCorrectionStore);
         await memoryStore.SaveAsync(new UserMemoryEntry(
             Guid.NewGuid(),
             "integration-user",

@@ -43,6 +43,22 @@ public sealed class PostgresNebulaProceduralMemoryStore(PostgresContext context)
         return entities.Select(Map).ToList();
     }
 
+    public async Task<IReadOnlyList<NebulaProceduralMemory>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        CancellationToken cancellationToken = default)
+    {
+        var candidates = await context.NebulaProceduralMemories.AsNoTracking()
+            .Where(item => item.UserId == userId)
+            .ToListAsync(cancellationToken);
+        return candidates
+            .Where(item => (JsonSerializer.Deserialize<Guid[]>(item.SourceEpisodeIdsJson, JsonOptions) ?? [])
+                .Contains(episodeId))
+            .OrderByDescending(item => item.CreatedAt)
+            .Select(Map)
+            .ToList();
+    }
+
     public async Task<NebulaProceduralMemory> SaveProposalIfAbsentAsync(
         NebulaProceduralMemory procedure,
         CancellationToken cancellationToken = default)

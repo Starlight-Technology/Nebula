@@ -31,6 +31,7 @@ public class PostgresContext : DbContext
     public DbSet<NebulaStateAuditEntity> NebulaStateAudit { get; set; } = null!;
     public DbSet<NebulaObjectiveEntity> NebulaObjectives { get; set; } = null!;
     public DbSet<NebulaEpisodeEntity> NebulaEpisodes { get; set; } = null!;
+    public DbSet<NebulaEpisodeCorrectionEntity> NebulaEpisodeCorrections { get; set; } = null!;
     public DbSet<NebulaSemanticMemoryEntity> NebulaSemanticMemories { get; set; } = null!;
     public DbSet<NebulaProceduralMemoryEntity> NebulaProceduralMemories { get; set; } = null!;
 
@@ -421,6 +422,30 @@ public class PostgresContext : DbContext
             b.HasIndex(x => new { x.UserId, x.ConversationId, x.OccurredAt });
             b.HasIndex(x => new { x.UserId, x.Workspace, x.OccurredAt });
             b.HasIndex(x => x.ExpiresAt);
+        });
+
+        modelBuilder.Entity<NebulaEpisodeCorrectionEntity>(b =>
+        {
+            b.ToTable("nebula_episode_corrections");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.EpisodeId).IsRequired();
+            b.Property(x => x.Version).IsRequired();
+            b.Property(x => x.PreviousAction).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.PreviousOutcome).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.PreviousProvenance).IsRequired().HasMaxLength(256);
+            b.Property(x => x.CorrectedAction).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.CorrectedOutcome).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.CorrectedProvenance).IsRequired().HasMaxLength(256);
+            b.Property(x => x.CorrectedAt).IsRequired();
+            b.Property(x => x.Source).IsRequired().HasMaxLength(128);
+            b.Property(x => x.InvalidatedMemoriesJson).IsRequired().HasColumnType("jsonb");
+            b.HasOne<NebulaEpisodeEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.EpisodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.UserId, x.EpisodeId, x.CorrectedAt });
+            b.HasIndex(x => new { x.UserId, x.EpisodeId, x.Version }).IsUnique();
         });
 
         modelBuilder.Entity<NebulaSemanticMemoryEntity>(b =>

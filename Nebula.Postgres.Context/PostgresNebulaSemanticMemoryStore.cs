@@ -43,6 +43,20 @@ public sealed class PostgresNebulaSemanticMemoryStore(PostgresContext context) :
         return entities.Select(Map).ToList();
     }
 
+    public async Task<IReadOnlyList<NebulaSemanticMemoryFact>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        CancellationToken cancellationToken = default)
+    {
+        var token = episodeId.ToString();
+        var entities = await context.NebulaSemanticMemories.AsNoTracking()
+            .Where(value => value.UserId == userId
+                && (value.SourceEpisodeId == episodeId || value.SourceEpisodeIdsJson.Contains(token)))
+            .OrderByDescending(value => value.CreatedAt)
+            .ToListAsync(cancellationToken);
+        return entities.Select(Map).ToList();
+    }
+
     public async Task<NebulaSemanticMemoryFact> SaveProposalIfAbsentAsync(
         NebulaSemanticMemoryFact fact,
         CancellationToken cancellationToken = default)

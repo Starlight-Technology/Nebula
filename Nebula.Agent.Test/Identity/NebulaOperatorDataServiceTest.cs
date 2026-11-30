@@ -16,10 +16,14 @@ public sealed class NebulaOperatorDataServiceTest
         var episodeStore = new InMemoryNebulaEpisodeStore();
         var semanticStore = new InMemoryNebulaSemanticMemoryStore();
         var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
         var identityService = new NebulaIdentityService(stateStore);
-        var operatorData = new NebulaOperatorDataService(identityService, memoryStore, episodeStore, semanticStore, procedureStore);
+        var operatorData = new NebulaOperatorDataService(
+            identityService, memoryStore, episodeStore, semanticStore, procedureStore, correctionStore);
         var semanticService = new NebulaSemanticMemoryService(semanticStore, episodeStore);
         var procedureService = new NebulaProceduralMemoryService(procedureStore, episodeStore);
+        var memoryService = new NebulaAutobiographicalMemoryService(
+            episodeStore, semanticStore, procedureStore, correctionStore, semanticService, procedureService);
         await identityService.SaveIdentityAsync(CreateManifest());
         await identityService.SavePresenceAsync(CreatePresence());
         await memoryStore.SaveAsync(CreatePreference("source-user", "formal"));
@@ -30,6 +34,11 @@ public sealed class NebulaOperatorDataServiceTest
         var procedureProposal = await procedureService.ProposeFromEpisodeAsync("source-user", sourceEpisode.Id);
         Assert.NotNull(procedureProposal);
         await procedureService.ConfirmAsync("source-user", procedureProposal.Id);
+        await memoryService.CorrectEpisodeAsync(
+            "source-user",
+            sourceEpisode.Id,
+            "Run the corrected PostgreSQL validation",
+            "The corrected PostgreSQL validation passed.");
         var json = await operatorData.ExportJsonAsync("source-user");
 
         await memoryStore.SaveAsync(CreatePreference("target-user", "old"));
@@ -55,6 +64,12 @@ public sealed class NebulaOperatorDataServiceTest
         Assert.Equal(NebulaProceduralMemoryStatus.Proposed, importedProcedure.Status);
         Assert.Empty(await procedureService.SearchConfirmedAsync(
             "target-user", "PostgreSQL persistence", importedEpisode.Workspace));
+        var importedCorrection = Assert.Single(await correctionStore.GetForEpisodeAsync("target-user", importedEpisode.Id));
+        Assert.Equal("target-user", importedCorrection.UserId);
+        Assert.Equal(1, importedCorrection.Version);
+        Assert.Equal(2, importedCorrection.InvalidatedMemories!.Count);
+        Assert.Equal("Run integration validation", importedCorrection.PreviousAction);
+        Assert.Equal("Run the corrected PostgreSQL validation", importedCorrection.CorrectedAction);
     }
 
     [Fact]
@@ -87,17 +102,23 @@ public sealed class NebulaOperatorDataServiceTest
         var episodeStore = new InMemoryNebulaEpisodeStore();
         var semanticStore = new InMemoryNebulaSemanticMemoryStore();
         var procedureStore = new InMemoryNebulaProceduralMemoryStore();
+        var correctionStore = new InMemoryNebulaEpisodeCorrectionStore();
         var identityService = new NebulaIdentityService(stateStore);
-        var operatorData = new NebulaOperatorDataService(identityService, memoryStore, episodeStore, semanticStore, procedureStore);
+        var operatorData = new NebulaOperatorDataService(
+            identityService, memoryStore, episodeStore, semanticStore, procedureStore, correctionStore);
         await identityService.SaveIdentityAsync(CreateManifest());
         await identityService.SavePresenceAsync(CreatePresence());
         await memoryStore.SaveAsync(CreatePreference("target-user", "formal"));
         var episode = CreateEpisode("target-user");
         await episodeStore.SaveIfAbsentAsync(episode);
-        await new NebulaSemanticMemoryService(semanticStore, episodeStore)
-            .ProposeFromEpisodeAsync("target-user", episode.Id);
-        await new NebulaProceduralMemoryService(procedureStore, episodeStore)
-            .ProposeFromEpisodeAsync("target-user", episode.Id);
+        var semanticService = new NebulaSemanticMemoryService(semanticStore, episodeStore);
+        var procedureService = new NebulaProceduralMemoryService(procedureStore, episodeStore);
+        await semanticService.ProposeFromEpisodeAsync("target-user", episode.Id);
+        await procedureService.ProposeFromEpisodeAsync("target-user", episode.Id);
+        await new NebulaAutobiographicalMemoryService(
+                episodeStore, semanticStore, procedureStore, correctionStore, semanticService, procedureService)
+            .CorrectEpisodeAsync("target-user", episode.Id, "Corrected action", "Corrected outcome");
+        Assert.Single(await correctionStore.GetForEpisodeAsync("target-user", episode.Id));
 
         await operatorData.DeleteOperatorDataAsync("target-user");
 
@@ -107,6 +128,7 @@ public sealed class NebulaOperatorDataServiceTest
         Assert.Empty(await episodeStore.GetRecentAsync("target-user"));
         Assert.Empty(await semanticStore.GetRecentAsync("target-user"));
         Assert.Empty(await procedureStore.GetRecentAsync("target-user"));
+        Assert.Empty(await correctionStore.GetForUserAsync("target-user"));
         Assert.Contains(
             await identityService.GetRecentAuditAsync(),
             entry => entry.Kind == NebulaLifeEventKind.OperatorDataErased);

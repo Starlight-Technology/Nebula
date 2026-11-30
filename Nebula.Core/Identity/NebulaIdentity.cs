@@ -384,6 +384,97 @@ public interface INebulaEpisodeStore
     Task<int> DeleteAllAsync(string userId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Display-only snapshot of a derived memory invalidated by an episode correction.</summary>
+public sealed record NebulaInvalidatedMemory(
+    string Kind,
+    Guid Id,
+    string Summary)
+{
+    public bool IsValid(out string error)
+    {
+        if (string.IsNullOrWhiteSpace(Kind) || Kind.Length > 32
+            || Id == Guid.Empty
+            || string.IsNullOrWhiteSpace(Summary) || Summary.Length > 1000)
+        {
+            error = "Invalidated memory snapshots require a kind, an id, and a bounded summary.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+}
+
+/// <summary>Audit trail entry created whenever an operator corrects an episode.</summary>
+public sealed record NebulaEpisodeCorrection(
+    Guid Id,
+    string UserId,
+    Guid EpisodeId,
+    int Version,
+    string PreviousAction,
+    string PreviousOutcome,
+    string PreviousProvenance,
+    string CorrectedAction,
+    string CorrectedOutcome,
+    string CorrectedProvenance,
+    DateTimeOffset CorrectedAt,
+    string Source,
+    IReadOnlyList<NebulaInvalidatedMemory>? InvalidatedMemories = null)
+{
+    public bool IsValid(out string error)
+    {
+        if (Id == Guid.Empty || EpisodeId == Guid.Empty
+            || string.IsNullOrWhiteSpace(UserId) || UserId.Length > 128
+            || Version < 1
+            || string.IsNullOrWhiteSpace(PreviousAction) || PreviousAction.Length > 4000
+            || string.IsNullOrWhiteSpace(PreviousOutcome) || PreviousOutcome.Length > 2000
+            || string.IsNullOrWhiteSpace(PreviousProvenance) || PreviousProvenance.Length > 256
+            || string.IsNullOrWhiteSpace(CorrectedAction) || CorrectedAction.Length > 4000
+            || string.IsNullOrWhiteSpace(CorrectedOutcome) || CorrectedOutcome.Length > 2000
+            || string.IsNullOrWhiteSpace(CorrectedProvenance) || CorrectedProvenance.Length > 256
+            || string.IsNullOrWhiteSpace(Source) || Source.Length > 128)
+        {
+            error = "Episode corrections require bounded previous and corrected values.";
+            return false;
+        }
+
+        if (InvalidatedMemories is { Count: > 100 }
+            || (InvalidatedMemories is not null && InvalidatedMemories.Any(memory => memory is null || !memory.IsValid(out _))))
+        {
+            error = "Episode correction invalidated-memory snapshots are invalid or exceed their limit.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+}
+
+public interface INebulaEpisodeCorrectionStore
+{
+    Task<NebulaEpisodeCorrection> AddAsync(
+        NebulaEpisodeCorrection correction,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaEpisodeCorrection>> GetForEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaEpisodeCorrection>> GetForUserAsync(
+        string userId,
+        int limit = 500,
+        CancellationToken cancellationToken = default);
+
+    Task<int> DeleteByEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> DeleteAllAsync(string userId, CancellationToken cancellationToken = default);
+}
+
 public enum NebulaSemanticMemoryStatus
 {
     Proposed,
@@ -482,6 +573,11 @@ public interface INebulaSemanticMemoryStore
         NebulaSemanticMemoryStatus? status = null,
         string? scope = null,
         int limit = 100,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaSemanticMemoryFact>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
         CancellationToken cancellationToken = default);
 
     Task<NebulaSemanticMemoryFact> SaveProposalIfAbsentAsync(
@@ -598,6 +694,11 @@ public interface INebulaProceduralMemoryStore
         string? workspace = null,
         NebulaProceduralMemoryStatus? status = null,
         int limit = 100,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaProceduralMemory>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
         CancellationToken cancellationToken = default);
 
     Task<NebulaProceduralMemory> SaveProposalIfAbsentAsync(

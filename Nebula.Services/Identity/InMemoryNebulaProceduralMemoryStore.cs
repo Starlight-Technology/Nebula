@@ -41,6 +41,22 @@ public sealed class InMemoryNebulaProceduralMemoryStore : INebulaProceduralMemor
         }
     }
 
+    public Task<IReadOnlyList<NebulaProceduralMemory>> GetBySourceEpisodeAsync(
+        string userId,
+        Guid episodeId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            IReadOnlyList<NebulaProceduralMemory> result = procedures.Values
+                .Where(item => item.UserId == userId && item.SourceEpisodeIds.Contains(episodeId))
+                .OrderByDescending(item => item.CreatedAt)
+                .ToList();
+            return Task.FromResult(result);
+        }
+    }
+
     public Task<NebulaProceduralMemory> SaveProposalIfAbsentAsync(
         NebulaProceduralMemory procedure,
         CancellationToken cancellationToken = default)

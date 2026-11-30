@@ -16,14 +16,16 @@ public sealed record NebulaOperatorDataExport(
     IReadOnlyList<NebulaStateAuditEvent>? Audit = null,
     IReadOnlyList<NebulaAutobiographicalEpisode>? Episodes = null,
     IReadOnlyList<NebulaSemanticMemoryFact>? SemanticMemories = null,
-    IReadOnlyList<NebulaProceduralMemory>? ProceduralMemories = null);
+    IReadOnlyList<NebulaProceduralMemory>? ProceduralMemories = null,
+    IReadOnlyList<NebulaEpisodeCorrection>? EpisodeCorrections = null);
 
 public sealed class NebulaOperatorDataService(
     NebulaIdentityService identityService,
     IUserMemoryStore userMemoryStore,
     INebulaEpisodeStore? episodeStore = null,
     INebulaSemanticMemoryStore? semanticMemoryStore = null,
-    INebulaProceduralMemoryStore? proceduralMemoryStore = null)
+    INebulaProceduralMemoryStore? proceduralMemoryStore = null,
+    INebulaEpisodeCorrectionStore? episodeCorrectionStore = null)
 {
     public const int CurrentExportVersion = 1;
     private const int MaximumExportCharacters = 1_000_000;
@@ -51,6 +53,9 @@ public sealed class NebulaOperatorDataService(
         var proceduralMemories = proceduralMemoryStore is null
             ? Array.Empty<NebulaProceduralMemory>()
             : await proceduralMemoryStore.GetRecentAsync(userId, limit: 200, cancellationToken: cancellationToken);
+        var episodeCorrections = episodeCorrectionStore is null
+            ? Array.Empty<NebulaEpisodeCorrection>()
+            : await episodeCorrectionStore.GetForUserAsync(userId, limit: 500, cancellationToken: cancellationToken);
         return new NebulaOperatorDataExport(
             CurrentExportVersion,
             DateTimeOffset.UtcNow,
@@ -60,7 +65,8 @@ public sealed class NebulaOperatorDataService(
             audit,
             episodes,
             semanticMemories,
-            proceduralMemories);
+            proceduralMemories,
+            episodeCorrections);
     }
 
     public async Task<string> ExportJsonAsync(
@@ -119,10 +125,12 @@ public sealed class NebulaOperatorDataService(
             .ToDictionary(pair => pair.First.Id, pair => pair.Second.Id);
         var importedSemantic = ValidateAndReassignSemanticMemories(userId, import.SemanticMemories, episodeIdMap);
         var importedProcedural = ValidateAndReassignProceduralMemories(userId, import.ProceduralMemories, episodeIdMap);
+        var importedCorrections = ValidateAndReassignEpisodeCorrections(userId, import.EpisodeCorrections, episodeIdMap);
 
         if ((importedEpisodes.Count > 0 && episodeStore is null)
             || (importedSemantic.Count > 0 && (episodeStore is null || semanticMemoryStore is null))
-            || (importedProcedural.Count > 0 && (episodeStore is null || proceduralMemoryStore is null)))
+            || (importedProcedural.Count > 0 && (episodeStore is null || proceduralMemoryStore is null))
+            || (importedCorrections.Count > 0 && (episodeStore is null || episodeCorrectionStore is null)))
         {
             throw new InvalidOperationException("Episode and memory stores are required to import this backup.");
         }
@@ -149,6 +157,15 @@ public sealed class NebulaOperatorDataService(
             }
         }
 
+        foreach (var correction in importedCorrections)
+        {
+            if (!importedEpisodeIds.Contains(correction.EpisodeId)
+                && await episodeStore!.GetAsync(userId, correction.EpisodeId, cancellationToken) is null)
+            {
+                throw new ArgumentException("An imported correction refers to a missing episode.", nameof(json));
+            }
+        }
+
         if (import.Identity is not null)
         {
             await identityService.SaveIdentityAsync(
@@ -168,6 +185,21 @@ public sealed class NebulaOperatorDataService(
         foreach (var episode in importedEpisodes)
         {
             await episodeStore!.SaveIfAbsentAsync(episode, cancellationToken);
+        }
+
+        if (importedCorrections.Count > 0)
+        {
+            var existingCorrectionIds = (await episodeCorrectionStore!.GetForUserAsync(
+                userId, limit: 5000, cancellationToken: cancellationToken))
+                .Select(correction => correction.Id)
+                .ToHashSet();
+            foreach (var correction in importedCorrections)
+            {
+                if (existingCorrectionIds.Add(correction.Id))
+                {
+                    await episodeCorrectionStore.AddAsync(correction, cancellationToken);
+                }
+            }
         }
 
         foreach (var fact in importedSemantic)
@@ -202,6 +234,11 @@ public sealed class NebulaOperatorDataService(
         }
 
         await userMemoryStore.DeleteAllAsync(userId, cancellationToken);
+        if (episodeCorrectionStore is not null)
+        {
+            await episodeCorrectionStore.DeleteAllAsync(userId, cancellationToken);
+        }
+
         if (episodeStore is not null)
         {
             await episodeStore.DeleteAllAsync(userId, cancellationToken);
@@ -346,6 +383,49 @@ public sealed class NebulaOperatorDataService(
             UserId = userId,
             SourceEpisodeIds = procedure.SourceEpisodeIds.Select(sourceId =>
                 episodeIdMap.TryGetValue(sourceId, out var mappedId) ? mappedId : sourceId).ToList()
+        }).ToList();
+    }
+
+    private static IReadOnlyList<NebulaEpisodeCorrection> ValidateAndReassignEpisodeCorrections(
+        string userId,
+        IReadOnlyList<NebulaEpisodeCorrection>? entries,
+        IReadOnlyDictionary<Guid, Guid> episodeIdMap)
+    {
+        entries ??= [];
+        if (entries.Count > 500)
+        {
+            throw new ArgumentException("Export may contain at most 500 episode corrections.");
+        }
+
+        if (entries.Any(correction => correction is null || !correction.IsValid(out _)))
+        {
+            throw new ArgumentException("The export contains an invalid episode correction.");
+        }
+
+        if (entries.Select(correction => correction.Id).Distinct().Count() != entries.Count
+            || entries.Select(correction => (correction.EpisodeId, correction.Version)).Distinct().Count() != entries.Count)
+        {
+            throw new ArgumentException("The export contains duplicate episode correction ids or versions.");
+        }
+
+        return entries.Select(correction => correction with
+        {
+            Id = GetImportId(userId, "correction", correction.Id),
+            UserId = userId,
+            EpisodeId = episodeIdMap.TryGetValue(correction.EpisodeId, out var mappedEpisodeId)
+                ? mappedEpisodeId
+                : correction.EpisodeId,
+            InvalidatedMemories = (correction.InvalidatedMemories ?? [])
+                .Select(memory => memory with
+                {
+                    Id = memory.Kind switch
+                    {
+                        "semantic" => GetImportId(userId, "semantic", memory.Id),
+                        "procedural" => GetImportId(userId, "procedure", memory.Id),
+                        _ => memory.Id
+                    }
+                })
+                .ToList()
         }).ToList();
     }
 

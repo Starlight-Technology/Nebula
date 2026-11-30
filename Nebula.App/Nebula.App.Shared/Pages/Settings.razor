@@ -246,6 +246,39 @@
                                             Esquecer episódio
                                         </CoronaButton>
                                     </CoronaStack>
+                                    <details>
+                                        <summary>Histórico de correções</summary>
+                                        @if (episodeCorrectionHistory.TryGetValue(episode.Id, out var corrections))
+                                        {
+                                            @if (corrections.Count == 0)
+                                            {
+                                                <small>Nenhuma correção registrada.</small>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var correction in corrections)
+                                                {
+                                                    <div class="nebula-info-panel">
+                                                        <p><strong>v@correction.Version</strong> — @correction.CorrectedAt.ToLocalTime().ToString("g") — @correction.Source</p>
+                                                        <small>Ação: @correction.PreviousAction → @correction.CorrectedAction</small><br />
+                                                        <small>Resultado: @correction.PreviousOutcome → @correction.CorrectedOutcome</small>
+                                                        @if (correction.InvalidatedMemories is { Count: > 0 })
+                                                        {
+                                                            <small>Memórias invalidadas: @string.Join("; ", correction.InvalidatedMemories.Select(memory => $"[{memory.Kind}] {memory.Summary}"))</small>
+                                                        }
+                                                    </div>
+                                                }
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <CoronaButton Variant="CoronaButtonVariant.Outlined" Size="CoronaComponentSize.Small"
+                                                          Disabled="@isManagingOperatorData"
+                                                          OnClick="@(() => LoadEpisodeHistoryAsync(episode.Id))">
+                                                Carregar histórico
+                                            </CoronaButton>
+                                        }
+                                    </details>
                                 </div>
                             }
                         </details>
@@ -1115,6 +1148,7 @@
     private NebulaEpisodeConsolidationReport? episodeConsolidationReport;
     private Dictionary<Guid, string> episodeActionEdits = [];
     private Dictionary<Guid, string> episodeOutcomeEdits = [];
+    private Dictionary<Guid, IReadOnlyList<NebulaEpisodeCorrection>> episodeCorrectionHistory = [];
     private string identityName = "Nebula";
     private string identityPurpose = string.Empty;
     private string identityBiography = string.Empty;
@@ -1140,6 +1174,7 @@
             proceduralMemoryProposals = await ProceduralMemoryService.GetReviewQueueAsync(OperatorUserId);
             episodeActionEdits = (operatorSnapshot.Episodes ?? []).ToDictionary(episode => episode.Id, episode => episode.Action);
             episodeOutcomeEdits = (operatorSnapshot.Episodes ?? []).ToDictionary(episode => episode.Id, episode => episode.Outcome);
+            episodeCorrectionHistory.Clear();
             var identity = operatorSnapshot.Identity;
             if (identity is null)
             {
@@ -1300,6 +1335,19 @@
         finally
         {
             isManagingOperatorData = false;
+        }
+    }
+
+    private async Task LoadEpisodeHistoryAsync(Guid episodeId)
+    {
+        try
+        {
+            episodeCorrectionHistory[episodeId] = await AutobiographicalMemoryService.GetEpisodeHistoryAsync(
+                OperatorUserId, episodeId);
+        }
+        catch (Exception exception)
+        {
+            operatorDataFeedback = $"Nao foi possivel carregar o historico de correcoes: {exception.Message}";
         }
     }
 

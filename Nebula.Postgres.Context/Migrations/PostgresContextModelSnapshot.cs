@@ -688,6 +688,77 @@ namespace Nebula.Postgres.Context.Migrations
                     b.ToTable("ml_model_artifacts", (string)null);
                 });
 
+            modelBuilder.Entity("Nebula.Postgres.Context.Entities.NebulaEpisodeCorrectionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CorrectedAction")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTimeOffset>("CorrectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CorrectedOutcome")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("CorrectedProvenance")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("EpisodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InvalidatedMemoriesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("PreviousAction")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("PreviousOutcome")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("PreviousProvenance")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpisodeId");
+
+                    b.HasIndex("UserId", "EpisodeId", "CorrectedAt");
+
+                    b.HasIndex("UserId", "EpisodeId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("nebula_episode_corrections", (string)null);
+                });
+
             modelBuilder.Entity("Nebula.Postgres.Context.Entities.NebulaEpisodeEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1338,6 +1409,15 @@ namespace Nebula.Postgres.Context.Migrations
                         .IsRequired();
 
                     b.Navigation("KnowledgeItem");
+                });
+
+            modelBuilder.Entity("Nebula.Postgres.Context.Entities.NebulaEpisodeCorrectionEntity", b =>
+                {
+                    b.HasOne("Nebula.Postgres.Context.Entities.NebulaEpisodeEntity", null)
+                        .WithMany()
+                        .HasForeignKey("EpisodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nebula.Postgres.Context.Entities.StoredCommand", b =>
