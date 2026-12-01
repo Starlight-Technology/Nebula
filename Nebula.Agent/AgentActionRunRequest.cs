@@ -36,6 +36,24 @@ public sealed class AgentActionRunRequest
 
     public string ModelName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// User that owns the run. Autonomy jobs set this explicitly so episodes
+    /// and isolation do not depend on a UI session.
+    /// </summary>
+    public string UserId { get; set; } = string.Empty;
+
+    /// <summary>Objective that originated this run, when started by autonomy.</summary>
+    public Guid? ObjectiveId { get; set; }
+
+    /// <summary>Autonomy job that originated this run, when started by autonomy.</summary>
+    public Guid? AutonomyJobId { get; set; }
+
+    /// <summary>
+    /// Optional in-process accounting callback invoked after each LLM
+    /// generation with prompt tokens, completion tokens, and network bytes.
+    /// </summary>
+    public Action<long, long, long>? UsageCallback { get; set; }
+
     public int? MaxSteps { get; set; }
 
     public int? MaxRetriesPerStep { get; set; }

@@ -415,6 +415,15 @@ public sealed class AgentActionRunner : IAgentActionRunner
         IProgress<ConversationTurn>? progress,
         CancellationToken cancellationToken = default)
     {
+        using var usage = Nebula.Llama.Client.LlamaUsageTracking.Begin(request.UsageCallback);
+        return await RunInternalAsync(request, progress, cancellationToken);
+    }
+
+    private async Task<ConversationTurn> RunInternalAsync(
+        AgentActionRunRequest request,
+        IProgress<ConversationTurn>? progress,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
         if (!request.DryRun)
@@ -1021,7 +1030,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 if (episodeMemoryService is not null)
                 {
                     await episodeMemoryService.TryRecordCompletedRunAsync(
-                        runtimeSettings.UserId,
+                        string.IsNullOrWhiteSpace(session.Request.UserId)
+                            ? runtimeSettings.UserId
+                            : session.Request.UserId,
                         session.Request,
                         turn,
                         cancellationToken);

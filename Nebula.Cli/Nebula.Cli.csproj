@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nebula.Agent\Nebula.Agent.csproj" />
+    <ProjectReference Include="..\Nebula.Autonomy\Nebula.Autonomy.csproj" />
     <ProjectReference Include="..\Nebula.Core\Nebula.Core.csproj" />
     <ProjectReference Include="..\Nebula.Services\Nebula.Services.csproj" />
     <ProjectReference Include="..\Nebula.Llama.Client\Nebula.Llama.Client.csproj" />

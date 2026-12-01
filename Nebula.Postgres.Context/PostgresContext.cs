@@ -34,6 +34,11 @@ public class PostgresContext : DbContext
     public DbSet<NebulaEpisodeCorrectionEntity> NebulaEpisodeCorrections { get; set; } = null!;
     public DbSet<NebulaSemanticMemoryEntity> NebulaSemanticMemories { get; set; } = null!;
     public DbSet<NebulaProceduralMemoryEntity> NebulaProceduralMemories { get; set; } = null!;
+    public DbSet<NebulaAutonomyJobEntity> NebulaAutonomyJobs { get; set; } = null!;
+    public DbSet<NebulaAutonomySettingsEntity> NebulaAutonomySettings { get; set; } = null!;
+    public DbSet<NebulaAutonomyNotificationEntity> NebulaAutonomyNotifications { get; set; } = null!;
+    public DbSet<NebulaWatchSubscriptionEntity> NebulaWatchSubscriptions { get; set; } = null!;
+    public DbSet<NebulaWatchEventEntity> NebulaWatchEvents { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -397,8 +402,100 @@ public class PostgresContext : DbContext
             b.Property(x => x.Status).IsRequired();
             b.Property(x => x.SuccessCriteria).IsRequired().HasMaxLength(2000);
             b.Property(x => x.CreatedAt).IsRequired();
+            b.Property(x => x.Priority).IsRequired().HasDefaultValue(50);
+            b.Property(x => x.DependsOnJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("[]");
+            b.Property(x => x.EstimatedCost).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.WorkspaceRoot).HasMaxLength(2048);
+            b.Property(x => x.InitiativeLevel).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.RiskClass).IsRequired().HasMaxLength(64).HasDefaultValue("local");
+            b.Property(x => x.MaxAttempts).IsRequired().HasDefaultValue(3);
+            b.Property(x => x.AttemptCount).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.ApprovedBy).HasMaxLength(128);
+            b.Property(x => x.Version).IsConcurrencyToken().HasDefaultValueSql("gen_random_uuid()");
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128).HasDefaultValue("");
             b.HasIndex(x => x.CreatedAt);
+            b.HasIndex(x => new { x.UserId, x.Status });
             b.HasIndex(x => new { x.Origin, x.Status });
+            b.HasIndex(x => new { x.Status, x.Priority, x.DueAt });
+        });
+
+        modelBuilder.Entity<NebulaAutonomyJobEntity>(b =>
+        {
+            b.ToTable("nebula_autonomy_jobs");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Status).IsRequired();
+            b.Property(x => x.Priority).IsRequired();
+            b.Property(x => x.Attempt).IsRequired();
+            b.Property(x => x.LeaseOwner).HasMaxLength(128);
+            b.Property(x => x.DeduplicationKey).IsRequired().HasMaxLength(256);
+            b.Property(x => x.LastError).HasColumnType("text");
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => new { x.Status, x.AvailableAt, x.Priority, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.Status });
+            b.HasIndex(x => x.ObjectiveId);
+            b.HasIndex(x => x.DeduplicationKey)
+                .IsUnique()
+                .HasFilter("\"Status\" NOT IN (5, 6, 7, 8)");
+        });
+
+        modelBuilder.Entity<NebulaAutonomySettingsEntity>(b =>
+        {
+            b.ToTable("nebula_autonomy_settings");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.TimeZoneId).IsRequired().HasMaxLength(128).HasDefaultValue("UTC");
+            b.Property(x => x.ActivityWindowsJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("[]");
+            b.Property(x => x.UpdatedAt).IsRequired().HasDefaultValueSql("now()");
+            b.HasIndex(x => new { x.UserId, x.Workspace }).IsUnique();
+        });
+
+        modelBuilder.Entity<NebulaAutonomyNotificationEntity>(b =>
+        {
+            b.ToTable("nebula_autonomy_notifications");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Kind).IsRequired();
+            b.Property(x => x.Severity).IsRequired();
+            b.Property(x => x.Title).IsRequired().HasMaxLength(256);
+            b.Property(x => x.Message).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.GroupKey).HasMaxLength(256);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => new { x.UserId, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.ReadAt });
+        });
+
+        modelBuilder.Entity<NebulaWatchSubscriptionEntity>(b =>
+        {
+            b.ToTable("nebula_watch_subscriptions");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Kind).IsRequired();
+            b.Property(x => x.Target).IsRequired().HasMaxLength(2048);
+            b.Property(x => x.Filter).HasMaxLength(512);
+            b.Property(x => x.LastFingerprint).HasMaxLength(256);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.HasIndex(x => new { x.UserId, x.Enabled });
+        });
+
+        modelBuilder.Entity<NebulaWatchEventEntity>(b =>
+        {
+            b.ToTable("nebula_watch_events");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.SubscriptionId).IsRequired();
+            b.Property(x => x.Kind).IsRequired();
+            b.Property(x => x.Fingerprint).IsRequired().HasMaxLength(256);
+            b.Property(x => x.Summary).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.OccurredAt).IsRequired();
+            b.HasIndex(x => new { x.SubscriptionId, x.OccurredAt });
+            b.HasOne<NebulaWatchSubscriptionEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.SubscriptionId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<NebulaEpisodeEntity>(b =>

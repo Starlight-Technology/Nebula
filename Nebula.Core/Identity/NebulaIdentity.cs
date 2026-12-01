@@ -1,3 +1,5 @@
+using Nebula.Core.Autonomy;
+
 namespace Nebula.Core.Identity;
 
 /// <summary>
@@ -203,7 +205,10 @@ public enum NebulaObjectiveStatus
     Ready,
     Running,
     Paused,
+    Blocked,
     Completed,
+    Failed,
+    NeedsReview,
     Cancelled
 }
 
@@ -214,15 +219,38 @@ public sealed record NebulaObjective(
     NebulaObjectiveStatus Status,
     string SuccessCriteria,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? DueAt = null)
+    DateTimeOffset? DueAt = null,
+    int Priority = 50,
+    IReadOnlyList<Guid>? DependsOn = null,
+    int EstimatedCost = 0,
+    string? WorkspaceRoot = null,
+    Guid? ConversationId = null,
+    NebulaInitiativeLevel InitiativeLevel = NebulaInitiativeLevel.SuggestOnly,
+    string RiskClass = "local",
+    int MaxAttempts = 3,
+    int AttemptCount = 0,
+    Guid? LastRunId = null,
+    DateTimeOffset? ApprovedAt = null,
+    string? ApprovedBy = null,
+    Guid Version = default,
+    string UserId = "")
 {
     public bool IsUserDelegated => Origin == NebulaObjectiveOrigin.UserDelegated;
 
+    public bool IsTerminal => Status is
+        NebulaObjectiveStatus.Completed
+        or NebulaObjectiveStatus.Failed
+        or NebulaObjectiveStatus.Cancelled;
+
+    public bool IsRunnable => Status == NebulaObjectiveStatus.Ready;
+
+    public IReadOnlyList<Guid> Dependencies => DependsOn ?? [];
+
     public bool IsValid(out string error)
     {
-        if (!Enum.IsDefined(Origin) || !Enum.IsDefined(Status))
+        if (!Enum.IsDefined(Origin) || !Enum.IsDefined(Status) || !Enum.IsDefined(InitiativeLevel))
         {
-            error = "Objective origin or status is unknown.";
+            error = "Objective origin, status, or initiative level is unknown.";
             return false;
         }
 
@@ -241,10 +269,45 @@ public sealed record NebulaObjective(
             return false;
         }
 
+        if (Priority is < 0 or > 100)
+        {
+            error = "Objective priority must be between 0 and 100.";
+            return false;
+        }
+
+        if (EstimatedCost < 0 || MaxAttempts < 1 || AttemptCount < 0)
+        {
+            error = "Objective cost and attempt counters must be positive and consistent.";
+            return false;
+        }
+
+        if (RiskClass is { Length: > 64 } || WorkspaceRoot is { Length: > 2048 }
+            || UserId is { Length: > 128 })
+        {
+            error = "Objective risk class, workspace, or user id exceeds the supported length.";
+            return false;
+        }
+
+        if (DependsOn is not null && DependsOn.Any(dependency => dependency == Guid.Empty || dependency == Id))
+        {
+            error = "Objective dependencies must be non-empty and cannot reference the objective itself.";
+            return false;
+        }
+
         if (Origin == NebulaObjectiveOrigin.SystemSuggestion
-            && Status is not NebulaObjectiveStatus.Proposed and not NebulaObjectiveStatus.Cancelled)
+            && Status is not NebulaObjectiveStatus.Proposed
+                and not NebulaObjectiveStatus.Ready
+                and not NebulaObjectiveStatus.Cancelled)
         {
             error = "A system suggestion must remain proposed until the user delegates it.";
+            return false;
+        }
+
+        if (Origin == NebulaObjectiveOrigin.SystemSuggestion
+            && Status == NebulaObjectiveStatus.Ready
+            && ApprovedAt is null)
+        {
+            error = "A system suggestion cannot become ready without explicit operator approval.";
             return false;
         }
 
@@ -731,4 +794,21 @@ public interface INebulaObjectiveStore
     Task<NebulaObjective> CreateIfAbsentAsync(
         NebulaObjective objective,
         CancellationToken cancellationToken = default);
+
+    Task<NebulaObjective?> UpdateAsync(
+        NebulaObjective objective,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaObjective>> GetByStatusAsync(
+        NebulaObjectiveStatus status,
+        int limit = 100,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<NebulaObjective>> GetRunnableAsync(
+        string userId,
+        DateTimeOffset now,
+        int limit = 100,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(Guid objectiveId, CancellationToken cancellationToken = default);
 }

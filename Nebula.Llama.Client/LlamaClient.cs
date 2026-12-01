@@ -173,11 +173,14 @@ public class LlamaClient : ILlamaClient
             cancellationToken);
         await EnsureSuccessAsync(response, requestModel);
 
-        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var reader = new StreamReader(stream);
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var countingStream = new CountingReadStream(stream);
+        using var reader = new StreamReader(countingStream);
 
         var responseText = new StringBuilder();
         var reasoningText = new StringBuilder();
+        long promptTokens = 0;
+        long completionTokens = 0;
 
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
@@ -204,6 +207,16 @@ public class LlamaClient : ILlamaClient
                     reasoningText.Append(chunk.Thinking);
                 }
 
+                if (chunk?.PromptEvalCount is > 0)
+                {
+                    promptTokens = chunk.PromptEvalCount.Value;
+                }
+
+                if (chunk?.EvalCount is > 0)
+                {
+                    completionTokens = chunk.EvalCount.Value;
+                }
+
                 if (progress is not null && (!string.IsNullOrWhiteSpace(chunk?.Response) || !string.IsNullOrWhiteSpace(chunk?.Thinking)))
                 {
                     progress.Report(new LlamaStreamUpdate
@@ -218,6 +231,8 @@ public class LlamaClient : ILlamaClient
                 // Ignora linhas invalidas do stream.
             }
         }
+
+        LlamaUsageTracking.Record(promptTokens, completionTokens, countingStream.BytesRead);
 
         if (reasoningText.Length == 0)
         {
@@ -644,6 +659,89 @@ public class LlamaClient : ILlamaClient
 
         [JsonPropertyName("error")]
         public string? Error { get; set; }
+
+        [JsonPropertyName("prompt_eval_count")]
+        public long? PromptEvalCount { get; set; }
+
+        [JsonPropertyName("eval_count")]
+        public long? EvalCount { get; set; }
+    }
+
+    private sealed class CountingReadStream(Stream inner) : Stream
+    {
+        public long BytesRead { get; private set; }
+
+        public override bool CanRead => inner.CanRead;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => BytesRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = inner.Read(buffer, offset, count);
+            BytesRead += read;
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var read = inner.Read(buffer);
+            BytesRead += read;
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken);
+            BytesRead += read;
+            return read;
+        }
+
+        public override async Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken)
+        {
+            var read = await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
+            BytesRead += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync();
+            await base.DisposeAsync();
+        }
     }
 
     private sealed class LlamaTagsResponse

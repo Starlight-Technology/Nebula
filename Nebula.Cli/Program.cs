@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 
 using Nebula.Agent;
+using Nebula.Autonomy;
+using Nebula.Core.Autonomy;
 using Nebula.Agent.Application;
 using Nebula.Agent.Application.Background;
 using Nebula.Agent.Application.Events;
@@ -45,6 +47,8 @@ using ILogger = Nebula.Agent.ILogger;
 var configuration = new ConfigurationBuilder()
     .AddEnvironmentVariables()
     .Build();
+
+var autonomyWorkerMode = args.Contains("--autonomy-worker", StringComparer.OrdinalIgnoreCase);
 
 if (args.Contains("--train-command-safety", StringComparer.OrdinalIgnoreCase))
 {
@@ -438,6 +442,37 @@ services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner(
     semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
     proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>()));
 
+if (autonomyWorkerMode)
+{
+    services.AddNebulaAutonomyPersistence();
+    services.AddNebulaAutonomy(new AutonomyOptions
+    {
+        Enabled = !bool.TryParse(configuration["Nebula:Autonomy:Enabled"], out var autonomyEnabled)
+            || autonomyEnabled,
+        WorkerId = configuration["Nebula:Autonomy:WorkerId"] ?? $"autonomy-{Environment.MachineName}",
+        UserId = string.IsNullOrWhiteSpace(configuration["Nebula:UserId"])
+            ? "default"
+            : configuration["Nebula:UserId"]!,
+        Workspace = configuration["Nebula:WorkspaceRoot"] ?? string.Empty,
+        ModelName = configuration["LLAMA_MODEL"] ?? configuration["OLLAMA_MODEL"],
+        PollIntervalSeconds = int.TryParse(configuration["Nebula:Autonomy:PollIntervalSeconds"], out var autonomyPoll)
+            ? autonomyPoll
+            : 15,
+        LeaseDurationSeconds = int.TryParse(configuration["Nebula:Autonomy:LeaseDurationSeconds"], out var autonomyLease)
+            ? autonomyLease
+            : 120,
+        MaxStepsPerRun = int.TryParse(configuration["Nebula:Autonomy:MaxStepsPerRun"], out var autonomySteps)
+            ? autonomySteps
+            : 30,
+        Profile = Enum.TryParse<AutonomyProfile>(
+            configuration["Nebula:AutonomyProfile"],
+            ignoreCase: true,
+            out var autonomyProfile)
+            ? autonomyProfile
+            : AutonomyProfile.Standard
+    });
+}
+
 services.AddScoped<IManager>(provider => new Manager(
     provider.GetRequiredService<ILlamaClient>(),
     provider.GetRequiredService<IShellExecutor>(),
@@ -461,6 +496,18 @@ services.AddScoped<IManager>(provider => new Manager(
     orchestrator: provider.GetRequiredService<IAgentRunOrchestrator>()));
 
 using var host = hostBuilder.Build();
+
+if (autonomyWorkerMode)
+{
+    using var autonomyInitScope = host.Services.CreateScope();
+    await PostgresDatabaseInitializer.InitializeAsync(
+        autonomyInitScope.ServiceProvider.GetRequiredService<PostgresContext>());
+    await host.StartAsync();
+    Console.WriteLine("Nebula autonomy worker running. Press Ctrl+C to stop.");
+    await host.WaitForShutdownAsync();
+    return;
+}
+
 await host.StartAsync();
 using var scope = host.Services.CreateScope();
 

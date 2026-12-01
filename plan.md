@@ -10,7 +10,7 @@ Objetivo: transformar o Nebula de um assistente local-first e agente de desenvol
 - `[~]` Parcial: existe codigo/servico/UI, mas falta wiring, teste, enforcement ou prova E2E.
 - `[ ]` Planejado ou nao encontrado no codigo atual.
 
-Ultima reconciliacao documental: 2026-11-30. A Fase 13 e os incrementos de memoria episodica, recuperacao, memoria semantica, conceitos sintetizados, bloqueio de conflitos, classificacao de sensibilidade, playbooks procedimentais e historico versionado de correcoes da Fase 14 foram validados com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
+Ultima reconciliacao documental: 2026-12-01. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
 
 ## Principios
 
@@ -149,13 +149,13 @@ Ultima reconciliacao documental: 2026-11-30. A Fase 13 e os incrementos de memor
 - [x] Implementar execucoes longas com checkpoints e retomada (`AgentRun`, checkpoints no loop, `IManager.ResumeTaskAsync` e `/agent-runs`; ja coberto na Fase 1).
 - [~] Permitir que o agente continue trabalhando ate cumprir criterios objetivos: ha DoD e repair loop limitado (`MaxVerificationRetries`), nao continuacao aberta.
 - [~] Adicionar fila de tarefas com prioridade: `AgentRunBackgroundService` tem fila FIFO/unbounded, sem prioridade.
-- [ ] Criar modo "watch": observar arquivos, testes ou issues e agir quando necessario.
+- [x] Criar modo "watch": observar arquivos, testes ou issues e agir quando necessario (`AutonomyWatchService`, Fase 16: arquivos/repo git/HTTP com debounce, notificacao e sugestao que exige aprovacao).
 - [ ] Permitir subtarefas paralelas isoladas quando nao houver conflito de arquivos.
 - [ ] Adicionar reconciliacao de resultados de subagentes.
-- [ ] Criar um supervisor que avalia plano, riscos e conclusao antes de finalizar.
+- [x] Criar um supervisor que avalia plano, riscos e conclusao antes de finalizar (`AutonomySupervisor` com checks pre-pos-recurso, Fase 16).
 - [~] Implementar modo "entrega completa": criar projeto, testar, documentar, empacotar e preparar commit. Scaffold/testes/docs/relatorio existem; falta empacotamento e preparacao de commit/PR.
 
-> Watch mode, subtarefas paralelas, reconciliacao de subagentes e supervisor nao foram encontrados no codigo atual.
+> Watch mode e supervisor foram implementados na Fase 16. Subtarefas paralelas e reconciliacao de subagentes continuam nao encontrados no codigo atual.
 
 
 ## Fase 13 — Identidade, personalidade e estado persistente
@@ -206,19 +206,19 @@ Ultima reconciliacao documental: 2026-11-30. A Fase 13 e os incrementos de memor
 
 > Objetivo: permitir que o Nebula mantenha uma rotina de trabalho controlada e continue tarefas entre conversas, sem loops infinitos nem consumo imprevisivel de recursos.
 
-- [ ] Projetar Nebula.Autonomy como worker/servico hospedado independente da UI, com fila persistente PostgreSQL, leases, heartbeats, retries, cancelamento e recuperacao de jobs abandonados.
-- [ ] Nao depender de uma sessao Web/MAUI aberta para manter continuidade. Definir claramente o comportamento quando o host, Ollama, banco ou internet estiverem indisponiveis.
-- [ ] Criar ciclo de vida observavel: perceber eventos autorizados, atualizar contexto, selecionar objetivo, planejar, avaliar risco, solicitar aprovacao quando necessario, executar, observar, aprender e registrar resultado.
-- [ ] Implementar agenda configuravel: rotinas, janelas de atividade, quiet hours, limites diarios, cooldowns e opcao global de pausar/desligar autonomia.
-- [ ] Criar motor de objetivos com backlog, prioridade, dependencias, prazo opcional, criterio de sucesso, origem (usuario/sistema), custo estimado e estado.
-- [ ] Distinguir objetivos delegados pelo usuario de sugestoes geradas pelo proprio Nebula. Sugestoes nunca viram autorizacao implicita.
-- [ ] Implementar iniciativa gradual: primeiro sugerir; depois executar tarefas read-only aprovadas; por ultimo permitir categorias locais de baixo risco explicitamente habilitadas.
-- [ ] Criar fila com prioridade, deduplicacao, idempotencia, limites de concorrencia e prevencao de starvation; reconciliar com AgentRunBackgroundService em vez de criar duas filas concorrentes.
-- [ ] Criar supervisor de execucao que valida objetivo, plano, risco, evidencias, budget e criterios de parada antes de cada tarefa e antes de declarar conclusao.
-- [ ] Suportar Watch Mode para eventos explicitamente configurados (arquivos, repositorios, testes, endpoints e fontes de pesquisa), com debounce, filtros, allowlists e botao de pausa.
-- [ ] Implementar notificacoes locais configuraveis para descobertas, bloqueios, aprovacoes e conclusoes; agrupar notificacoes para evitar spam.
-- [ ] Definir budgets de CPU, RAM, tokens, tempo, chamadas de ferramentas e trafego; respeitar o hardware modesto e o modo CPU-first do ambiente atual.
-- [ ] Criar testes de crash/restart, concorrencia, cancelamento, jobs duplicados, starvation, indisponibilidade de dependencias e consumo maximo.
+- [x] Projetar Nebula.Autonomy como worker/servico hospedado independente da UI, com fila persistente PostgreSQL, leases, heartbeats, retries, cancelamento e recuperacao de jobs abandonados (`Nebula.Autonomy`, `PostgresAutonomyJobStore` com claim atomico `FOR UPDATE SKIP LOCKED`, heartbeat e `RecoverExpiredLeasesAsync`; modo `--autonomy-worker` no CLI e servico `nebula-autonomy` no Compose com profile `autonomy`).
+- [x] Nao depender de uma sessao Web/MAUI aberta para manter continuidade. Definir claramente o comportamento quando o host, Ollama, banco ou internet estiverem indisponiveis (worker standalone usa o mesmo `AgentRunBackgroundService`; falhas viram job Failed/Requeued, notificacao e presenca; ausencia de Ollama falha o run e o supervisor decide retry/fail).
+- [x] Criar ciclo de vida observavel: perceber eventos autorizados, atualizar contexto, selecionar objetivo, planejar, avaliar risco, solicitar aprovacao quando necessario, executar, observar, aprender e registrar resultado (jobs com estados Queued/Leased/Running/WaitingApproval/Completed/Failed/Cancelled/Abandoned, heartbeat, notificacoes e presenca; a execucao reutiliza o loop ReAct e a memoria episodica via `ObjectiveId`/`AutonomyJobId`).
+- [x] Implementar agenda configuravel: rotinas, janelas de atividade, quiet hours, limites diarios, cooldowns e opcao global de pausar/desligar autonomia (`NebulaAutonomySettings`: Enabled/Paused, DailyMaxJobs, MaxConcurrentJobs, CooldownSeconds, RetryBackoffSeconds, QuietHours e ActivityWindows por timezone).
+- [x] Criar motor de objetivos com backlog, prioridade, dependencias, prazo opcional, criterio de sucesso, origem (usuario/sistema), custo estimado e estado (`NebulaObjective` estendido; `NebulaObjectiveService` valida dependencias/ciclos e permite update/aprovacao/mudanca de estado; `GetRunnableAsync` respeita prioridade/dependencias/prazo).
+- [x] Distinguir objetivos delegados pelo usuario de sugestoes geradas pelo proprio Nebula. Sugestoes nunca viram autorizacao implicita (sugestoes nascem `Proposed`, aprovacao explicita grava `ApprovedBy/ApprovedAt` e o supervisor bloqueia/para qualquer sugestao nao aprovada).
+- [x] Implementar iniciativa gradual: primeiro sugerir; depois executar tarefas read-only aprovadas; por ultimo permitir categorias locais de baixo risco explicitamente habilitadas (`NebulaInitiativeLevel` SuggestOnly/ReadOnlyApproved/LowRiskLocal, defaults por `AutonomyProfile`, checagem no supervisor; risco high/critical exige LowRiskLocal).
+- [~] Criar fila com prioridade, deduplicacao, idempotencia, limites de concorrencia e prevencao de starvation; reconciliar com AgentRunBackgroundService em vez de criar duas filas concorrentes (prioridade/dedupe/concorrencia implementados e sem fila paralela; starvation ainda nao tem aging).
+- [x] Criar supervisor de execucao que valida objetivo, plano, risco, evidencias, budget e criterios de parada antes de cada tarefa e antes de declarar conclusao (`AutonomySupervisor.EvaluatePre`/`EvaluatePost`/`EvaluateResources`: aprovacao de sugestao, iniciativa, risco, tentativas, CPU/RAM, status do run e evidencias).
+- [x] Suportar Watch Mode para eventos explicitamente configurados (arquivos, repositorios, testes, endpoints e fontes de pesquisa), com debounce, filtros, allowlists e botao de pausa (`AutonomyWatchService` para File/GitRepository/HttpEndpoint/ResearchSource com fingerprint, poll/debounce, eventos, notificacao e sugestao proposta; HTTP rejeita loopback/redes privadas; UI permite pausar/remover).
+- [x] Implementar notificacoes locais configuraveis para descobertas, bloqueios, aprovacoes e conclusoes; agrupar notificacoes para evitar spam (`NebulaAutonomyNotification` com GroupKey/Kind/Severity, store PostgreSQL/in-memory, tela `/autonomy` com marcar lida/todas).
+- [~] Definir budgets de CPU, RAM, tokens, tempo, chamadas de ferramentas e trafego; respeitar o hardware modesto e o modo CPU-first do ambiente atual (`NebulaBudget`/`NebulaJobUsage`; duracao/passos/tool calls medidos, tokens do Ollama e bytes do stream de geracao contabilizados, CPU/RAM advisory via telemetria; trafego de pesquisa/watch/sandbox e uso de CPU/RAM por job ainda nao sao exatos).
+- [~] Criar testes de crash/restart, concorrencia, cancelamento, jobs duplicados, starvation, indisponibilidade de dependencias e consumo maximo (27 testes Autonomy + integracao PostgreSQL 15 real cobrem dedupe, leases, heartbeat, recuperacao, settings/notificacoes/watch, supervisor e orcamentos; concorrencia multi-worker, starvation e cancelamento durante run ainda precisam de prova dedicada).
 
 ## Fase 17 — Computador proprio, ferramentas e mundo externo
 

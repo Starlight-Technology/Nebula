@@ -1,0 +1,682 @@
+@page "/autonomy"
+@using Nebula.Autonomy
+@using Nebula.Core.Autonomy
+@using Nebula.Core.Identity
+@inject AutonomyControlService AutonomyControl
+
+<CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
+    <section class="nebula-screen-header">
+        <div>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaBadge Content="Autonomia" Variant="CoronaBadgeVariant.Soft" />
+                <CoronaBadge Content="@(settings is null ? "carregando" : settings.Enabled ? (settings.Paused ? "pausada" : "ativa") : "desligada")"
+                             Variant="CoronaBadgeVariant.Outlined"
+                             Color="@GetStateColor()" />
+            </CoronaStack>
+            <h2>Worker autonomo</h2>
+            <p>Objetivos persistentes, orcamentos, aprovacoes, notificacoes e watch mode. O worker so executa o que a politica e o operador permitirem.</p>
+        </div>
+
+        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                      Color="CoronaColorSemantic.Primary"
+                      Icon="@CoronaIcons.Clock"
+                      Disabled="@isLoading"
+                      Loading="@isLoading"
+                      OnClick="LoadAsync">
+            Atualizar
+        </CoronaButton>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(feedback))
+    {
+        <div class="nebula-doctor-feedback">
+            <strong>@feedback</strong>
+        </div>
+    }
+
+    @if (settings is null)
+    {
+        <CoronaCard>
+            <div class="nebula-pending-panel">
+                <div class="nebula-pending-panel__pulse"></div>
+                <div>
+                    <p class="nebula-pending-panel__title">Carregando autonomia...</p>
+                    <p>Lendo configuracao, objetivos, jobs e notificacoes do PostgreSQL.</p>
+                </div>
+            </div>
+        </CoronaCard>
+    }
+    else
+    {
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Configuracao do worker</h3>
+                    <p>Desligado por padrao. Ativar aqui somente controla a disposicao do worker; o processo <code>--autonomy-worker</code> precisa estar em execucao.</p>
+                </div>
+
+                <div class="nebula-settings-options">
+                    <label class="nebula-settings-option @(settings.Enabled ? "is-selected" : null)">
+                        <input type="checkbox" checked="@settings.Enabled" @onchange="ToggleEnabledAsync" />
+                        <span>
+                            <strong>Autonomia habilitada</strong>
+                            <small>Objetivos prontos e aprovados podem ser enfileirados.</small>
+                        </span>
+                    </label>
+                    <label class="nebula-settings-option @(settings.Paused ? "is-selected" : null)">
+                        <input type="checkbox" checked="@settings.Paused" @onchange="TogglePausedAsync" />
+                        <span>
+                            <strong>Pausa global</strong>
+                            <small>Nenhum novo job e iniciado enquanto a pausa estiver ativa.</small>
+                        </span>
+                    </label>
+                    <label class="nebula-settings-option @(settings.WatchEnabled ? "is-selected" : null)">
+                        <input type="checkbox" checked="@settings.WatchEnabled" @onchange="ToggleWatchAsync" />
+                        <span>
+                            <strong>Watch mode</strong>
+                            <small>Monitora fontes explicitamente cadastradas com debounce e allowlist.</small>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="nebula-settings-grid">
+                    <label class="nebula-settings-field">
+                        <span>Nivel de iniciativa</span>
+                        <select @bind="initiativeLevel">
+                            @foreach (var level in Enum.GetValues<NebulaInitiativeLevel>())
+                            {
+                                <option value="@level">@level</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Jobs por dia</span>
+                        <input type="number" min="0" max="1000" @bind="dailyMaxJobs" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Concorrencia</span>
+                        <input type="number" min="1" max="8" @bind="maxConcurrentJobs" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Cooldown (s)</span>
+                        <input type="number" min="0" @bind="cooldownSeconds" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Max tentativas</span>
+                        <input type="number" min="1" max="20" @bind="maxAttempts" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Max tokens por job</span>
+                        <input type="number" min="0" @bind="maxTokens" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Max bytes de rede por job</span>
+                        <input type="number" min="0" @bind="maxNetworkBytes" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Max passos por job</span>
+                        <input type="number" min="0" @bind="maxSteps" />
+                    </label>
+                </div>
+
+                <CoronaButton Variant="CoronaButtonVariant.Filled"
+                              Color="CoronaColorSemantic.Primary"
+                              Disabled="@isSaving"
+                              Loading="@isSaving"
+                              OnClick="SaveSettingsAsync">
+                    Salvar configuracao
+                </CoronaButton>
+            </section>
+        </CoronaCard>
+
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Novo objetivo</h3>
+                    <p>Objetivos delegados pelo usuario nascem prontos. Sugestoes do sistema nascem propostas e nunca autorizam execucao sem aprovacao explicita.</p>
+                </div>
+                <div class="nebula-settings-grid">
+                    <label class="nebula-settings-field">
+                        <span>Titulo</span>
+                        <input @bind="newTitle" maxlength="256" placeholder="Ex.: preparar release" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Criterio de sucesso</span>
+                        <input @bind="newCriteria" maxlength="1024" placeholder="Ex.: build e testes passam" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Prioridade</span>
+                        <input type="number" min="0" max="100" @bind="newPriority" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Risco</span>
+                        <select @bind="newRisk">
+                            <option value="local">local</option>
+                            <option value="read-only">read-only</option>
+                            <option value="network">network</option>
+                            <option value="high">high</option>
+                            <option value="critical">critical</option>
+                        </select>
+                    </label>
+                </div>
+                <CoronaButton Variant="CoronaButtonVariant.Filled"
+                              Color="CoronaColorSemantic.Success"
+                              Disabled="@isSaving"
+                              OnClick="CreateObjectiveAsync">
+                    Criar objetivo
+                </CoronaButton>
+            </section>
+        </CoronaCard>
+
+        @if (suggestions.Count > 0)
+        {
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Sugestoes pendentes</h3>
+                        <p>Origem: sistema. Aprovar transforma a sugestao em objetivo executavel; rejeitar mantem apenas o registro.</p>
+                    </div>
+                    @foreach (var suggestion in suggestions)
+                    {
+                        <div class="nebula-list-row">
+                            <div>
+                                <strong>@suggestion.Title</strong>
+                                <small>@suggestion.SuccessCriteria</small>
+                            </div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Spacing=".5rem">
+                                <CoronaButton Size="CoronaComponentSize.Small" OnClick="() => ApproveAsync(suggestion.Id)">Aprovar</CoronaButton>
+                                <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" Color="CoronaColorSemantic.Neutral" OnClick="() => RejectAsync(suggestion.Id)">Rejeitar</CoronaButton>
+                            </CoronaStack>
+                        </div>
+                    }
+                </section>
+            </CoronaCard>
+        }
+
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Objetivos (@objectives.Count)</h3>
+                    <p>Fila persistente com prioridade, dependencias, tentativas e estado.</p>
+                </div>
+                @if (objectives.Count == 0)
+                {
+                    <p>Nenhum objetivo cadastrado.</p>
+                }
+                @foreach (var objective in objectives)
+                {
+                    <div class="nebula-list-row">
+                        <div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                <CoronaBadge Content="@objective.Status.ToString()" Variant="CoronaBadgeVariant.Soft" />
+                                <CoronaBadge Content="@objective.Origin.ToString()" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                                <CoronaBadge Content="@($"P{objective.Priority}")" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                                <CoronaBadge Content="@objective.RiskClass" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Warning" />
+                            </CoronaStack>
+                            <strong>@objective.Title</strong>
+                            <small>@objective.SuccessCriteria</small>
+                            <small>Tentativas @objective.AttemptCount/@objective.MaxAttempts · @objective.WorkspaceRoot</small>
+                        </div>
+                        <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                            <select @bind="objectiveStatusDrafts[objective.Id]">
+                                @foreach (var status in ObjectiveStatuses)
+                                {
+                                    <option value="@status">@status</option>
+                                }
+                            </select>
+                            <CoronaButton Size="CoronaComponentSize.Small" OnClick="() => ChangeStatusAsync(objective.Id)">Aplicar</CoronaButton>
+                            <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" Color="CoronaColorSemantic.Danger" OnClick="() => DeleteObjectiveAsync(objective.Id)">Apagar</CoronaButton>
+                        </CoronaStack>
+                    </div>
+                }
+            </section>
+        </CoronaCard>
+
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Jobs (@jobs.Count)</h3>
+                    <p>Leases, heartbeats e recuperacao de jobs abandonados ficam no PostgreSQL e sobrevivem a reinicios.</p>
+                </div>
+                @if (jobs.Count == 0)
+                {
+                    <p>Nenhum job registrado.</p>
+                }
+                @foreach (var job in jobs)
+                {
+                    <div class="nebula-list-row">
+                        <div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                <CoronaBadge Content="@job.Status.ToString()" Variant="CoronaBadgeVariant.Soft" />
+                                <CoronaBadge Content="@($"tentativa {job.Attempt}")" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                                <CoronaBadge Content="@($"tokens {job.Usage.TotalTokens}")" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                                <CoronaBadge Content="@($"rede {job.Usage.NetworkBytes} B")" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                            </CoronaStack>
+                            <small>@job.DeduplicationKey · lease @(job.LeaseOwner ?? "-") · inicio @job.StartedAt</small>
+                            @if (!string.IsNullOrWhiteSpace(job.LastError))
+                            {
+                                <small>@job.LastError</small>
+                            }
+                        </div>
+                        @if (!job.IsTerminal)
+                        {
+                            <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" Color="CoronaColorSemantic.Danger" OnClick="() => CancelJobAsync(job.Id)">Cancelar</CoronaButton>
+                        }
+                    </div>
+                }
+            </section>
+        </CoronaCard>
+
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Notificacoes (@notifications.Count)</h3>
+                    <p>Agrupadas por chave para evitar spam; o worker grava apenas eventos relevantes.</p>
+                </div>
+                @if (notifications.Count == 0)
+                {
+                    <p>Nenhuma notificacao.</p>
+                }
+                else
+                {
+                    <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" OnClick="MarkAllReadAsync">Marcar todas como lidas</CoronaButton>
+                }
+                @foreach (var notification in notifications)
+                {
+                    <div class="nebula-list-row @(notification.ReadAt is null ? null : "is-muted")">
+                        <div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                <CoronaBadge Content="@notification.Kind.ToString()" Variant="CoronaBadgeVariant.Soft" Color="@GetSeverityColor(notification.Severity)" />
+                                <CoronaBadge Content="@notification.CreatedAt.ToLocalTime().ToString("g")" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Neutral" />
+                            </CoronaStack>
+                            <strong>@notification.Title</strong>
+                            <small>@notification.Message</small>
+                        </div>
+                        @if (notification.ReadAt is null)
+                        {
+                            <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" OnClick="() => MarkReadAsync(notification.Id)">Lida</CoronaButton>
+                        }
+                    </div>
+                }
+            </section>
+        </CoronaCard>
+
+        <CoronaCard Class="nebula-settings-card">
+            <section class="nebula-tab-panel">
+                <div class="nebula-section-title">
+                    <h3>Watch mode (@watchSubscriptions.Count)</h3>
+                    <p>Fontes explicitas com debounce, filtro e allowlist. Eventos viram sugestoes, nunca autorizacao.</p>
+                </div>
+                <div class="nebula-settings-grid">
+                    <label class="nebula-settings-field">
+                        <span>Tipo</span>
+                        <select @bind="watchKind">
+                            @foreach (var kind in Enum.GetValues<NebulaWatchSourceKind>())
+                            {
+                                <option value="@kind">@kind</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Alvo</span>
+                        <input @bind="watchTarget" maxlength="2048" placeholder="Caminho, repositorio ou URL" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Filtro</span>
+                        <input @bind="watchFilter" maxlength="512" placeholder="Opcional: *.cs, branch, seletor" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Debounce (s)</span>
+                        <input type="number" min="0" max="3600" @bind="watchDebounceSeconds" />
+                    </label>
+                </div>
+                <label class="nebula-settings-option">
+                    <input type="checkbox" @bind="watchRecursive" />
+                    <span>
+                        <strong>Recursivo</strong>
+                        <small>Aplica-se a fontes de arquivo.</small>
+                    </span>
+                </label>
+                <CoronaButton Variant="CoronaButtonVariant.Filled" Color="CoronaColorSemantic.Success" Disabled="@isSaving" OnClick="AddWatchAsync">Adicionar watch</CoronaButton>
+
+                @foreach (var watch in watchSubscriptions)
+                {
+                    <div class="nebula-list-row">
+                        <div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                <CoronaBadge Content="@watch.Kind.ToString()" Variant="CoronaBadgeVariant.Soft" />
+                                <CoronaBadge Content="@(watch.Enabled ? "ativo" : "pausado")" Variant="CoronaBadgeVariant.Outlined" Color="@(watch.Enabled ? CoronaColorSemantic.Success : CoronaColorSemantic.Neutral)" />
+                            </CoronaStack>
+                            <strong>@watch.Target</strong>
+                            <small>@watch.Filter · debounce @watch.DebounceSeconds s · poll @watch.PollIntervalSeconds s</small>
+                        </div>
+                        <CoronaStack Direction="CoronaStackDirection.Row" Spacing=".5rem">
+                            <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" OnClick="() => ToggleWatchSubscriptionAsync(watch)">@(watch.Enabled ? "Pausar" : "Ativar")</CoronaButton>
+                            <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" Color="CoronaColorSemantic.Danger" OnClick="() => DeleteWatchAsync(watch.Id)">Apagar</CoronaButton>
+                        </CoronaStack>
+                    </div>
+                }
+            </section>
+        </CoronaCard>
+    }
+</CoronaContainer>
+
+@code {
+    private static readonly NebulaObjectiveStatus[] ObjectiveStatuses =
+    [
+        NebulaObjectiveStatus.Proposed,
+        NebulaObjectiveStatus.Ready,
+        NebulaObjectiveStatus.Running,
+        NebulaObjectiveStatus.Paused,
+        NebulaObjectiveStatus.Blocked,
+        NebulaObjectiveStatus.NeedsReview,
+        NebulaObjectiveStatus.Completed,
+        NebulaObjectiveStatus.Failed,
+        NebulaObjectiveStatus.Cancelled
+    ];
+
+    private NebulaAutonomySettings? settings;
+    private List<NebulaObjective> objectives = [];
+    private List<NebulaObjective> suggestions = [];
+    private List<NebulaAutonomyJob> jobs = [];
+    private List<NebulaAutonomyNotification> notifications = [];
+    private List<NebulaWatchSubscription> watchSubscriptions = [];
+    private readonly Dictionary<Guid, NebulaObjectiveStatus> objectiveStatusDrafts = [];
+    private bool isLoading;
+    private bool isSaving;
+    private string? feedback;
+
+    private NebulaInitiativeLevel initiativeLevel;
+    private int dailyMaxJobs;
+    private int maxConcurrentJobs;
+    private int cooldownSeconds;
+    private int maxAttempts;
+    private long maxTokens;
+    private long maxNetworkBytes;
+    private int maxSteps;
+
+    private string newTitle = string.Empty;
+    private string newCriteria = string.Empty;
+    private int newPriority = 50;
+    private string newRisk = "local";
+
+    private NebulaWatchSourceKind watchKind = NebulaWatchSourceKind.File;
+    private string watchTarget = string.Empty;
+    private string? watchFilter;
+    private bool watchRecursive = true;
+    private int watchDebounceSeconds = 30;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            settings = await AutonomyControl.GetSettingsAsync();
+            ApplySettings(settings);
+            objectives = (await AutonomyControl.GetObjectivesAsync()).ToList();
+            suggestions = (await AutonomyControl.GetProposedSuggestionsAsync()).ToList();
+            jobs = (await AutonomyControl.GetJobsAsync()).ToList();
+            notifications = (await AutonomyControl.GetNotificationsAsync()).ToList();
+            watchSubscriptions = (await AutonomyControl.GetWatchSubscriptionsAsync()).ToList();
+            objectiveStatusDrafts.Clear();
+            foreach (var objective in objectives)
+            {
+                objectiveStatusDrafts[objective.Id] = objective.Status;
+            }
+
+            feedback = null;
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao carregar autonomia: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplySettings(NebulaAutonomySettings value)
+    {
+        initiativeLevel = value.InitiativeLevel;
+        dailyMaxJobs = value.DailyMaxJobs;
+        maxConcurrentJobs = value.MaxConcurrentJobs;
+        cooldownSeconds = value.CooldownSeconds;
+        maxAttempts = value.MaxAttempts;
+        maxTokens = value.DefaultBudget.MaxTokens;
+        maxNetworkBytes = value.DefaultBudget.MaxNetworkBytes;
+        maxSteps = value.DefaultBudget.MaxSteps;
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        if (settings is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        try
+        {
+            var updated = settings with
+            {
+                InitiativeLevel = initiativeLevel,
+                DailyMaxJobs = dailyMaxJobs,
+                MaxConcurrentJobs = maxConcurrentJobs,
+                CooldownSeconds = cooldownSeconds,
+                MaxAttempts = maxAttempts,
+                DefaultBudget = settings.DefaultBudget with
+                {
+                    MaxTokens = maxTokens,
+                    MaxNetworkBytes = maxNetworkBytes,
+                    MaxSteps = maxSteps
+                }
+            };
+            settings = await AutonomyControl.SaveSettingsAsync(updated);
+            ApplySettings(settings);
+            feedback = "Configuracao de autonomia salva.";
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao salvar: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ToggleEnabledAsync(ChangeEventArgs args)
+    {
+        await SetFlagsAsync(enabled: args.Value is true, paused: settings?.Paused ?? true);
+    }
+
+    private async Task TogglePausedAsync(ChangeEventArgs args)
+    {
+        await SetFlagsAsync(enabled: settings?.Enabled ?? false, paused: args.Value is true);
+    }
+
+    private async Task ToggleWatchAsync(ChangeEventArgs args)
+    {
+        if (settings is null)
+        {
+            return;
+        }
+
+        settings = await AutonomyControl.SaveSettingsAsync(settings with { WatchEnabled = args.Value is true });
+        feedback = settings.WatchEnabled ? "Watch mode habilitado." : "Watch mode desabilitado.";
+    }
+
+    private async Task SetFlagsAsync(bool enabled, bool paused)
+    {
+        settings = await AutonomyControl.SetEnabledAsync(enabled, paused);
+        ApplySettings(settings);
+        feedback = settings.Enabled
+            ? settings.Paused ? "Autonomia habilitada e pausada." : "Autonomia ativa."
+            : "Autonomia desligada.";
+    }
+
+    private async Task CreateObjectiveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(newTitle) || string.IsNullOrWhiteSpace(newCriteria))
+        {
+            feedback = "Informe titulo e criterio de sucesso.";
+            return;
+        }
+
+        isSaving = true;
+        try
+        {
+            await AutonomyControl.CreateObjectiveAsync(
+                newTitle.Trim(),
+                newCriteria.Trim(),
+                newPriority,
+                riskClass: newRisk);
+            newTitle = string.Empty;
+            newCriteria = string.Empty;
+            feedback = "Objetivo criado.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao criar objetivo: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ApproveAsync(Guid objectiveId)
+    {
+        try
+        {
+            await AutonomyControl.ApproveSuggestionAsync(objectiveId);
+            feedback = "Sugestao aprovada e pronta para execucao.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao aprovar: {ex.Message}";
+        }
+    }
+
+    private async Task RejectAsync(Guid objectiveId)
+    {
+        await AutonomyControl.ChangeStatusAsync(objectiveId, NebulaObjectiveStatus.Cancelled);
+        feedback = "Sugestao rejeitada.";
+        await LoadAsync();
+    }
+
+    private async Task ChangeStatusAsync(Guid objectiveId)
+    {
+        if (!objectiveStatusDrafts.TryGetValue(objectiveId, out var status))
+        {
+            return;
+        }
+
+        try
+        {
+            await AutonomyControl.ChangeStatusAsync(objectiveId, status);
+            feedback = $"Objetivo atualizado para {status}.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao atualizar objetivo: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteObjectiveAsync(Guid objectiveId)
+    {
+        await AutonomyControl.DeleteObjectiveAsync(objectiveId);
+        feedback = "Objetivo apagado.";
+        await LoadAsync();
+    }
+
+    private async Task CancelJobAsync(Guid jobId)
+    {
+        await AutonomyControl.CancelJobAsync(jobId);
+        feedback = "Job cancelado. Execucoes em andamento terminam no proximo checkpoint.";
+        await LoadAsync();
+    }
+
+    private async Task MarkReadAsync(Guid notificationId)
+    {
+        await AutonomyControl.MarkNotificationReadAsync(notificationId);
+        await LoadAsync();
+    }
+
+    private async Task MarkAllReadAsync()
+    {
+        await AutonomyControl.MarkAllNotificationsReadAsync();
+        await LoadAsync();
+    }
+
+    private async Task AddWatchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(watchTarget))
+        {
+            feedback = "Informe o alvo do watch.";
+            return;
+        }
+
+        try
+        {
+            await AutonomyControl.SaveWatchSubscriptionAsync(
+                new NebulaWatchSubscription(
+                    Guid.NewGuid(),
+                    AutonomyControl.CurrentUserId,
+                    AutonomyControl.CurrentWorkspace,
+                    watchKind,
+                    watchTarget.Trim(),
+                    string.IsNullOrWhiteSpace(watchFilter) ? null : watchFilter.Trim(),
+                    watchRecursive,
+                    Enabled: true,
+                    watchDebounceSeconds,
+                    PollIntervalSeconds: 30,
+                    LastFingerprint: null,
+                    LastTriggeredAt: null,
+                    LastCheckedAt: null,
+                    DateTimeOffset.UtcNow));
+            watchTarget = string.Empty;
+            watchFilter = null;
+            feedback = "Watch adicionado.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao salvar watch: {ex.Message}";
+        }
+    }
+
+    private async Task ToggleWatchSubscriptionAsync(NebulaWatchSubscription watch)
+    {
+        await AutonomyControl.SaveWatchSubscriptionAsync(watch with { Enabled = !watch.Enabled });
+        await LoadAsync();
+    }
+
+    private async Task DeleteWatchAsync(Guid watchId)
+    {
+        await AutonomyControl.DeleteWatchSubscriptionAsync(watchId);
+        await LoadAsync();
+    }
+
+    private CoronaColorSemantic GetStateColor() => settings is null
+        ? CoronaColorSemantic.Neutral
+        : !settings.Enabled
+            ? CoronaColorSemantic.Neutral
+            : settings.Paused
+                ? CoronaColorSemantic.Warning
+                : CoronaColorSemantic.Success;
+
+    private static CoronaColorSemantic GetSeverityColor(NebulaNotificationSeverity severity) => severity switch
+    {
+        NebulaNotificationSeverity.Success => CoronaColorSemantic.Success,
+        NebulaNotificationSeverity.Warning => CoronaColorSemantic.Warning,
+        NebulaNotificationSeverity.Critical => CoronaColorSemantic.Danger,
+        _ => CoronaColorSemantic.Neutral
+    };
+}

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,6 +15,7 @@ namespace Nebula.Agent.Infrastructure.Execution;
 public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueue
 {
     private readonly Channel<AgentRunWorkItem> _queue = Channel.CreateUnbounded<AgentRunWorkItem>();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _running = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly IAgentRunEventPublisher _eventPublisher;
     private readonly ILogger<AgentRunBackgroundService> _logger;
@@ -30,6 +32,17 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
     public ValueTask EnqueueAsync(AgentRunWorkItem workItem, CancellationToken cancellationToken = default)
         => _queue.Writer.WriteAsync(workItem, cancellationToken);
+
+    public bool Cancel(Guid runId)
+    {
+        if (_running.TryGetValue(runId, out var cancellation))
+        {
+            cancellation.Cancel();
+            return true;
+        }
+
+        return false;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -50,6 +63,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
     {
         var runId = workItem.RunId;
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(workItem.CancellationToken, stoppingToken);
+        _running[runId] = linkedCts;
 
         _logger.LogInformation("Processing agent run {RunId}", runId);
 
@@ -189,6 +203,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         }
         finally
         {
+            _running.TryRemove(runId, out _);
             linkedCts.Dispose();
         }
     }

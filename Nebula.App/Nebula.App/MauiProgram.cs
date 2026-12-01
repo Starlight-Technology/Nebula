@@ -7,6 +7,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 
 using Nebula.Agent;
+using Nebula.Autonomy;
 using Nebula.Agent.Application;
 using Nebula.Agent.Application.Background;
 using Nebula.Agent.Application.Events;
@@ -373,6 +374,7 @@ builder.Services.AddScoped<IWorkspaceMemoryStore, PostgresWorkspaceMemoryStore>(
         builder.Services.AddScoped<NebulaIdentityService>();
         builder.Services.AddScoped<NebulaOperatorDataService>();
         builder.Services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
+builder.Services.AddNebulaAutonomyPersistence();
         builder.Services.AddScoped<NebulaObjectiveService>();
         builder.Services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
         builder.Services.AddScoped<INebulaEpisodeCorrectionStore, PostgresNebulaEpisodeCorrectionStore>();

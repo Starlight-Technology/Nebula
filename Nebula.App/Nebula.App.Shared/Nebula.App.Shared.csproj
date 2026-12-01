@@ -19,6 +19,7 @@
     <!-- Reference to agent layer so shared components can resolve interfaces at compile time when used in the app shell -->
     <ProjectReference Include="..\..\Corona\Corona\Corona.csproj" />
     <ProjectReference Include="..\..\Nebula.Agent\Nebula.Agent.csproj" />
+    <ProjectReference Include="..\..\Nebula.Autonomy\Nebula.Autonomy.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -217,6 +217,32 @@ Runs retomados também apontam para o run original.
 Caminhos de ação são normalizados e validados antes de executar ou gravar: caracteres
 de controle, caminhos relativos inválidos e separadores que escapam da raiz são
 rejeitados.
+## Autonomia (worker persistente)
+
+O Nebula pode executar objetivos em segundo plano sem uma sessao Web/MAUI aberta.
+A autonomia vem desligada por padrao e so age depois que o operador habilita e
+aprova as configuracoes na tela `/autonomy`.
+
+O worker standalone roda pelo CLI:
+
+```bash
+dotnet run --project Nebula.Cli/Nebula.Cli.csproj -- --autonomy-worker
+```
+
+Ou pelo Compose, no profile opt-in `autonomy`:
+
+```bash
+docker compose --profile autonomy up -d
+```
+
+O worker usa a mesma fila de execucao do agente (`AgentRunBackgroundService`), com
+leases e heartbeats no PostgreSQL, recuperacao de jobs abandonados, agenda com
+quiet hours/janelas de atividade, objetivos com prioridade e dependencias,
+sugestoes que exigem aprovacao explicita, notificacoes agrupadas e watch mode para
+arquivos/repositorios/HTTP. Orcamentos limitam duracao, passos, tool calls, tokens
+do Ollama e bytes do stream de geracao; trafego de pesquisa/watch/sandbox ainda
+nao entra no budget. Detalhes e limitacoes em `docs/autonomy.md`.
+
 ## Git
 
 A tela `/git` cobre status, branches, commits, diff, log, remotes e revert por

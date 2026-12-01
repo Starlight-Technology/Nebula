@@ -153,6 +153,32 @@ services:
       - ${HOME}/nebula-tmp:/tmp:z
     restart: unless-stopped
 
+  nebula-autonomy:
+    build:
+      context: .
+      dockerfile: Nebula.Cli/Dockerfile
+    container_name: nebula_app_autonomy
+    profiles: ["autonomy"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      LLAMA_URL: "http://ollama:11434/api/generate"
+      LLAMA_MODEL: "${OLLAMA_MODEL:-deepseek-r1:8b}"
+      POSTGRES_CONNECTION: "Host=postgres-nebula;Port=5432;Database=${POSTGRES_DB:-nebula};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres123}"
+      Research__SearXng__BaseUrl: "http://searxng:8080"
+      Nebula__UserId: "${NEBULA_AUTONOMY_USER:-default}"
+      Nebula__AutonomyProfile: "${NEBULA_AUTONOMY_PROFILE:-Standard}"
+      Nebula__Autonomy__Enabled: "true"
+      Nebula__Autonomy__PollIntervalSeconds: "${NEBULA_AUTONOMY_POLL_SECONDS:-15}"
+      TMPDIR: "/tmp"
+      NEBULA_TELEMETRY_URL: "http://nebula-telemetry:8090"
+    volumes:
+      - ${HOME}/nebula-tmp:/tmp:z
+    restart: unless-stopped
+
 volumes:
   ollama-data:
   mongodb-data:

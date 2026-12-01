@@ -1,0 +1,27 @@
+.nebula-list-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .85rem 0;
+    border-bottom: 1px solid var(--corona-border-subtle, rgba(127, 127, 127, .25));
+}
+
+.nebula-list-row:last-child {
+    border-bottom: none;
+}
+
+.nebula-list-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+    min-width: 0;
+}
+
+.nebula-list-row.is-muted {
+    opacity: .65;
+}
+
+.nebula-list-row select {
+    max-width: 11rem;
+}

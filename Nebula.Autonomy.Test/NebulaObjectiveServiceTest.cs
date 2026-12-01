@@ -1,0 +1,108 @@
+using Nebula.Core.Autonomy;
+using Nebula.Core.Identity;
+using Nebula.Services.Identity;
+
+namespace Nebula.Autonomy.Test;
+
+public sealed class NebulaObjectiveServiceTest
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Approving_system_suggestion_makes_it_ready()
+    {
+        var store = new InMemoryNebulaObjectiveStore();
+        var service = new NebulaObjectiveService(store);
+        var objective = await service.CreateIfAbsentAsync(CreateSuggestion());
+
+        var approved = await service.ApproveSuggestionAsync(objective.Id, "operator");
+
+        Assert.Equal(NebulaObjectiveStatus.Ready, approved.Status);
+        Assert.Equal("operator", approved.ApprovedBy);
+        Assert.NotNull(approved.ApprovedAt);
+    }
+
+    [Fact]
+    public async Task System_suggestion_cannot_be_ready_without_approval()
+    {
+        var invalid = CreateSuggestion() with { Status = NebulaObjectiveStatus.Ready };
+
+        Assert.False(invalid.IsValid(out var error));
+        Assert.Contains("explicit operator approval", error);
+    }
+
+    [Fact]
+    public async Task Dependencies_must_exist_and_be_completed_to_run()
+    {
+        var store = new InMemoryNebulaObjectiveStore();
+        var service = new NebulaObjectiveService(store);
+        var dependency = await service.CreateIfAbsentAsync(
+            CreateUserObjective() with { Status = NebulaObjectiveStatus.Ready });
+        var objective = await service.CreateIfAbsentAsync(
+            CreateUserObjective() with { DependsOn = [dependency.Id] });
+
+        Assert.False(await service.CanRunAsync(objective, Now));
+
+        dependency = (await service.ChangeStatusAsync(dependency.Id, NebulaObjectiveStatus.Completed))!;
+        var refreshed = (await service.GetAsync(objective.Id))!;
+
+        Assert.True(await service.CanRunAsync(refreshed, Now));
+        Assert.Equal(NebulaObjectiveStatus.Completed, dependency.Status);
+    }
+
+    [Fact]
+    public async Task Missing_dependency_is_rejected()
+    {
+        var service = new NebulaObjectiveService(new InMemoryNebulaObjectiveStore());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.CreateIfAbsentAsync(
+                CreateUserObjective() with { DependsOn = [Guid.NewGuid()] }));
+    }
+
+    [Fact]
+    public async Task Dependency_cycle_is_rejected()
+    {
+        var store = new InMemoryNebulaObjectiveStore();
+        var service = new NebulaObjectiveService(store);
+        var first = await service.CreateIfAbsentAsync(CreateUserObjective());
+        var second = await service.CreateIfAbsentAsync(
+            CreateUserObjective() with { DependsOn = [first.Id] });
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateAsync(first with { DependsOn = [second.Id] }));
+    }
+
+    [Fact]
+    public async Task Update_uses_optimistic_version()
+    {
+        var store = new InMemoryNebulaObjectiveStore();
+        var service = new NebulaObjectiveService(store);
+        var objective = await service.CreateIfAbsentAsync(CreateUserObjective());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UpdateAsync(objective with
+            {
+                Status = NebulaObjectiveStatus.Paused,
+                Version = Guid.NewGuid()
+            }));
+    }
+
+    private static NebulaObjective CreateUserObjective() => new(
+        Guid.NewGuid(),
+        "Build the project",
+        NebulaObjectiveOrigin.UserDelegated,
+        NebulaObjectiveStatus.Ready,
+        "dotnet build succeeds",
+        Now,
+        UserId: "user");
+
+    private static NebulaObjective CreateSuggestion() => new(
+        Guid.NewGuid(),
+        "Investigate a flaky test",
+        NebulaObjectiveOrigin.SystemSuggestion,
+        NebulaObjectiveStatus.Proposed,
+        "Identify the root cause with evidence",
+        Now,
+        UserId: "user");
+}

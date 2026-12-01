@@ -12,6 +12,8 @@
   </Folder>
   <Project Path="Corona/Corona/Corona.csproj" />
   <Project Path="Nebula.Agent.Test/Nebula.Agent.Test.csproj" />
+  <Project Path="Nebula.Autonomy.Test/Nebula.Autonomy.Test.csproj" />
+  <Project Path="Nebula.Autonomy/Nebula.Autonomy.csproj" />
   <Project Path="Nebula.Agent/Nebula.Agent.csproj" />
   <Project Path="Nebula.App.Test/Nebula.App.Test.csproj" />
   <Project Path="Nebula.App.Web.Test/Nebula.App.Web.Test.csproj" />

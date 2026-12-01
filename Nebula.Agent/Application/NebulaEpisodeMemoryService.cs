@@ -64,10 +64,10 @@ public sealed class NebulaEpisodeMemoryService(
                 Bound(SecretRedaction.Apply(action), 4000),
                 Bound(SecretRedaction.Apply(observation), 4000),
                 Bound(SecretRedaction.Apply(turn.Response), 2000),
-                ["user", "nebula"],
+                request.ObjectiveId is null ? ["user", "nebula"] : ["user", "nebula", "autonomy"],
                 evidence,
                 turn.Evidence.Count > 0 ? 1d : 0.8d,
-                $"agent-run:{(request.RunId ?? request.RequestId).ToString("N")}",
+                BuildProvenance(request),
                 occurredAt + DefaultRetention);
 
             if (!episode.IsValid(out var validationError))
@@ -117,6 +117,26 @@ public sealed class NebulaEpisodeMemoryService(
         {
             logger.Log($"[EPISODIC-MEMORY] Store failed (non-fatal): {exception.Message}");
         }
+    }
+
+    private static string BuildProvenance(AgentActionRunRequest request)
+    {
+        var run = (request.RunId ?? request.RequestId).ToString("N");
+        if (request.ObjectiveId is null && request.AutonomyJobId is null)
+        {
+            return $"agent-run:{run}";
+        }
+
+        var value = $"agent-run:{run}";
+        if (request.ObjectiveId is { } objectiveId)
+        {
+            value += $"|objective:{objectiveId:N}";
+        }
+        if (request.AutonomyJobId is { } jobId)
+        {
+            value += $"|job:{jobId:N}";
+        }
+        return value.Length <= 256 ? value : value[..256];
     }
 
     private static string Bound(string? value, int maximumLength)

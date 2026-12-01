@@ -81,6 +81,9 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             Mode = request.Mode,
             ChatHistoryContext = request.ChatHistoryContext,
             ModelName = request.ModelName,
+            UserId = request.UserId,
+            ObjectiveId = request.ObjectiveId,
+            AutonomyJobId = request.AutonomyJobId,
             MaxSteps = request.MaxSteps,
             MaxRetriesPerStep = request.MaxRetriesPerStep,
             WorkspaceRoot = request.WorkspaceRoot,
@@ -163,6 +166,11 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
 
     public Task CancelAsync(Guid runId)
     {
+        if (_queue is Nebula.Agent.Infrastructure.Execution.AgentRunBackgroundService cancellation)
+        {
+            cancellation.Cancel(runId);
+        }
+
         if (_statusCache.TryGetValue(runId, out var current))
         {
             _statusCache.TryUpdate(
