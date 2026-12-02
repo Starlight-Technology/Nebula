@@ -606,6 +606,12 @@ public interface IAutonomyJobStore
         Guid objectiveId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<NebulaAutonomyJob>> GetByStatusAsync(
+        string userId,
+        NebulaAutonomyJobStatus status,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
+
     Task<NebulaAutonomyJob?> UpdateAsync(
         NebulaAutonomyJob job,
         string? expectedLeaseOwner = null,

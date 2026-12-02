@@ -246,6 +246,18 @@ public sealed record NebulaObjective(
 
     public IReadOnlyList<Guid> Dependencies => DependsOn ?? [];
 
+    public int GetSchedulingPriority(DateTimeOffset now)
+    {
+        var waiting = now - CreatedAt;
+        if (waiting < TimeSpan.Zero)
+        {
+            waiting = TimeSpan.Zero;
+        }
+
+        var aging = (int)Math.Min(120, Math.Floor(waiting.TotalHours * 2));
+        return Priority + aging;
+    }
+
     public bool IsValid(out string error)
     {
         if (!Enum.IsDefined(Origin) || !Enum.IsDefined(Status) || !Enum.IsDefined(InitiativeLevel))

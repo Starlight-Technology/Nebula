@@ -155,6 +155,24 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
         finally { gate.Release(); }
     }
 
+    public async Task<IReadOnlyList<NebulaAutonomyJob>> GetByStatusAsync(
+        string userId,
+        NebulaAutonomyJobStatus status,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            return jobs.Values
+                .Where(job => job.UserId == userId && job.Status == status)
+                .OrderByDescending(job => job.CreatedAt)
+                .Take(Math.Clamp(limit, 1, 500))
+                .ToList();
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task<NebulaAutonomyJob?> UpdateAsync(
         NebulaAutonomyJob job,
         string? expectedLeaseOwner = null,

@@ -4,6 +4,7 @@ using Moq;
 
 using Nebula.Agent.Application;
 using Nebula.Agent.Application.Events;
+using Nebula.Agent.Infrastructure.Execution;
 using Nebula.Core.Agent;
 using Nebula.Core.Identity;
 using Nebula.Core.Interactions;
@@ -294,6 +295,74 @@ public sealed class AgentRunBackgroundServiceTest
         }
     }
 
+    [Fact]
+    public async Task queued_run_can_be_cancelled_before_execution()
+    {
+        var runStore = new RecordingRunStore();
+        var runner = new Mock<IAgentActionRunner>();
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callCount = 0;
+        runner
+            .Setup(value => value.RunAsync(
+                It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<AgentActionRunRequest, IProgress<ConversationTurn>?, CancellationToken>(
+                async (request, _, _) =>
+                {
+                    if (Interlocked.Increment(ref callCount) == 1)
+                    {
+                        firstStarted.SetResult();
+                        await releaseFirst.Task;
+                    }
+
+                    return new ConversationTurn
+                    {
+                        ConversationId = request.ConversationId,
+                        RequestId = request.RequestId,
+                        Prompt = request.Prompt,
+                        Mode = InteractionMode.Agent,
+                        ModelName = "test-model",
+                        Response = "Completed.",
+                        ActionStatus = ActionExecutionStatus.Completed
+                    };
+                });
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton<IAgentRunStore>(runStore);
+        services.AddScoped(_ => runner.Object);
+
+        await using var provider = services.BuildServiceProvider();
+        var worker = provider.GetRequiredService<AgentRunBackgroundService>();
+        await worker.StartAsync(CancellationToken.None);
+
+        try
+        {
+            using var scope = provider.CreateScope();
+            var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+            var firstRunId = await orchestrator.RunAsync(CreateRequest());
+            await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var queuedRunId = await orchestrator.RunAsync(CreateRequest());
+            worker.Cancel(queuedRunId);
+            releaseFirst.SetResult();
+
+            await WaitForStatusAsync(runStore, firstRunId, "Completed");
+            var queued = await WaitForStatusAsync(runStore, queuedRunId, "Cancelled");
+
+            Assert.True(queued.IsCancelled);
+            Assert.Equal(1, callCount);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
     private static AgentActionRunRequest CreateRequest()
     {
         return new AgentActionRunRequest
@@ -421,6 +490,18 @@ public sealed class AgentRunBackgroundServiceTest
                     .Where(run => run.ConversationId == conversationId)
                     .OrderByDescending(run => run.StartedAt)
                     .Take(10)
+                    .ToList());
+        }
+
+        public Task<IReadOnlyList<AgentRun>> GetRunsByParentAsync(
+            Guid parentRunId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<AgentRun>>(
+                _runs.Values
+                    .Where(run => run.ParentRunId == parentRunId)
+                    .OrderByDescending(run => run.StartedAt)
+                    .Take(20)
                     .ToList());
         }
 

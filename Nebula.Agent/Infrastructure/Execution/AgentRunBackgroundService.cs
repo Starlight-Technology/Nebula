@@ -16,6 +16,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 {
     private readonly Channel<AgentRunWorkItem> _queue = Channel.CreateUnbounded<AgentRunWorkItem>();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _running = new();
+    private readonly ConcurrentDictionary<Guid, byte> _cancelled = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly IAgentRunEventPublisher _eventPublisher;
     private readonly ILogger<AgentRunBackgroundService> _logger;
@@ -41,6 +42,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
             return true;
         }
 
+        _cancelled[runId] = 0;
         return false;
     }
 
@@ -73,6 +75,27 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
         try
         {
+            if (_cancelled.TryRemove(runId, out _))
+            {
+                linkedCts.Cancel();
+                const string queuedCancelledResponse = "Run cancelado antes da conclusão.";
+                await PersistTerminalStatusAsync(
+                    runStore,
+                    runId,
+                    status: "Cancelled",
+                    response: queuedCancelledResponse,
+                    isCancelled: true,
+                    overwriteFinished: true);
+                await PersistPresenceAsync(
+                    identityService,
+                    NebulaPresenceStatus.Idle,
+                    runId,
+                    "The agent run was cancelled before execution.");
+                _eventPublisher.Publish(new AgentRunCancelledEvent(runId, DateTimeOffset.UtcNow));
+                _logger.LogInformation("Agent run {RunId} cancelled before execution", runId);
+                return;
+            }
+
             await PersistPresenceAsync(
                 identityService,
                 NebulaPresenceStatus.Working,

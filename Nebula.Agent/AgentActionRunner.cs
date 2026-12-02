@@ -11,6 +11,7 @@ using Nebula.Agent.Domain;
 using Nebula.Agent.Infrastructure;
 using Nebula.Agent.Tools;
 using Nebula.Core.Agent;
+using Nebula.Core.Autonomy;
 using Nebula.Core.Commands;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
@@ -416,6 +417,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
         CancellationToken cancellationToken = default)
     {
         using var usage = Nebula.Llama.Client.LlamaUsageTracking.Begin(request.UsageCallback);
+        using var network = NetworkUsageTracking.Begin(bytes =>
+            request.UsageCallback?.Invoke(0, 0, bytes));
         return await RunInternalAsync(request, progress, cancellationToken);
     }
 

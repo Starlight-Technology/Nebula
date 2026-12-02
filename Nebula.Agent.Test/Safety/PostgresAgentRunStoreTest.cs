@@ -154,6 +154,39 @@ public sealed class PostgresAgentRunStoreTest
     }
 
     [Fact]
+    public async Task get_runs_by_parent_must_return_newest_continuation_first()
+    {
+        var context = CreateContext();
+        var store = new PostgresAgentRunStore(context);
+        var parentRunId = Guid.NewGuid();
+        var older = CreateRun(minutesAgo: 10) with
+        {
+            ParentRunId = parentRunId,
+            ConversationId = Guid.NewGuid()
+        };
+        var newer = CreateRun(minutesAgo: 1) with
+        {
+            ParentRunId = parentRunId,
+            ConversationId = Guid.NewGuid()
+        };
+        var unrelated = CreateRun(minutesAgo: 1) with
+        {
+            ParentRunId = Guid.NewGuid(),
+            ConversationId = Guid.NewGuid()
+        };
+
+        await store.SaveRunAsync(older);
+        await store.SaveRunAsync(newer);
+        await store.SaveRunAsync(unrelated);
+
+        var children = await store.GetRunsByParentAsync(parentRunId);
+
+        Assert.Equal(2, children.Count);
+        Assert.Equal(newer.Id, children[0].Id);
+        Assert.Equal(older.Id, children[1].Id);
+    }
+
+    [Fact]
     public async Task get_run_id_by_step_must_resolve_owner_run()
     {
         var context = CreateContext();

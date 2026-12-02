@@ -215,6 +215,23 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
             .ToList();
     }
 
+    public async Task<IReadOnlyList<AgentRun>> GetRunsByParentAsync(
+        Guid parentRunId,
+        CancellationToken cancellationToken = default)
+    {
+        var entities = await context.AgentRuns
+            .Include(value => value.Steps)
+            .Include(value => value.Artifacts)
+            .Include(value => value.Approvals)
+            .Where(value => value.ParentRunId == parentRunId)
+            .OrderByDescending(value => value.StartedAt)
+            .Take(20)
+            .ToListAsync(cancellationToken);
+        return entities
+            .Select(Map)
+            .ToList();
+    }
+
     private static AgentRunEntity Map(AgentRun run)
     {
         return new AgentRunEntity

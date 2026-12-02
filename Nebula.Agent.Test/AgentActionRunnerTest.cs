@@ -530,6 +530,17 @@ public sealed class AgentActionRunnerTest
                     .ToList());
         }
 
+        public Task<IReadOnlyList<AgentRun>> GetRunsByParentAsync(
+            Guid parentRunId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<AgentRun>>(
+                SavedRuns.Where(run => run.ParentRunId == parentRunId)
+                    .OrderByDescending(run => run.StartedAt)
+                    .Take(20)
+                    .ToList());
+        }
+
         public Task<AgentArtifactRecord?> GetArtifactAsync(
             Guid artifactId,
             CancellationToken cancellationToken = default)

@@ -146,10 +146,8 @@ public sealed class PostgresNebulaObjectiveStore(
             .Where(objective => objective.UserId == userId)
             .Where(objective => objective.Status == (int)NebulaObjectiveStatus.Ready)
             .Where(objective => objective.DueAt == null || objective.DueAt <= now)
-            .OrderByDescending(objective => objective.Priority)
-            .ThenBy(objective => objective.DueAt ?? DateTimeOffset.MaxValue)
-            .ThenBy(objective => objective.CreatedAt)
-            .Take(Math.Clamp(limit, 1, 500))
+            .OrderBy(objective => objective.CreatedAt)
+            .Take(1000)
             .ToListAsync(cancellationToken);
 
         if (candidates.Count == 0)
@@ -176,6 +174,11 @@ public sealed class PostgresNebulaObjectiveStore(
                     && status == (int)NebulaObjectiveStatus.Completed);
             })
             .Select(Map)
+            .OrderByDescending(objective => objective.GetSchedulingPriority(now))
+            .ThenByDescending(objective => objective.Priority)
+            .ThenBy(objective => objective.DueAt ?? DateTimeOffset.MaxValue)
+            .ThenBy(objective => objective.CreatedAt)
+            .Take(Math.Clamp(limit, 1, 500))
             .ToList();
     }
 

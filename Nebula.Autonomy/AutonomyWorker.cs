@@ -68,6 +68,9 @@ public sealed class AutonomyWorker(
 
         await RecoverExpiredLeasesAsync(jobStore, objectiveStore, now, cancellationToken);
 
+        var approvalRunner = services.GetRequiredService<AutonomyJobRunner>();
+        await approvalRunner.ReconcileWaitingApprovalAsync(settings, cancellationToken);
+
         if (!settings.IsWithinActivityWindow(now) || settings.IsQuietHours(now))
         {
             return false;

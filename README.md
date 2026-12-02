@@ -240,8 +240,10 @@ leases e heartbeats no PostgreSQL, recuperacao de jobs abandonados, agenda com
 quiet hours/janelas de atividade, objetivos com prioridade e dependencias,
 sugestoes que exigem aprovacao explicita, notificacoes agrupadas e watch mode para
 arquivos/repositorios/HTTP. Orcamentos limitam duracao, passos, tool calls, tokens
-do Ollama e bytes do stream de geracao; trafego de pesquisa/watch/sandbox ainda
-nao entra no budget. Detalhes e limitacoes em `docs/autonomy.md`.
+do Ollama, bytes do stream de geracao e trafego HTTP de pesquisa/watch; o sidecar
+de sandbox ainda fica fora do budget. Objetivos antigos ganham prioridade efetiva
+com o tempo para evitar starvation, e continuacoes de aprovacao sao retomadas
+automaticamente. Detalhes e limitacoes em `docs/autonomy.md`.
 
 ## Git
 

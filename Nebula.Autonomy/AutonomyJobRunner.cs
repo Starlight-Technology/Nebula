@@ -235,6 +235,104 @@ public sealed class AutonomyJobRunner(
         };
     }
 
+    public async Task ReconcileWaitingApprovalAsync(
+        NebulaAutonomySettings settings,
+        CancellationToken cancellationToken = default)
+    {
+        var waiting = await jobStore.GetByStatusAsync(
+            settings.UserId,
+            NebulaAutonomyJobStatus.WaitingApproval,
+            limit: 50,
+            cancellationToken);
+        foreach (var job in waiting)
+        {
+            if (job.RunId is not { } parentRunId)
+            {
+                continue;
+            }
+
+            var children = await runStore.GetRunsByParentAsync(parentRunId, cancellationToken)
+                ?? [];
+            var child = children
+                .OrderByDescending(run => run.StartedAt)
+                .FirstOrDefault();
+            if (child is null)
+            {
+                continue;
+            }
+
+            var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
+            if (objective is null)
+            {
+                continue;
+            }
+
+            var linkedJob = job with { RunId = child.Id };
+            if (child.Status == "AwaitingApproval")
+            {
+                if (job.RunId == child.Id)
+                {
+                    continue;
+                }
+
+                await PauseForApprovalAsync(
+                    linkedJob,
+                    objective,
+                    child,
+                    "The approved continuation is waiting for another approval.",
+                    cancellationToken,
+                    allowLeaseTakeover: true);
+                continue;
+            }
+
+            if (!TerminalRunStatuses.Contains(child.Status))
+            {
+                if (job.RunId != child.Id)
+                {
+                    await jobStore.UpdateAsync(
+                        linkedJob with { LastError = $"Approved continuation is {child.Status}." },
+                        expectedLeaseOwner: null,
+                        cancellationToken);
+                }
+
+                continue;
+            }
+
+            var verdict = supervisor.EvaluatePost(objective, linkedJob, child, settings);
+            switch (verdict.Decision)
+            {
+                case NebulaSupervisorDecision.Approve:
+                    await CompleteJobAsync(linkedJob, objective, child, cancellationToken, allowLeaseTakeover: true);
+                    break;
+                case NebulaSupervisorDecision.PauseForApproval:
+                    await PauseForApprovalAsync(
+                        linkedJob,
+                        objective,
+                        child,
+                        verdict.Reason,
+                        cancellationToken,
+                        allowLeaseTakeover: true);
+                    break;
+                case NebulaSupervisorDecision.Retry:
+                    await RequeueOrFailAsync(
+                        linkedJob,
+                        objective,
+                        settings,
+                        verdict.Reason,
+                        cancellationToken,
+                        allowLeaseTakeover: true);
+                    break;
+                default:
+                    await FailJobAsync(
+                        linkedJob with { LastError = verdict.Reason },
+                        verdict.Reason,
+                        cancellationToken,
+                        allowLeaseTakeover: true);
+                    break;
+            }
+        }
+    }
+
     private async Task<NebulaAutonomyJob> ApplyPreVerdictAsync(
         NebulaAutonomyJob job,
         NebulaObjective objective,
@@ -262,7 +360,8 @@ public sealed class AutonomyJobRunner(
         NebulaAutonomyJob job,
         NebulaObjective objective,
         AgentRun run,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
         job = await jobStore.UpdateAsync(
@@ -279,7 +378,7 @@ public sealed class AutonomyJobRunner(
                     ToolCalls = run.Steps.Count
                 }
             },
-            options.WorkerId,
+            allowLeaseTakeover ? null : options.WorkerId,
             cancellationToken) ?? job;
         await objectiveStore.UpdateAsync(
             objective with { Status = NebulaObjectiveStatus.Completed },
@@ -305,7 +404,8 @@ public sealed class AutonomyJobRunner(
         NebulaObjective objective,
         AgentRun? run,
         string reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
     {
         job = await jobStore.UpdateAsync(
             job with
@@ -316,7 +416,7 @@ public sealed class AutonomyJobRunner(
                 HeartbeatAt = DateTimeOffset.UtcNow,
                 LeaseExpiresAt = DateTimeOffset.UtcNow + options.LeaseDuration
             },
-            options.WorkerId,
+            allowLeaseTakeover ? null : options.WorkerId,
             cancellationToken) ?? job;
         await AddNotificationAsync(
             job,
@@ -339,14 +439,25 @@ public sealed class AutonomyJobRunner(
         NebulaObjective objective,
         NebulaAutonomySettings settings,
         string reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
     {
         if (job.Attempt + 1 >= settings.MaxAttempts)
         {
-            return await FailJobAsync(job with { LastError = reason }, reason, cancellationToken);
+            return await FailJobAsync(
+                job with { LastError = reason },
+                reason,
+                cancellationToken,
+                allowLeaseTakeover);
         }
 
-        return await RequeueJobAsync(job with { LastError = reason }, objective, settings, reason, cancellationToken);
+        return await RequeueJobAsync(
+            job with { LastError = reason },
+            objective,
+            settings,
+            reason,
+            cancellationToken,
+            allowLeaseTakeover);
     }
 
     private async Task<NebulaAutonomyJob> RequeueJobAsync(
@@ -354,7 +465,8 @@ public sealed class AutonomyJobRunner(
         NebulaObjective objective,
         NebulaAutonomySettings settings,
         string reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
         job = await jobStore.UpdateAsync(
@@ -368,7 +480,7 @@ public sealed class AutonomyJobRunner(
                 AvailableAt = now + TimeSpan.FromSeconds(settings.RetryBackoffSeconds),
                 HeartbeatAt = now
             },
-            options.WorkerId,
+            allowLeaseTakeover ? null : options.WorkerId,
             cancellationToken) ?? job;
         await objectiveStore.UpdateAsync(
             objective with { Status = NebulaObjectiveStatus.Ready },
@@ -392,7 +504,8 @@ public sealed class AutonomyJobRunner(
     private async Task<NebulaAutonomyJob> FailJobAsync(
         NebulaAutonomyJob job,
         string reason,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
         job = await jobStore.UpdateAsync(
@@ -404,7 +517,7 @@ public sealed class AutonomyJobRunner(
                 LeaseExpiresAt = null,
                 FinishedAt = now
             },
-            options.WorkerId,
+            allowLeaseTakeover ? null : options.WorkerId,
             cancellationToken) ?? job;
         var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
         if (objective is not null)

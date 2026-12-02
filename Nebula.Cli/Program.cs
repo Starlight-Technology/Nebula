@@ -34,6 +34,7 @@ using Nebula.Mongo.Context;
 using Nebula.Postgres.Context;
 using Nebula.Services.Safety;
 using Nebula.Services.Safety.Training;
+using Nebula.Services.Autonomy;
 using Nebula.Services.Commands;
 using Nebula.Services.Learning;
 using Nebula.Services.Operations;
@@ -384,6 +385,7 @@ services.AddScoped<Nebula.Core.Agent.IPullRequestService, Nebula.Agent.Infrastru
 services.AddScoped<Nebula.Core.Agent.IMigrationService, Nebula.Agent.Infrastructure.MigrationService>();
 services.AddScoped<Nebula.Core.Agent.IScreenshotService, Nebula.Agent.Infrastructure.ScreenshotService>();
 services.AddHttpClient();
+services.AddNebulaNetworkUsageTracking();
 services.AddScoped<ICommandApprovalService, CommandApprovalService>();
 services.AddAgentRunProcessing();
 

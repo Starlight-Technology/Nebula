@@ -40,6 +40,7 @@ using Nebula.Llama.Client.Telemetry;
 using Nebula.Mongo.Context;
 using Nebula.Postgres.Context;
 using Nebula.Runner;
+using Nebula.Services.Autonomy;
 using Nebula.Services.Commands;
 using Nebula.Services.Learning;
 using Nebula.Services.Operations;
@@ -375,6 +376,7 @@ builder.Services.AddScoped<IPullRequestService, PullRequestService>();
 builder.Services.AddScoped<IMigrationService, MigrationService>();
 builder.Services.AddScoped<IScreenshotService, ScreenshotService>();
 builder.Services.AddHttpClient();
+builder.Services.AddNebulaNetworkUsageTracking();
 builder.Services.AddScoped<ICommandApprovalService, CommandApprovalService>();
 builder.Services.AddScoped<IConversationContextService, ConversationContextService>();
 

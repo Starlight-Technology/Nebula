@@ -127,7 +127,8 @@ public sealed class InMemoryNebulaObjectiveStore : INebulaObjectiveStore
                 .Where(objective => objective.Dependencies.All(dependency =>
                     objectives.TryGetValue(dependency, out var target)
                     && target.Status == NebulaObjectiveStatus.Completed))
-                .OrderByDescending(objective => objective.Priority)
+                .OrderByDescending(objective => objective.GetSchedulingPriority(now))
+                .ThenByDescending(objective => objective.Priority)
                 .ThenBy(objective => objective.DueAt ?? DateTimeOffset.MaxValue)
                 .ThenBy(objective => objective.CreatedAt)
                 .Take(Math.Clamp(limit, 1, 500))

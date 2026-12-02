@@ -88,6 +88,31 @@ public sealed class NebulaObjectiveServiceTest
             }));
     }
 
+    [Fact]
+    public async Task Waiting_time_ages_low_priority_objectives_ahead_of_new_high_priority_work()
+    {
+        var service = new NebulaObjectiveService(new InMemoryNebulaObjectiveStore());
+        var oldLowPriority = await service.CreateIfAbsentAsync(
+            CreateUserObjective() with
+            {
+                Priority = 0,
+                CreatedAt = Now.AddHours(-60)
+            });
+        var newHighPriority = await service.CreateIfAbsentAsync(
+            CreateUserObjective() with
+            {
+                Priority = 100,
+                CreatedAt = Now
+            });
+
+        var runnable = await service.GetRunnableAsync("user", Now);
+
+        Assert.Equal(oldLowPriority.Id, runnable[0].Id);
+        Assert.Equal(newHighPriority.Id, runnable[1].Id);
+        Assert.True(oldLowPriority.GetSchedulingPriority(Now)
+            > newHighPriority.GetSchedulingPriority(Now));
+    }
+
     private static NebulaObjective CreateUserObjective() => new(
         Guid.NewGuid(),
         "Build the project",

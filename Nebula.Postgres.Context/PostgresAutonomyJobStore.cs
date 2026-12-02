@@ -178,6 +178,20 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         return entities.Select(Map).ToList();
     }
 
+    public async Task<IReadOnlyList<NebulaAutonomyJob>> GetByStatusAsync(
+        string userId,
+        NebulaAutonomyJobStatus status,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var entities = await context.NebulaAutonomyJobs.AsNoTracking()
+            .Where(job => job.UserId == userId && job.Status == (int)status)
+            .OrderByDescending(job => job.CreatedAt)
+            .Take(Math.Clamp(limit, 1, 500))
+            .ToListAsync(cancellationToken);
+        return entities.Select(Map).ToList();
+    }
+
     public async Task<NebulaAutonomyJob?> UpdateAsync(
         NebulaAutonomyJob job,
         string? expectedLeaseOwner = null,

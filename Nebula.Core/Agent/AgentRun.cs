@@ -124,4 +124,8 @@ public interface IAgentRunStore
     Task<IReadOnlyList<AgentRun>> GetRunsByConversationAsync(
         Guid conversationId,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AgentRun>> GetRunsByParentAsync(
+        Guid parentRunId,
+        CancellationToken cancellationToken = default);
 }

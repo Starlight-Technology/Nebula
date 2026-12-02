@@ -71,7 +71,9 @@ default.
 1. The operator creates a user-delegated objective (ready) or approves a system
    suggestion (proposed → ready).
 2. The worker recovers expired leases, applies schedule windows and limits,
-   scans watch subscriptions, and selects runnable objectives by priority.
+   scans watch subscriptions, and selects runnable objectives by effective
+   priority. Priority grows by two points per waiting hour (capped at 120) so a
+   continuously refreshed backlog cannot starve older objectives.
 3. A job is enqueued with a deduplication key based on objective id/version.
 4. The worker claims the job atomically, evaluates the pre-run supervisor
    (approval, initiative, risk, attempts, resources), and starts an agent run.
@@ -81,19 +83,24 @@ default.
 6. The post-run supervisor decides: approve, pause for approval, retry, or fail.
    The decision is recorded in the job, objective, and notifications.
 7. The operator can cancel a leased job from `/autonomy`; the worker cancels the
-   running agent run and leaves the job in `Cancelled` state.
+   running agent run and leaves the job in `Cancelled` state. Queued runs that
+   have not started are marked `Cancelled` and are skipped when dequeued.
+8. Approval continuations are linked by `ParentRunId`; the worker follows the
+   newest continuation automatically, resumes waiting jobs, and pauses again when
+   the continuation requests another approval.
 
 ## Budgets and accounting
 
 - Duration, steps, and tool calls are measured from the persisted run.
 - Prompt/completion tokens are read from Ollama's final stream chunk
   (`prompt_eval_count`/`eval_count`) through `LlamaUsageTracking`.
-- Network bytes currently count Ollama response streams. Web research, watch
-  HTTP reads, and sandbox process traffic are not yet attributed to a job budget.
+- Network bytes count Ollama streams and HTTP request/response payloads made by
+  research and watch clients through `NetworkUsageTracking`; the sandbox sidecar
+  HTTP call remains outside the budget.
 - CPU/memory checks use the telemetry source when available and are advisory.
 
 Limitations are explicit: a token/network budget can stop an ongoing run, but
-non-LLM network traffic is not included yet. CPU/RAM values are snapshots, not
+sandbox sidecar traffic is not included yet. CPU/RAM values are snapshots, not
 per-job enforcement.
 
 ## Safety
@@ -110,11 +117,9 @@ per-job enforcement.
 
 ## Known gaps
 
-- Approval continuation does not automatically resume the same job. A run that
-  waits for approval pauses the objective; after the operator resolves it, set
-  the objective back to `Ready` to enqueue a fresh attempt.
+- Approval continuations are followed automatically through `ParentRunId`, but a
+  continuation that asks for another approval still waits for the operator.
 - Subtasks do not run in parallel; concurrency limits are enforced across jobs.
-- Priority is strict, so a continuous stream of high-priority objectives can
-  starve low-priority ones; aging is not implemented.
+- Multi-worker concurrency still lacks a dedicated stress/integration proof.
 - A dedicated `Nebula.Autonomy.Host` executable is not present; the CLI is the
   worker host and the Compose service packages it.
