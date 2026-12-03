@@ -1,8 +1,8 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-01 (Phase 16 autonomy worker, objectives, leases,
-scheduling, watch mode, notifications, budgets, `/autonomy` UI: 816 Agent tests,
-33 Autonomy tests, 41 App tests, 24 Web tests, PostgreSQL 15 migration/restart
+Last verified: 2026-12-03 (Phase 16 autonomy worker, objectives, leases,
+scheduling, watch mode, notifications, budgets, `/autonomy` UI: 817 Agent tests,
+39 Autonomy tests, 41 App tests, 24 Web tests, PostgreSQL 15 migration/restart
 integration via Podman; full solution and Android MAUI builds) on the current
 working tree.
 
@@ -138,7 +138,7 @@ Use these categories when describing Nebula:
 | Web app Docker service | Implemented | `nebula-web` service is active in `docker-compose.yml` (container runs the built web app), binds loopback by default, and requires `NEBULA_WEB_AUTH_TOKEN`. Docker daemon was unavailable on some machines during build validation. |
 | Web authentication | Implemented | Single local operator token (`Nebula:Web:AuthToken`/`NEBULA_WEB_AUTH_TOKEN`, minimum 32 chars) exchanged for an `HttpOnly` cookie. UI, API, and `/_blazor` are protected; Development without a token disables auth with a warning. Integration-tested in `Nebula.App.Web.Test`; manual browser/compose validation pending. |
 | GPU acceleration profiles | Experimental/configured | Compose override files exist for NVIDIA, AMD ROCm, and Intel Vulkan. Runtime telemetry uses the host telemetry sidecar for CPU/RAM/disk/GPU discovery; real-time GPU utilization/VRAM depends on the sidecar image and host tooling. |
-| Autonomous worker and objectives (Phase 16) | Implemented with gaps | `Nebula.Autonomy` worker (`--autonomy-worker` CLI mode, Compose profile `autonomy`) uses `PostgresAutonomyJobStore` atomic claims/leases/heartbeats/abandoned recovery, `AutonomySupervisor` pre/post/resource checks, `AutonomyJobRunner` reusing `IAgentRunOrchestrator`/`AgentRunBackgroundService` (no second queue), schedule limits/quiet hours, objective engine with priority/dependencies/approval, initiative levels, watch mode (file/git/HTTP), grouped notifications, `/autonomy` UI, and PostgreSQL stores/migration `add_nebula_autonomy`. Budgets enforce duration/steps/tool calls, Ollama token/response-byte usage, and HTTP research/watch payload bytes; sandbox sidecar traffic and per-job CPU/RAM are not exact. Effective priority ages two points per waiting hour (cap 120) to prevent starvation; approval continuations are followed through `ParentRunId` and resume waiting jobs automatically; queued runs can be cancelled before execution. Tests: 33 Autonomy (including PostgreSQL 15 restart integration). |
+| Autonomous worker and objectives (Phase 16) | Implemented with gaps | `Nebula.Autonomy` worker (`--autonomy-worker` CLI mode, Compose profile `autonomy`) uses `PostgresAutonomyJobStore` atomic claims/leases/heartbeats/abandoned recovery, `AutonomySupervisor` pre/post/resource checks, `AutonomyJobRunner` reusing `IAgentRunOrchestrator`/`AgentRunBackgroundService` (no second queue), schedule limits/quiet hours, objective engine with priority/dependencies/approval, initiative levels, watch mode (file/git/HTTP), grouped notifications, `/autonomy` UI, and PostgreSQL stores/migration `add_nebula_autonomy`. Budgets enforce duration/steps/tool calls, Ollama token/response-byte usage, and HTTP research/watch payload bytes; sandbox sidecar traffic and per-job CPU/RAM are not exact. Effective priority ages two points per waiting hour (cap 120) to prevent starvation; approval continuations are followed through `ParentRunId` and resume waiting jobs automatically; queued runs can be cancelled before execution. Claims and expired-lease recovery are scoped per user; queued jobs do not count against active concurrency; the runner persists its `PromptRequest` before starting the run and resets the objective on cancellation. Tests: 39 Autonomy (including multi-worker claim/lease-fencing and PostgreSQL 15 restart integration). |
 | Host telemetry sidecar | Implemented | `Nebula.Telemetry` exposes `/snapshot` and `/health`; `HostHardwareProbe` reads host `/proc`, `/sys`, and host root read-only. `nebula-web` consumes it via `NEBULA_TELEMETRY_URL` and falls back to local probing. Docker/Podman API access is optional and only in the sidecar. |
 | Corona design system | Implemented dependency/submodule | `Corona/Corona/Corona.csproj` is in the solution; `Corona/Corona.Tests` exists outside `Nebula.slnx`. |
 | Nebula.Shell | Legacy/placeholder | `Nebula.Shell` exists as an empty class library and is not included in `Nebula.slnx`. |
@@ -1303,12 +1303,14 @@ Validation result on 2026-11-14 (toolbox `dotnet-dev`, .NET SDK 10.0.111):
 - `dotnet build Nebula.slnx --no-restore -m:1` with the Java/Android properties
   succeeded with 0 errors (2 pre-existing NU1903 warnings).
 
-Validation result on 2026-12-01 (Phase 16):
+Validation result on 2026-12-03 (Phase 16 hardening):
 
-- `Nebula.Agent.Test`: 816 passed, 0 failed.
-- `Nebula.Autonomy.Test`: 33 passed, 0 failed (objective lifecycle, supervisor,
-  in-memory stores, leases/dedupe/recovery, watch mode, priority aging, approval
-  reconciliation, queued-run cancellation, HTTP byte accounting, PostgreSQL 15
+- `Nebula.Agent.Test`: 817 passed, 0 failed (includes the Portuguese
+  `listar arquivos e diretorios` drive false-positive regression).
+- `Nebula.Autonomy.Test`: 37 passed, 0 failed (objective lifecycle, supervisor,
+  in-memory stores, user-scoped leases/dedupe/recovery, queued-job active-count,
+  watch mode, priority aging, approval reconciliation, queued-run cancellation,
+  HTTP byte accounting, multi-worker claim/heartbeat fencing, PostgreSQL 15
   restart integration with `NEBULA_TEST_POSTGRES_CONNECTION`).
 - `Nebula.App.Test`: 41 passed, 0 failed (includes the `/autonomy` page smoke test).
 - `Nebula.App.Web.Test`: 24 passed, 0 failed.
@@ -1316,6 +1318,11 @@ Validation result on 2026-12-01 (Phase 16):
   succeeded with 0 errors (pre-existing NU1903/XA0141 warnings).
 - `docker-compose`/`podman-compose config` succeeded with the new
   `nebula-autonomy` profile service; no live container run was performed here.
+- Manual agent E2E with `deepseek-r1:8b` executed `ls -la` in a real workspace
+  and completed. Manual autonomy worker smoke with the same model claimed a
+  PostgreSQL job and reached real terminal execution plus output verification;
+  full completion was not observed within a 30-minute window because CPU-only
+  generation was slow, while automated `AutonomyJobRunner` tests cover completion.
 
 ### Run web app
 

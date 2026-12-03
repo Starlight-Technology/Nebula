@@ -579,6 +579,7 @@ public interface IAutonomyJobStore
         CancellationToken cancellationToken = default);
 
     Task<NebulaAutonomyJob?> ClaimNextAsync(
+        string userId,
         string workerId,
         DateTimeOffset now,
         TimeSpan leaseDuration,
@@ -618,6 +619,7 @@ public interface IAutonomyJobStore
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<NebulaAutonomyJob>> RecoverExpiredLeasesAsync(
+        string userId,
         DateTimeOffset now,
         CancellationToken cancellationToken = default);
 

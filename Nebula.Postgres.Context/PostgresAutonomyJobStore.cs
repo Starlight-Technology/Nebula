@@ -54,11 +54,13 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
     }
 
     public async Task<NebulaAutonomyJob?> ClaimNextAsync(
+        string userId,
         string workerId,
         DateTimeOffset now,
         TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(workerId);
         await context.Database.OpenConnectionAsync(cancellationToken);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -75,7 +77,7 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
                     "StartedAt" = COALESCE("StartedAt", @now)
                 WHERE "Id" = (
                     SELECT "Id" FROM nebula_autonomy_jobs
-                    WHERE "Status" = @queued AND "AvailableAt" <= @now
+                    WHERE "UserId" = @userId AND "Status" = @queued AND "AvailableAt" <= @now
                     ORDER BY "Priority" DESC, "CreatedAt"
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
@@ -86,6 +88,7 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
             AddParameter(command, "expires", now + leaseDuration);
             AddParameter(command, "now", now);
             AddParameter(command, "queued", (int)NebulaAutonomyJobStatus.Queued);
+            AddParameter(command, "userId", userId);
 
             var result = await command.ExecuteScalarAsync(cancellationToken);
             if (result is not Guid jobId)
@@ -241,11 +244,13 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
     }
 
     public async Task<IReadOnlyList<NebulaAutonomyJob>> RecoverExpiredLeasesAsync(
+        string userId,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
         var expired = await context.NebulaAutonomyJobs
-            .Where(job => (job.Status == (int)NebulaAutonomyJobStatus.Leased
+            .Where(job => job.UserId == userId
+                && (job.Status == (int)NebulaAutonomyJobStatus.Leased
                     || job.Status == (int)NebulaAutonomyJobStatus.Running)
                 && job.LeaseExpiresAt != null
                 && job.LeaseExpiresAt <= now)
@@ -282,7 +287,7 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         string userId,
         CancellationToken cancellationToken = default) =>
         context.NebulaAutonomyJobs.CountAsync(
-            job => job.UserId == userId && !TerminalStatuses.Contains(job.Status),
+            job => job.UserId == userId && ActiveStatuses.Contains(job.Status),
             cancellationToken);
 
     public Task<int> DeleteFinishedBeforeAsync(
@@ -293,6 +298,13 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
                 && job.FinishedAt != null
                 && job.FinishedAt < cutoff)
             .ExecuteDeleteAsync(cancellationToken);
+
+    private static readonly int[] ActiveStatuses =
+    [
+        (int)NebulaAutonomyJobStatus.Leased,
+        (int)NebulaAutonomyJobStatus.Running,
+        (int)NebulaAutonomyJobStatus.WaitingApproval
+    ];
 
     private static readonly int[] TerminalStatuses =
     [

@@ -31,7 +31,7 @@ public sealed class AutonomyStoresTest
         await store.EnqueueAsync(low);
         await store.EnqueueAsync(high);
 
-        var claimed = await store.ClaimNextAsync("worker-a", Now, TimeSpan.FromMinutes(2));
+        var claimed = await store.ClaimNextAsync("user", "worker-a", Now, TimeSpan.FromMinutes(2));
 
         Assert.NotNull(claimed);
         Assert.Equal(high.Id, claimed!.Id);
@@ -56,10 +56,10 @@ public sealed class AutonomyStoresTest
     {
         var store = new InMemoryAutonomyJobStore();
         await store.EnqueueAsync(CreateJob("objective:expired"));
-        var claimed = await store.ClaimNextAsync("worker-a", Now, TimeSpan.FromSeconds(30));
+        var claimed = await store.ClaimNextAsync("user", "worker-a", Now, TimeSpan.FromSeconds(30));
         Assert.NotNull(claimed);
 
-        var recovered = await store.RecoverExpiredLeasesAsync(Now.AddMinutes(5));
+        var recovered = await store.RecoverExpiredLeasesAsync("user", Now.AddMinutes(5));
 
         var job = Assert.Single(recovered);
         Assert.Equal(NebulaAutonomyJobStatus.Abandoned, job.Status);
@@ -67,11 +67,65 @@ public sealed class AutonomyStoresTest
     }
 
     [Fact]
+    public async Task Queued_jobs_do_not_count_against_active_concurrency()
+    {
+        var store = new InMemoryAutonomyJobStore();
+        await store.EnqueueAsync(CreateJob("objective:queued"));
+
+        Assert.Equal(0, await store.CountActiveAsync("user"));
+
+        var claimed = await store.ClaimNextAsync(
+            "user",
+            "worker-a",
+            Now,
+            TimeSpan.FromMinutes(2));
+        Assert.NotNull(claimed);
+        Assert.Equal(1, await store.CountActiveAsync("user"));
+    }
+
+    [Fact]
+    public async Task Claim_is_scoped_to_the_requested_user()
+    {
+        var store = new InMemoryAutonomyJobStore();
+        await store.EnqueueAsync(CreateJob("objective:other", userId: "other"));
+
+        Assert.Null(await store.ClaimNextAsync(
+            "user",
+            "worker-a",
+            Now,
+            TimeSpan.FromMinutes(2)));
+
+        var claimed = await store.ClaimNextAsync(
+            "other",
+            "worker-a",
+            Now,
+            TimeSpan.FromMinutes(2));
+        Assert.NotNull(claimed);
+    }
+
+    [Fact]
+    public async Task Expired_lease_recovery_is_scoped_to_the_requested_user()
+    {
+        var store = new InMemoryAutonomyJobStore();
+        await store.EnqueueAsync(CreateJob("objective:a", userId: "a"));
+        await store.EnqueueAsync(CreateJob("objective:b", userId: "b"));
+        await store.ClaimNextAsync("a", "worker-a", Now, TimeSpan.FromSeconds(30));
+        var claimedB = await store.ClaimNextAsync("b", "worker-b", Now, TimeSpan.FromSeconds(30));
+        Assert.NotNull(claimedB);
+
+        var recovered = await store.RecoverExpiredLeasesAsync("a", Now.AddMinutes(5));
+
+        var job = Assert.Single(recovered);
+        Assert.Equal("a", job.UserId);
+        Assert.Equal(NebulaAutonomyJobStatus.Leased, (await store.GetAsync(claimedB!.Id))!.Status);
+    }
+
+    [Fact]
     public async Task Update_respects_lease_owner_guard()
     {
         var store = new InMemoryAutonomyJobStore();
         await store.EnqueueAsync(CreateJob("objective:guard"));
-        var claimed = await store.ClaimNextAsync("worker-a", Now, TimeSpan.FromMinutes(2));
+        var claimed = await store.ClaimNextAsync("user", "worker-a", Now, TimeSpan.FromMinutes(2));
         Assert.NotNull(claimed);
 
         var rejected = await store.UpdateAsync(
@@ -100,10 +154,13 @@ public sealed class AutonomyStoresTest
         Assert.Equal(string.Empty, result.Workspace);
     }
 
-    private static NebulaAutonomyJob CreateJob(string key, int priority = 50) => new(
+    private static NebulaAutonomyJob CreateJob(
+        string key,
+        int priority = 50,
+        string userId = "user") => new(
         Guid.NewGuid(),
         Guid.NewGuid(),
-        "user",
+        userId,
         "/tmp/workspace",
         NebulaAutonomyJobStatus.Queued,
         priority,

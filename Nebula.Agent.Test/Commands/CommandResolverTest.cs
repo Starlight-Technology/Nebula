@@ -50,6 +50,24 @@ public sealed class CommandResolverTest
     }
 
     [Fact]
+    public void listar_arquivos_e_diretorios_does_not_treat_conjunction_as_drive()
+    {
+        var environment = new RuntimeCommandEnvironment(
+            OperatingSystemKind.Linux,
+            ShellKind.Bash,
+            "/tmp/workspace");
+        var request = parser.Parse(
+            "Liste os arquivos e diretorios do workspace atual.",
+            "ls -la",
+            environment.WorkingDirectory);
+
+        Assert.Null(request.RequestedDrive);
+        var resolved = resolver.Resolve(request, environment);
+        Assert.Contains("/tmp/workspace", resolved.DisplayCommand);
+        Assert.DoesNotContain(@"E:\", resolved.DisplayCommand);
+    }
+
+    [Fact]
     public void linux_directory_request_resolves_to_ls()
     {
         var environment = new RuntimeCommandEnvironment(

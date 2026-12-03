@@ -133,7 +133,7 @@ public sealed partial class CommandIntentParser : ICommandIntentParser
             |
             \b(?:em|no|na|do|da|de)\s+(?<drive3>[a-z])(?!\w)
             |
-            \b(?:unidade|drive|arquivos|files|pasta|folder|diretório|diretorio)\s+(?<drive4>[a-z])(?!\w)
+            \b(?:unidade|drive|arquivos|files|pasta|folder|diretório|diretorio)\s+(?<drive4>(?-i:[A-Z])|[a-z](?=\s*[:\/\\]|\s*$))(?!\w)
         )",
         RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex ContextualDriveRegex();

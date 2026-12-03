@@ -120,6 +120,7 @@ per-job enforcement.
 - Approval continuations are followed automatically through `ParentRunId`, but a
   continuation that asks for another approval still waits for the operator.
 - Subtasks do not run in parallel; concurrency limits are enforced across jobs.
-- Multi-worker concurrency still lacks a dedicated stress/integration proof.
+- Multi-worker claims and lease fencing are covered by PostgreSQL integration
+  tests; stress with many simultaneous workers remains a manual exercise.
 - A dedicated `Nebula.Autonomy.Host` executable is not present; the CLI is the
   worker host and the Compose service packages it.

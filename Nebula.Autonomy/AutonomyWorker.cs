@@ -66,7 +66,7 @@ public sealed class AutonomyWorker(
             return false;
         }
 
-        await RecoverExpiredLeasesAsync(jobStore, objectiveStore, now, cancellationToken);
+        await RecoverExpiredLeasesAsync(settings.UserId, jobStore, objectiveStore, now, cancellationToken);
 
         var approvalRunner = services.GetRequiredService<AutonomyJobRunner>();
         await approvalRunner.ReconcileWaitingApprovalAsync(settings, cancellationToken);
@@ -145,6 +145,7 @@ public sealed class AutonomyWorker(
         }
 
         var claimed = await jobStore.ClaimNextAsync(
+            settings.UserId,
             options.WorkerId,
             DateTimeOffset.UtcNow,
             options.LeaseDuration,
@@ -183,12 +184,13 @@ public sealed class AutonomyWorker(
     }
 
     private async Task RecoverExpiredLeasesAsync(
+        string userId,
         IAutonomyJobStore jobStore,
         INebulaObjectiveStore objectiveStore,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var recovered = await jobStore.RecoverExpiredLeasesAsync(now, cancellationToken);
+        var recovered = await jobStore.RecoverExpiredLeasesAsync(userId, now, cancellationToken);
         foreach (var job in recovered)
         {
             logger.LogWarning(

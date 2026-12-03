@@ -37,17 +37,20 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
     }
 
     public async Task<NebulaAutonomyJob?> ClaimNextAsync(
+        string userId,
         string workerId,
         DateTimeOffset now,
         TimeSpan leaseDuration,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(workerId);
         await gate.WaitAsync(cancellationToken);
         try
         {
             var next = jobs.Values
-                .Where(job => job.Status == NebulaAutonomyJobStatus.Queued
+                .Where(job => job.UserId == userId
+                    && job.Status == NebulaAutonomyJobStatus.Queued
                     && job.AvailableAt <= now)
                 .OrderByDescending(job => job.Priority)
                 .ThenBy(job => job.CreatedAt)
@@ -206,6 +209,7 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
     }
 
     public async Task<IReadOnlyList<NebulaAutonomyJob>> RecoverExpiredLeasesAsync(
+        string userId,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
@@ -213,7 +217,7 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
         try
         {
             var expired = jobs.Values
-                .Where(job => job.IsLeaseExpired(now))
+                .Where(job => job.UserId == userId && job.IsLeaseExpired(now))
                 .ToList();
             foreach (var job in expired)
             {
@@ -255,7 +259,10 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
         await gate.WaitAsync(cancellationToken);
         try
         {
-            return jobs.Values.Count(job => job.UserId == userId && !job.IsTerminal);
+            return jobs.Values.Count(job => job.UserId == userId
+                && job.Status is NebulaAutonomyJobStatus.Leased
+                    or NebulaAutonomyJobStatus.Running
+                    or NebulaAutonomyJobStatus.WaitingApproval);
         }
         finally { gate.Release(); }
     }

@@ -103,7 +103,7 @@ public sealed class PostgresAutonomyStoreIntegrationTest
                     "The watched file changed.",
                     now));
 
-            var claimed = await jobStore.ClaimNextAsync("worker", now, TimeSpan.FromMinutes(2));
+            var claimed = await jobStore.ClaimNextAsync(job.UserId, "worker", now, TimeSpan.FromMinutes(2));
             Assert.NotNull(claimed);
             Assert.Equal(NebulaAutonomyJobStatus.Leased, claimed!.Status);
             Assert.True(await jobStore.HeartbeatAsync(
@@ -134,5 +134,97 @@ public sealed class PostgresAutonomyStoreIntegrationTest
             Assert.Equal(watch.LastCheckedAt!.Value.UtcTicks / 10, restoredWatch!.LastCheckedAt!.Value.UtcTicks / 10);
             Assert.Single(await watchStore.GetEventsAsync(watch.Id));
         }
+    }
+
+    [Fact]
+    public async Task concurrent_workers_claim_distinct_jobs_and_heartbeats_are_fenced()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("NEBULA_TEST_POSTGRES_CONNECTION");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        var options = new DbContextOptionsBuilder<PostgresContext>()
+            .UseNpgsql(connectionString)
+            .Options;
+        var now = DateTimeOffset.UtcNow;
+        var userId = $"integration-concurrency-{Guid.NewGuid():N}";
+        var jobs = Enumerable.Range(0, 4)
+            .Select(index => new NebulaAutonomyJob(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                userId,
+                "/tmp/nebula-autonomy-concurrency",
+                NebulaAutonomyJobStatus.Queued,
+                50,
+                0,
+                null,
+                null,
+                null,
+                now,
+                $"concurrency:{userId}:{index}:{Guid.NewGuid():N}",
+                null,
+                null,
+                NebulaBudget.ForProfile(AutonomyProfile.Standard),
+                NebulaJobUsage.Empty,
+                now,
+                null,
+                null))
+            .ToList();
+
+        await using (var setup = new PostgresContext(options))
+        {
+            await setup.Database.MigrateAsync();
+            await setup.Database.ExecuteSqlRawAsync(
+                "TRUNCATE TABLE nebula_watch_events, nebula_watch_subscriptions, nebula_autonomy_notifications, nebula_autonomy_settings, nebula_autonomy_jobs;");
+            var store = new PostgresAutonomyJobStore(setup);
+            foreach (var job in jobs)
+            {
+                await store.EnqueueAsync(job);
+            }
+        }
+
+        await using var workerAContext = new PostgresContext(options);
+        await using var workerBContext = new PostgresContext(options);
+        var workerA = new PostgresAutonomyJobStore(workerAContext);
+        var workerB = new PostgresAutonomyJobStore(workerBContext);
+        var barrier = new Barrier(2);
+
+        async Task<NebulaAutonomyJob?> ClaimAsync(
+            PostgresAutonomyJobStore store,
+            string workerId) =>
+            await Task.Run(async () =>
+            {
+                barrier.SignalAndWait();
+                return await store.ClaimNextAsync(userId, workerId, now, TimeSpan.FromMinutes(2));
+            });
+
+        var firstRound = await Task.WhenAll(
+            ClaimAsync(workerA, "worker-a"),
+            ClaimAsync(workerB, "worker-b"));
+        var secondRound = await Task.WhenAll(
+            ClaimAsync(workerA, "worker-a"),
+            ClaimAsync(workerB, "worker-b"));
+
+        var claimed = firstRound.Concat(secondRound).OfType<NebulaAutonomyJob>().ToList();
+        Assert.Equal(4, claimed.Count);
+        Assert.Equal(4, claimed.Select(job => job.Id).Distinct().Count());
+        Assert.All(claimed, job => Assert.Equal(NebulaAutonomyJobStatus.Leased, job.Status));
+        Assert.Contains(claimed, job => job.LeaseOwner == "worker-a");
+        Assert.Contains(claimed, job => job.LeaseOwner == "worker-b");
+        Assert.Null(await workerA.ClaimNextAsync(userId, "worker-a", now, TimeSpan.FromMinutes(2)));
+
+        var jobOwnedByA = claimed.First(job => job.LeaseOwner == "worker-a");
+        Assert.False(await workerB.HeartbeatAsync(
+            jobOwnedByA.Id,
+            "worker-b",
+            now.AddSeconds(30),
+            TimeSpan.FromMinutes(2)));
+        Assert.True(await workerA.HeartbeatAsync(
+            jobOwnedByA.Id,
+            "worker-a",
+            now.AddSeconds(30),
+            TimeSpan.FromMinutes(2)));
     }
 }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nebula.Agent;
 using Nebula.Agent.Application;
+using Nebula.Agent.Data;
 using Nebula.Core.Agent;
 using Nebula.Core.Autonomy;
 using Nebula.Core.Configuration;
@@ -21,7 +22,8 @@ public sealed class AutonomyJobRunner(
     NebulaRuntimeSettings runtimeSettings,
     AutonomyOptions options,
     ILogger<AutonomyJobRunner> logger,
-    ITelemetrySource? telemetrySource = null)
+    ITelemetrySource? telemetrySource = null,
+    IPromptRequestRepository? promptRepository = null)
 {
     private static readonly HashSet<string> TerminalRunStatuses = new(StringComparer.Ordinal)
     {
@@ -65,13 +67,43 @@ public sealed class AutonomyJobRunner(
 
         var now = DateTimeOffset.UtcNow;
         var conversationId = objective.ConversationId ?? objective.Id;
+        var requestId = Guid.NewGuid();
+        if (promptRepository is not null)
+        {
+            try
+            {
+                await promptRepository.SaveAsync(
+                    new PromptRequest
+                    {
+                        Id = requestId,
+                        Prompt = AutonomyPromptBuilder.Build(objective, job),
+                        Mode = Nebula.Core.Interactions.InteractionMode.Agent,
+                        Classification = Nebula.Core.Interactions.InteractionMode.Agent.ToString()
+                    },
+                    cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(
+                    exception,
+                    "Autonomy job {JobId} could not persist its prompt request",
+                    job.Id);
+                return await RequeueOrFailAsync(
+                    job,
+                    objective,
+                    settings,
+                    $"The prompt request could not be persisted: {exception.Message}",
+                    cancellationToken);
+            }
+        }
+
         long promptTokens = 0;
         long completionTokens = 0;
         long networkBytes = 0;
         var request = new AgentActionRunRequest
         {
             ConversationId = conversationId,
-            RequestId = Guid.NewGuid(),
+            RequestId = requestId,
             Prompt = AutonomyPromptBuilder.Build(objective, job),
             Mode = Nebula.Core.Interactions.InteractionMode.Agent,
             ModelName = options.ModelName
@@ -188,6 +220,11 @@ public sealed class AutonomyJobRunner(
                 AvailableAt = DateTimeOffset.UtcNow
             };
             await jobStore.UpdateAsync(job, options.WorkerId, CancellationToken.None);
+            objective = (await objectiveStore.GetAsync(objective.Id, CancellationToken.None) ?? objective) with
+            {
+                Status = NebulaObjectiveStatus.Ready
+            };
+            await objectiveStore.UpdateAsync(objective, CancellationToken.None);
             throw;
         }
 
