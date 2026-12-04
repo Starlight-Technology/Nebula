@@ -269,6 +269,29 @@ Ultima reconciliacao documental: 2026-12-03. As Fases 13, 14 e 16 (identidade, m
 - [ ] Criar E2E cobrindo o percurso completo: usuario delega objetivo, Nebula persiste, trabalha em background, registra experiencias, pausa por aprovacao, retoma, atualiza Habitat e entrega relatorio com evidencias.
 - [ ] Criar documentacao operacional, threat model, matriz de permissoes, guia de recuperacao e runbooks.
 
+## Fase 21 — Modo unico de interacao (planejado)
+
+> Objetivo: eliminar a escolha entre Chat e Agente. Toda mensagem passa pelo mesmo pipeline ReAct; o agente decide responder diretamente, sem ferramentas, ou executar e verificar acoes. A interface deixa de expor seletor de modo. Nenhuma alteracao de codigo foi feita ainda.
+
+- [ ] Normalizar toda `UserMessage` para `InteractionMode.Agent` no `Manager`, remover o roteamento `Chat`/`Agent` e remover `ChatResponseService`.
+- [ ] Unificar `NebulaContextBuilder` em um unico prompt: responder perguntas/conversa diretamente e executar tarefas com ferramentas quando necessario.
+- [ ] Remover a injecao exclusiva de Chat de conhecimento e preferencias em `ConversationContextService`; manter as injecoes no decision prompt do `AgentActionRunner` (`QueryRelevantKnowledgeAsync`/`BuildUserPreferencesAsync`) para evitar duplicacao.
+- [ ] Permitir conclusao conversacional sem evidencia no `AgentActionRunner` quando nenhuma acao foi tentada: `isComplete=true`, `action=null` e `completionMessage` obrigatorio.
+- [ ] Manter a rejeicao de `isComplete` quando houve acao tentada sem sucesso; tarefas continuam exigindo evidencia e verificacao deterministica.
+- [ ] Adicionar `HasAttemptedActions` e `CompleteConversation` em `AgentActionSession`; pular verificacao deterministica, smoke tests, verificacao visual, pos-aprendizado e episodio de tarefa em respostas diretas.
+- [ ] Adicionar guard deterministico leve de intencao de tarefa para reduzir o risco de o modelo responder uma tarefa sem executa-la.
+- [ ] Remover seletor, badges e textos condicionais de modo em `Chat.razor`; novos turnos sempre `Agent`; painel "Missao atual" so aparece quando houver plano, comandos, artefatos ou eventos relevantes.
+- [ ] Atualizar `NebulaWorkspaceState`: remover `SelectedInteractionMode`/`SelectInteractionMode`, criar turnos e `UserMessage` sempre com `Agent`, ajustar restauracao de conversa, cancelamento e aprendizado de fontes.
+- [ ] Ajustar `AgentRunLive.razor` para nao exibir badge que sugira dois modos distintos.
+- [ ] Atualizar o CLI para usar `Agent` no "Hello" inicial e no loop.
+- [ ] Atualizar testes de `Manager`, `NebulaContextBuilder`, contexto/preferencias, conhecimento no agente, `HomePageTests` e adicionar casos de resposta direta, tarefa sem acao e conclusao apos acao sem sucesso.
+- [ ] Atualizar `AGENTS.md`, `README.md`, `docs/manual-testing-guide.md`, `docs/manual-test-report.md` e `docs/project-review.md`.
+- [ ] Validar com `Nebula.Agent.Test`, `Nebula.App.Test`, `Nebula.Autonomy.Test`, `Nebula.App.Web.Test` e build completo da solucao.
+- [ ] Validar manualmente com Ollama: pergunta simples deve concluir sem comandos; tarefa deve gerar comandos, artefatos e evidencias.
+- [ ] Sem migration nesta fase: `InteractionMode` permanece apenas por compatibilidade de dados historicos; toda mensagem nova cria `AgentRun`.
+
+> Riscos e observacoes: toda mensagem passa a carregar workspace map, memoria, indices e conhecimento (mais custo); `/agent-runs` podera listar respostas diretas. Tipar/filtrar runs exigira campo e migration futura. A decisao de responder diretamente e do LLM; o guard deterministico e os testes reduzem, mas nao eliminam, o risco de uma tarefa ser respondida sem execucao.
+
 ## Sequencia recomendada de implementacao
 
 1. Fase 13: identidade e estado persistente.
