@@ -6,6 +6,7 @@ using Nebula.Agent.Data;
 using Nebula.Core.Agent;
 using Nebula.Core.Configuration;
 using Nebula.Core.Commands;
+using Nebula.Core.Computer;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Core.Learning;
@@ -1593,6 +1594,75 @@ public sealed class AgentActionRunnerTest
                 It.IsAny<ShellKind>(),
                 It.IsAny<ResolvedCommand>(),
                 It.IsAny<string>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        executorMock.Verify(
+            executor => executor.RunCommandAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task run_async_must_execute_command_in_isolated_computer_when_enabled()
+    {
+        var decisions = new Queue<string>(
+        [
+            ActionDecision("I need to inspect the directory.", "List files", "ls"),
+            CompleteDecision("The computer command completed.", "Directory inspected.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        SetupAffirmativeVerification(llamaClientMock);
+        var executorMock = CreateExecutorMock();
+        var computer = CreateComputer();
+        var computerService = new Mock<INebulaComputerService>();
+        computerService
+            .Setup(service => service.GetOrCreateAsync(
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<NebulaComputerProfile?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(computer);
+        var supervisor = new Mock<INebulaComputerProcessSupervisor>();
+        supervisor
+            .Setup(runner => runner.RunAsync(
+                It.IsAny<NebulaComputer>(),
+                It.IsAny<NebulaComputerProcessRequest>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((NebulaComputer _, NebulaComputerProcessRequest request, CancellationToken _) =>
+                new NebulaComputerProcessResult(
+                    Guid.NewGuid(),
+                    request.Command,
+                    request.WorkingDirectory ?? computer.ProjectsRoot,
+                    NebulaComputerProcessState.Completed,
+                    0,
+                    "computer output",
+                    string.Empty,
+                    DateTimeOffset.UtcNow,
+                    DateTimeOffset.UtcNow));
+
+        var runner = CreateRunner(
+            llamaClientMock,
+            executorMock,
+            runtimeSettings: new NebulaRuntimeSettings { UserId = "user-1" },
+            computerOptions: new NebulaComputerOptions
+            {
+                Enabled = true,
+                DefaultProfile = NebulaComputerProfile.AuthorizedWorkspace
+            },
+            computerService: computerService.Object,
+            computerProcessSupervisor: supervisor.Object);
+
+        var result = await runner.RunAsync(CreateRequest("List files."), progress: null);
+
+        var command = Assert.Single(result.Commands);
+        Assert.True(command.Computerized, $"status={result.ActionStatus}; run={command.Run}; executed={command.Executed}; error={command.Error}; notes={command.Notes}; sandboxed={command.Sandboxed}");
+        Assert.Contains("computer output", command.StandardOutput);
+        supervisor.Verify(
+            runner => runner.RunAsync(
+                It.IsAny<NebulaComputer>(),
+                It.IsAny<NebulaComputerProcessRequest>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         executorMock.Verify(
@@ -4788,6 +4858,9 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
         IOperationPolicyEngine? operationPolicyEngine = null,
         IGitDiffService? gitDiffService = null,
         ICommandSandbox? commandSandbox = null,
+        NebulaComputerOptions? computerOptions = null,
+        INebulaComputerService? computerService = null,
+        INebulaComputerProcessSupervisor? computerProcessSupervisor = null,
         IMigrationService? migrationService = null,
         ICommandAllowlistService? commandAllowlistService = null,
         IWorkspaceCategoryPolicyService? workspaceCategoryPolicyService = null,
@@ -4818,6 +4891,9 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
             operationPolicyEngine: operationPolicyEngine ?? (useTestPolicyEngines ? CreateTestOperationPolicyEngine() : CreateRealOperationPolicyEngine()),
             gitDiffService: gitDiffService,
             commandSandbox: commandSandbox,
+            computerOptions: computerOptions,
+            computerService: computerService,
+            computerProcessSupervisor: computerProcessSupervisor,
             migrationService: migrationService,
             commandAllowlistService: commandAllowlistService,
             workspaceCategoryPolicyService: workspaceCategoryPolicyService,
@@ -4827,6 +4903,24 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
             smokeTestService: smokeTestService,
             screenshotService: screenshotService,
             episodeRecallService: episodeRecallService);
+    }
+
+    private static NebulaComputer CreateComputer()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "nebula-test-computer");
+        return new NebulaComputer(
+            Guid.NewGuid(),
+            "user-1",
+            NebulaComputerProfile.AuthorizedWorkspace,
+            home,
+            Path.Combine(home, "projects"),
+            Path.Combine(home, "tmp"),
+            Path.Combine(home, "config"),
+            null,
+            [],
+            NebulaComputerCapabilities.For(NebulaComputerProfile.AuthorizedWorkspace),
+            NebulaComputerLimits.DefaultFor(NebulaComputerProfile.AuthorizedWorkspace),
+            DateTimeOffset.UtcNow);
     }
 
     private static IDeterministicVerificationService CreateDeterministicVerificationService(

@@ -10,7 +10,7 @@ Objetivo: transformar o Nebula de um assistente local-first e agente de desenvol
 - `[~]` Parcial: existe codigo/servico/UI, mas falta wiring, teste, enforcement ou prova E2E.
 - `[ ]` Planejado ou nao encontrado no codigo atual.
 
-Ultima reconciliacao documental: 2026-12-03. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
+Ultima reconciliacao documental: 2026-12-04. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
 
 ## Principios
 
@@ -224,7 +224,7 @@ Ultima reconciliacao documental: 2026-12-03. As Fases 13, 14 e 16 (identidade, m
 
 > Objetivo: oferecer ao agente um ambiente digital controlado, com ferramentas tipadas e acesso a internet seguro. Reutilizar o registry, policies, sandbox e pesquisa atuais.
 
-- [~] Criar um conceito de "computador do Nebula" como workspace/ambiente virtual com home propria, arquivos, projetos, terminal, processos supervisionados e configuracao isolada; nao conceder acesso irrestrito ao host (`Nebula.Core.Computer` + `NebulaComputerService`: home/projects/tmp/config por usuario sob raiz configuravel (`Nebula:Computer:*`), validacao de contencao e mounts explicitos; terminal e supervisao de processos existem em `NebulaComputerProcessSupervisor` (contencao de cwd, limite de processos, timeout/cancelamento), mas ainda nao estao ligados ao `AgentActionRunner`/sandbox).
+- [~] Criar um conceito de "computador do Nebula" como workspace/ambiente virtual com home propria, arquivos, projetos, terminal, processos supervisionados e configuracao isolada; nao conceder acesso irrestrito ao host (`Nebula.Core.Computer` + `NebulaComputerService`: home/projects/tmp/config por usuario sob raiz configuravel (`Nebula:Computer:*`), validacao de contencao e mounts explicitos; terminal e supervisao de processos existem em `NebulaComputerProcessSupervisor` (contencao de cwd, limite de processos, timeout/cancelamento) e o `AgentActionRunner` usa esse caminho quando `Nebula:Computer:Enabled=true` e o sandbox esta desligado; integracao com o sandbox e quotas ainda pendentes).
 - [~] Definir perfis de ambiente: leitura, laboratorio isolado, workspace autorizado e operacao externa; cada perfil com mounts, rede, quotas e permissoes explicitas (`NebulaComputerProfile`/`NebulaComputerCapabilities`/`NebulaComputerLimits`: ReadOnly, IsolatedLab, AuthorizedWorkspace e ExternalOperation com mounts RO/RW, rede e quotas declaradas; enforcement de quotas no sandbox ainda pendente).
 - [ ] Evoluir IAgentToolRegistry para contratos tipados, schemas, descricoes, pre-condicoes, classificacao de risco, timeout, cancelamento, idempotencia e proveniencia de cada resultado.
 - [ ] Criar ferramentas de navegador/pesquisa com navegacao por allowlist, limites de dominio, protecao contra SSRF, bloqueio de redes privadas/metadata endpoints e aprovacao para formularios, uploads, compras, publicacao ou envio de dados.

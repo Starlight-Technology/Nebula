@@ -174,6 +174,24 @@ que verifica o runtime. Ajuste `NEBULA_SANDBOX_SOCKET` se o socket nao estiver e
 O caminho Docker CLI foi testado contra a API compativel do Podman; valide com um
 daemon Docker real antes de producao.
 
+## Computador do Nebula
+
+O agente pode executar comandos dentro de um computador virtual isolado por usuario,
+com `home`, `projects`, `tmp` e `config` proprios. O recurso vem desligado por padrao:
+
+```bash
+Nebula__Computer__Enabled=true
+Nebula__Computer__RootPath=/caminho/para/nebula-computer
+Nebula__Computer__DefaultProfile=AuthorizedWorkspace
+```
+
+Perfis: `ReadOnly`, `IsolatedLab`, `AuthorizedWorkspace` e `ExternalOperation`.
+Quando habilitado e o sandbox de containers esta desligado, comandos de terminal e
+scripts passam pelo `NebulaComputerProcessSupervisor`, que valida o diretorio de
+trabalho, limita processos concorrentes e aplica timeout/cancelamento. O workspace
+do host so e montado explicitamente conforme o perfil; quotas de disco/memoria/CPU
+ainda sao declarativas.
+
 ## Workspace por conversa
 
 Sem um workspace explicito, cada conversa usa uma pasta propria em

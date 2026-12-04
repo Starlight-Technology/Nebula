@@ -1106,6 +1106,7 @@ internal sealed class AgentActionSession
             ApprovedByUser = execution.ApprovedByUser,
             AutoApproved = execution.AutoApproved,
             Sandboxed = execution.Sandboxed,
+            Computerized = execution.Computerized,
             IsDryRun = execution.IsDryRun,
             Required = execution.Required,
             IsCorrect = execution.IsCorrect,

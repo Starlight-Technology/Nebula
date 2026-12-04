@@ -7,6 +7,8 @@ namespace Nebula.Core.Computer;
 /// </summary>
 public sealed record NebulaComputerOptions
 {
+    public bool Enabled { get; init; }
+
     public string? RootPath { get; init; }
 
     public bool AllowExternalWorkspaceMounts { get; init; }
@@ -20,12 +22,14 @@ public sealed record NebulaComputerOptions
     public static NebulaComputerOptions FromConfiguration(Func<string, string?> get)
     {
         ArgumentNullException.ThrowIfNull(get);
+        var enabled = get("Nebula:Computer:Enabled");
         var rootPath = get("Nebula:Computer:RootPath");
         var allowExternal = get("Nebula:Computer:AllowExternalWorkspaceMounts");
         var defaultProfile = get("Nebula:Computer:DefaultProfile");
 
         return new NebulaComputerOptions
         {
+            Enabled = bool.TryParse(enabled, out var isEnabled) && isEnabled,
             RootPath = string.IsNullOrWhiteSpace(rootPath) ? null : rootPath,
             AllowExternalWorkspaceMounts = bool.TryParse(allowExternal, out var allow)
                 && allow,

@@ -137,6 +137,12 @@ public class CommandExecution
     public bool Sandboxed { get; set; }
 
     /// <summary>
+    /// True when the command ran through the isolated Nebula computer instead of
+    /// the host shell.
+    /// </summary>
+    public bool Computerized { get; set; }
+
+    /// <summary>
     /// True when this entry is a dry-run preview: nothing was executed or written.
     /// </summary>
     public bool IsDryRun { get; set; }

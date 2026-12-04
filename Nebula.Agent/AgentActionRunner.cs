@@ -13,6 +13,7 @@ using Nebula.Agent.Tools;
 using Nebula.Core.Agent;
 using Nebula.Core.Autonomy;
 using Nebula.Core.Commands;
+using Nebula.Core.Computer;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
@@ -260,6 +261,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
     private readonly IPlannedPatchApplier? plannedPatchApplier;
     private readonly IGitDiffService? gitDiffService;
     private readonly ICommandSandbox? commandSandbox;
+    private readonly NebulaComputerOptions? computerOptions;
+    private readonly INebulaComputerService? computerService;
+    private readonly INebulaComputerProcessSupervisor? computerProcessSupervisor;
     private readonly IMigrationService? migrationService;
     private readonly NebulaRuntimeSettings runtimeSettings;
     private readonly NebulaPresenceService? presenceService;
@@ -319,6 +323,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
         IPlannedPatchApplier? plannedPatchApplier = null,
         IGitDiffService? gitDiffService = null,
         ICommandSandbox? commandSandbox = null,
+        NebulaComputerOptions? computerOptions = null,
+        INebulaComputerService? computerService = null,
+        INebulaComputerProcessSupervisor? computerProcessSupervisor = null,
         IMigrationService? migrationService = null,
         ICommandApprovalService? approvalService = null,
         WorkspaceMemoryService? workspaceMemoryService = null,
@@ -394,6 +401,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
         this.plannedPatchApplier = plannedPatchApplier;
         this.gitDiffService = gitDiffService;
         this.commandSandbox = commandSandbox;
+        this.computerOptions = computerOptions;
+        this.computerService = computerService;
+        this.computerProcessSupervisor = computerProcessSupervisor;
         this.migrationService = migrationService;
         this.approvalService = approvalService ?? new CommandApprovalService();
         this.workspaceMemoryService = workspaceMemoryService;
@@ -2696,11 +2706,16 @@ public sealed class AgentActionRunner : IAgentActionRunner
         ShellCommandResult toolResult;
         try
         {
-            toolResult = await ExecuteToolAsync(
-                execution,
-                resolvedCommand,
-                CreateStreamObserver(session),
-                toolCancellationToken);
+            toolResult = ShouldUseComputerExecution(execution)
+                ? await ExecuteInComputerAsync(
+                    session,
+                    execution,
+                    cancellationToken)
+                : await ExecuteToolAsync(
+                    execution,
+                    resolvedCommand,
+                    CreateStreamObserver(session),
+                    toolCancellationToken);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3877,6 +3892,93 @@ public sealed class AgentActionRunner : IAgentActionRunner
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    private bool ShouldUseComputerExecution(CommandExecution execution) =>
+        computerOptions?.Enabled == true &&
+        computerService is not null &&
+        computerProcessSupervisor is not null &&
+        runtimeSettings.SandboxMode == SandboxMode.Disabled &&
+        execution.OperationKind is
+            OperationKind.TerminalCommand or
+            OperationKind.ScriptExecution;
+
+    private async Task<ShellCommandResult> ExecuteInComputerAsync(
+        AgentActionSession session,
+        CommandExecution execution,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var profile = computerOptions?.DefaultProfile
+                ?? NebulaComputerProfile.IsolatedLab;
+            var userId = string.IsNullOrWhiteSpace(runtimeSettings.UserId)
+                ? "default"
+                : runtimeSettings.UserId.Trim();
+            var computer = await computerService!.GetOrCreateAsync(
+                userId,
+                session.WorkspaceRoot.Root,
+                profile,
+                cancellationToken);
+            var timeoutSeconds = execution.OperationKind == OperationKind.ScriptExecution
+                ? runtimeSettings.ScriptTimeoutSeconds
+                : runtimeSettings.CommandTimeoutSeconds;
+            var command = string.IsNullOrWhiteSpace(execution.OriginalCommand)
+                ? execution.Run
+                : execution.OriginalCommand;
+            var result = await computerProcessSupervisor!.RunAsync(
+                computer,
+                new NebulaComputerProcessRequest(
+                    command,
+                    execution.WorkingDirectory,
+                    timeoutSeconds),
+                cancellationToken);
+
+            if (result.State == NebulaComputerProcessState.TimedOut)
+            {
+                throw new OperationCanceledException(
+                    "The computer command exceeded the configured timeout.");
+            }
+
+            if (result.State == NebulaComputerProcessState.Cancelled
+                && cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            var shellResult = new ShellCommandResult
+            {
+                Command = result.Command,
+                WorkingDirectory = result.WorkingDirectory,
+                StandardOutput = result.StandardOutput,
+                StandardError = result.StandardError,
+                ExitCode = result.ExitCode,
+                Timestamp = result.FinishedAt
+            };
+            ApplyToolResult(execution, shellResult);
+            execution.Computerized = true;
+            execution.Notes = AppendApprovalNote(
+                execution.Notes,
+                "Executado no computador isolado do Nebula.");
+            return shellResult;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var failure = new ShellCommandResult
+            {
+                Command = execution.Run,
+                WorkingDirectory = execution.WorkingDirectory,
+                StandardError = $"O computador do Nebula falhou: {ex.Message}",
+                ExitCode = -1,
+                Timestamp = DateTimeOffset.UtcNow
+            };
+            ApplyToolResult(execution, failure);
+            return failure;
         }
     }
 
