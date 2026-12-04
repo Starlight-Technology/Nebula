@@ -72,6 +72,9 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         using var scope = _serviceProvider.CreateScope();
         var runStore = scope.ServiceProvider.GetService<IAgentRunStore>();
         var identityService = scope.ServiceProvider.GetService<NebulaIdentityService>();
+        var presenceService = scope.ServiceProvider.GetService<NebulaPresenceService>();
+        using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(linkedCts.Token);
+        var heartbeatTask = HeartbeatPresenceAsync(presenceService, heartbeatCts.Token);
 
         try
         {
@@ -88,6 +91,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     overwriteFinished: true);
                 await PersistPresenceAsync(
                     identityService,
+                    presenceService,
                     NebulaPresenceStatus.Idle,
                     runId,
                     "The agent run was cancelled before execution.");
@@ -98,6 +102,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
             await PersistPresenceAsync(
                 identityService,
+                presenceService,
                 NebulaPresenceStatus.Working,
                 runId,
                 "An agent run is executing.");
@@ -119,6 +124,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     overwriteFinished: true);
                 await PersistPresenceAsync(
                     identityService,
+                    presenceService,
                     NebulaPresenceStatus.Idle,
                     runId,
                     "The agent run was cancelled.");
@@ -144,6 +150,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     overwriteFinished: true);
                 await PersistPresenceAsync(
                     identityService,
+                    presenceService,
                     NebulaPresenceStatus.Blocked,
                     runId,
                     $"The agent run ended with status {status}.");
@@ -186,6 +193,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
             };
             await PersistPresenceAsync(
                 identityService,
+                presenceService,
                 presenceStatus,
                 runId,
                 $"The agent run ended with status {turn.ActionStatus?.ToString() ?? "Completed"}.");
@@ -202,6 +210,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 isCancelled: true);
             await PersistPresenceAsync(
                 identityService,
+                presenceService,
                 NebulaPresenceStatus.Idle,
                 runId,
                 "The agent run was cancelled.");
@@ -219,6 +228,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 isCancelled: false);
             await PersistPresenceAsync(
                 identityService,
+                presenceService,
                 NebulaPresenceStatus.Blocked,
                 runId,
                 "The agent run failed before completion.");
@@ -226,6 +236,15 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         }
         finally
         {
+            heartbeatCts.Cancel();
+            try
+            {
+                await heartbeatTask;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
             _running.TryRemove(runId, out _);
             linkedCts.Dispose();
         }
@@ -318,33 +337,83 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
     private async Task PersistPresenceAsync(
         NebulaIdentityService? identityService,
+        NebulaPresenceService? presenceService,
         NebulaPresenceStatus status,
         Guid runId,
         string reason)
     {
-        if (identityService is null)
+        if (identityService is null && presenceService is null)
         {
             return;
         }
 
         var now = DateTimeOffset.UtcNow;
-        var activity = status == NebulaPresenceStatus.Working ? "Agent run" : null;
+        var activity = status is NebulaPresenceStatus.Working
+            or NebulaPresenceStatus.Thinking
+            or NebulaPresenceStatus.Researching
+            ? "Agent run"
+            : null;
+        var scopedState = new NebulaPresenceState(
+            status,
+            activity,
+            $"run:{runId:D}",
+            now,
+            now,
+            reason,
+            now);
         try
         {
-            await identityService.SavePresenceAsync(
-                new NebulaPresenceState(
-                    status,
-                    activity,
-                    $"run:{runId:D}",
-                    now,
-                    now,
-                    reason),
-                CancellationToken.None,
-                source: "agent-run-worker");
+            if (presenceService is not null)
+            {
+                await presenceService.SaveAsync(
+                    AgentRunPresenceScope,
+                    scopedState,
+                    CancellationToken.None,
+                    source: "agent-run-worker");
+            }
+            else if (identityService is not null)
+            {
+                await identityService.SavePresenceAsync(
+                    scopedState,
+                    CancellationToken.None,
+                    source: "agent-run-worker");
+            }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to persist Nebula presence state {Status}", status);
+        }
+    }
+
+    private static NebulaPresenceScope AgentRunPresenceScope =>
+        NebulaPresenceScope.Create(null, null, "agent-run-worker");
+
+    private async Task HeartbeatPresenceAsync(
+        NebulaPresenceService? presenceService,
+        CancellationToken cancellationToken)
+    {
+        if (presenceService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+                await presenceService.HeartbeatAsync(
+                    AgentRunPresenceScope,
+                    DateTimeOffset.UtcNow,
+                    cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Presence heartbeat stopped");
         }
     }
 
@@ -354,16 +423,36 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         {
             using var scope = _serviceProvider.CreateScope();
             var identityService = scope.ServiceProvider.GetService<NebulaIdentityService>();
-            if (identityService is null)
+            var presenceService = scope.ServiceProvider.GetService<NebulaPresenceService>();
+            if (identityService is null && presenceService is null)
             {
                 return;
             }
 
             var now = DateTimeOffset.UtcNow;
-            await identityService.SavePresenceAsync(
-                new NebulaPresenceState(status, null, "agent-run-worker", now, now, reason),
-                CancellationToken.None,
-                source: "agent-run-worker");
+            var state = new NebulaPresenceState(
+                status,
+                null,
+                "agent-run-worker",
+                now,
+                now,
+                reason,
+                now);
+            if (presenceService is not null)
+            {
+                await presenceService.SaveAsync(
+                    AgentRunPresenceScope,
+                    state,
+                    CancellationToken.None,
+                    source: "agent-run-worker");
+            }
+            else if (identityService is not null)
+            {
+                await identityService.SavePresenceAsync(
+                    state,
+                    CancellationToken.None,
+                    source: "agent-run-worker");
+            }
         }
         catch (Exception ex)
         {

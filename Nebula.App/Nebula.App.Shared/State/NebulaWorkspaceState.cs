@@ -727,6 +727,47 @@ public sealed class NebulaWorkspaceState(
     }
 
     /// <summary>
+    /// Submits a prompt forced into Agent mode. Used by surfaces such as the
+    /// Habitat that always execute real work through the agent pipeline.
+    /// </summary>
+    public async Task SubmitAgentPromptAsync(string prompt)
+    {
+        if (IsSending)
+        {
+            return;
+        }
+
+        var normalizedPrompt = prompt.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedPrompt))
+        {
+            return;
+        }
+
+        await EnsureSettingsLoadedAsync();
+
+        var turn = new ConversationEntryViewModel
+        {
+            Prompt = normalizedPrompt,
+            Mode = InteractionMode.Agent,
+            RequestedModel = ActiveModelName,
+            ConversationId = ActiveConversationId
+        };
+
+        turns.Add(turn);
+        ComposerText = string.Empty;
+        IsSending = true;
+        NotifyChanged();
+
+        activeTurnCancellationSource?.Cancel();
+        activeTurnCancellationSource?.Dispose();
+
+        var turnCancellationSource = new CancellationTokenSource();
+        activeTurnCancellationSource = turnCancellationSource;
+
+        _ = CompleteTurnAsync(turn, normalizedPrompt, turnCancellationSource);
+    }
+
+    /// <summary>
     /// Submits the prompt in dry-run (preview) mode: the agent plans and the
     /// system previews the safety decisions for each proposed action, without
     /// executing commands or writing files.

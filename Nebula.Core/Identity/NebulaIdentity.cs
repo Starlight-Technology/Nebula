@@ -113,8 +113,11 @@ public sealed record NebulaPresenceState(
     string? Context,
     DateTimeOffset ChangedAt,
     DateTimeOffset LastSeenAt,
-    string Reason)
+    string Reason,
+    DateTimeOffset? HeartbeatAt = null)
 {
+    public DateTimeOffset EffectiveLastSeen => HeartbeatAt ?? LastSeenAt;
+
     public bool IsValid(out string error)
     {
         if (!Enum.IsDefined(Status))
@@ -132,6 +135,12 @@ public sealed record NebulaPresenceState(
         if (LastSeenAt < ChangedAt)
         {
             error = "LastSeenAt cannot be earlier than ChangedAt.";
+            return false;
+        }
+
+        if (HeartbeatAt is { } heartbeat && heartbeat < ChangedAt)
+        {
+            error = "HeartbeatAt cannot be earlier than ChangedAt.";
             return false;
         }
 

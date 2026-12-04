@@ -1,10 +1,10 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-03 (Phase 16 autonomy worker, objectives, leases,
-scheduling, watch mode, notifications, budgets, `/autonomy` UI: 817 Agent tests,
-39 Autonomy tests, 41 App tests, 24 Web tests, PostgreSQL 15 migration/restart
-integration via Podman; full solution and Android MAUI builds) on the current
-working tree.
+Last verified: 2026-12-03 (Phase 15 Habitat digital and Phase 16 autonomy worker,
+objectives, leases, scheduling, watch mode, notifications, budgets, `/autonomy`
+UI: 817 Agent tests, 39 Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat
+tests, PostgreSQL 15 migration/restart integration via Podman; full solution and
+Android MAUI builds) on the current working tree.
 
 This guide is for coding agents working in the Nebula repository. It is based on
 the current code, project files, docs, tests, Docker files, and local validation
@@ -141,6 +141,7 @@ Use these categories when describing Nebula:
 | Autonomous worker and objectives (Phase 16) | Implemented with gaps | `Nebula.Autonomy` worker (`--autonomy-worker` CLI mode, Compose profile `autonomy`) uses `PostgresAutonomyJobStore` atomic claims/leases/heartbeats/abandoned recovery, `AutonomySupervisor` pre/post/resource checks, `AutonomyJobRunner` reusing `IAgentRunOrchestrator`/`AgentRunBackgroundService` (no second queue), schedule limits/quiet hours, objective engine with priority/dependencies/approval, initiative levels, watch mode (file/git/HTTP), grouped notifications, `/autonomy` UI, and PostgreSQL stores/migration `add_nebula_autonomy`. Budgets enforce duration/steps/tool calls, Ollama token/response-byte usage, and HTTP research/watch payload bytes; sandbox sidecar traffic and per-job CPU/RAM are not exact. Effective priority ages two points per waiting hour (cap 120) to prevent starvation; approval continuations are followed through `ParentRunId` and resume waiting jobs automatically; queued runs can be cancelled before execution. Claims and expired-lease recovery are scoped per user; queued jobs do not count against active concurrency; the runner persists its `PromptRequest` before starting the run and resets the objective on cancellation. Tests: 39 Autonomy (including multi-worker claim/lease-fencing and PostgreSQL 15 restart integration). |
 | Host telemetry sidecar | Implemented | `Nebula.Telemetry` exposes `/snapshot` and `/health`; `HostHardwareProbe` reads host `/proc`, `/sys`, and host root read-only. `nebula-web` consumes it via `NEBULA_TELEMETRY_URL` and falls back to local probing. Docker/Podman API access is optional and only in the sidecar. |
 | Corona design system | Implemented dependency/submodule | `Corona/Corona/Corona.csproj` is in the solution; `Corona/Corona.Tests` exists outside `Nebula.slnx`. |
+| Habitat digital (Fase 15) | Implemented | `Nebula.Habitat` (`HabitatScene`, `HabitatActivity`/`HabitatActivityMapper`, `HabitatSnapshotService`, `HabitatInteractionService`); scoped presence/`HeartbeatAt` in `Nebula.Core.Identity` + `NebulaPresenceService`/Postgres store; `/habitat` page in `Nebula.App.Shared` with 3s DB polling, day/night, compact/reduced-motion, notifications, recent runs and confirmed interactions; DI in Web/MAUI; 16 `Nebula.Habitat.Test` + page test. |
 | Nebula.Shell | Legacy/placeholder | `Nebula.Shell` exists as an empty class library and is not included in `Nebula.slnx`. |
 
 When a feature is not listed here, verify it in code before relying on it.
@@ -184,6 +185,8 @@ Nebula.App/
 Nebula.App.Test/
 Nebula.Cli/
 Nebula.Core/
+Nebula.Habitat/
+Nebula.Habitat.Test/
 Nebula.Llama.Client/
 Nebula.Mongo.Context/
 Nebula.Postgres.Context/
@@ -207,6 +210,8 @@ Projects included in `Nebula.slnx`:
 - `Nebula.Autonomy/Nebula.Autonomy.csproj`
 - `Nebula.Autonomy.Test/Nebula.Autonomy.Test.csproj`
 - `Nebula.Core/Nebula.Core.csproj`
+- `Nebula.Habitat/Nebula.Habitat.csproj`
+- `Nebula.Habitat.Test/Nebula.Habitat.Test.csproj`
 - `Nebula.Llama.Client/Nebula.Llama.Client.csproj`
 - `Nebula.Mongo.Context/Nebula.Mongo.Context.csproj`
 - `Nebula.Postgres.Context/Nebula.Postgres.Context.csproj`
@@ -1307,12 +1312,15 @@ Validation result on 2026-12-03 (Phase 16 hardening):
 
 - `Nebula.Agent.Test`: 817 passed, 0 failed (includes the Portuguese
   `listar arquivos e diretorios` drive false-positive regression).
-- `Nebula.Autonomy.Test`: 37 passed, 0 failed (objective lifecycle, supervisor,
+- `Nebula.Autonomy.Test`: 39 passed, 0 failed (objective lifecycle, supervisor,
   in-memory stores, user-scoped leases/dedupe/recovery, queued-job active-count,
   watch mode, priority aging, approval reconciliation, queued-run cancellation,
   HTTP byte accounting, multi-worker claim/heartbeat fencing, PostgreSQL 15
   restart integration with `NEBULA_TEST_POSTGRES_CONNECTION`).
-- `Nebula.App.Test`: 41 passed, 0 failed (includes the `/autonomy` page smoke test).
+- `Nebula.App.Test`: 42 passed, 0 failed (includes the `/autonomy` page smoke test
+  and the `/habitat` page test).
+- `Nebula.Habitat.Test`: 16 passed, 0 failed (stale presence, job/run mapping,
+  notifications and confirmed interactions).
 - `Nebula.App.Web.Test`: 24 passed, 0 failed.
 - `dotnet build Nebula.slnx --no-restore -m:1` with Java/Android properties
   succeeded with 0 errors (pre-existing NU1903/XA0141 warnings).

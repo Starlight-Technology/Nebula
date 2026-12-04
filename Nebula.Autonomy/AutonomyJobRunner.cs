@@ -23,7 +23,8 @@ public sealed class AutonomyJobRunner(
     AutonomyOptions options,
     ILogger<AutonomyJobRunner> logger,
     ITelemetrySource? telemetrySource = null,
-    IPromptRequestRepository? promptRepository = null)
+    IPromptRequestRepository? promptRepository = null,
+    NebulaPresenceService? presenceService = null)
 {
     private static readonly HashSet<string> TerminalRunStatuses = new(StringComparer.Ordinal)
     {
@@ -190,6 +191,13 @@ public sealed class AutonomyJobRunner(
                     options.LeaseDuration,
                     usage,
                     cancellationToken);
+                if (presenceService is not null)
+                {
+                    await presenceService.HeartbeatAsync(
+                        AutonomyPresenceScope,
+                        observedAt,
+                        cancellationToken);
+                }
                 job = job with
                 {
                     HeartbeatAt = observedAt,
@@ -428,10 +436,10 @@ public sealed class AutonomyJobRunner(
             $"{objective.Title} foi concluído com evidências registradas.",
             cancellationToken);
         await SavePresenceAsync(
-            NebulaPresenceStatus.Idle,
+            NebulaPresenceStatus.Resting,
             null,
             $"job:{job.Id:D}",
-            "The autonomy job completed.",
+            "The autonomy job completed and the worker is resting.",
             cancellationToken);
         return job;
     }
@@ -664,8 +672,19 @@ public sealed class AutonomyJobRunner(
         try
         {
             var now = DateTimeOffset.UtcNow;
+            var state = new NebulaPresenceState(status, activity, context, now, now, reason, now);
+            if (presenceService is not null)
+            {
+                await presenceService.SaveAsync(
+                    AutonomyPresenceScope,
+                    state,
+                    cancellationToken,
+                    source: "autonomy-worker");
+                return;
+            }
+
             await identityService.SavePresenceAsync(
-                new NebulaPresenceState(status, activity, context, now, now, reason),
+                state,
                 cancellationToken,
                 source: "autonomy-worker");
         }
@@ -674,4 +693,7 @@ public sealed class AutonomyJobRunner(
             logger.LogWarning(exception, "Could not persist autonomy presence state {Status}", status);
         }
     }
+
+    private NebulaPresenceScope AutonomyPresenceScope =>
+        NebulaPresenceScope.Create(options.UserId, options.Workspace, "autonomy-worker");
 }

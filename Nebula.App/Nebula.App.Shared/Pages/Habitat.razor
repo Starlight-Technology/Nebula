@@ -1,0 +1,447 @@
+@page "/habitat"
+@using Nebula.Habitat
+@inject HabitatSnapshotService SnapshotService
+@inject HabitatInteractionService InteractionService
+@inject NebulaWorkspaceState WorkspaceState
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IDisposable
+
+<CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell nebula-habitat">
+    <section class="nebula-screen-header">
+        <div>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaBadge Content="Habitat digital" Variant="CoronaBadgeVariant.Soft" />
+                <CoronaBadge Content="@GetStateLabel()"
+                             Variant="CoronaBadgeVariant.Outlined"
+                             Color="@GetStateColor()" />
+                <CoronaBadge Content="@(IsNight ? "noite" : "dia")" Variant="CoronaBadgeVariant.Outlined" />
+            </CoronaStack>
+            <h2>@avatarName</h2>
+            <p>O avatar reflete apenas atividade comprovada por heartbeat, jobs e runs reais. Sem sinal recente, ele aparece indisponivel.</p>
+        </div>
+
+        <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+            <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                          Color="CoronaColorSemantic.Neutral"
+                          OnClick="CycleNightModeAsync">
+                @NightLabel
+            </CoronaButton>
+            <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                          Color="CoronaColorSemantic.Neutral"
+                          OnClick="() => compactMode = !compactMode">
+                @(compactMode ? "Modo normal" : "Modo compacto")
+            </CoronaButton>
+            <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                          Color="CoronaColorSemantic.Primary"
+                          Disabled="@isLoading"
+                          Loading="@isLoading"
+                          OnClick="RefreshAsync">
+                Atualizar
+            </CoronaButton>
+        </CoronaStack>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(feedback))
+    {
+        <div class="nebula-doctor-feedback">
+            <strong>@feedback</strong>
+        </div>
+    }
+
+    @if (snapshot is null)
+    {
+        <CoronaCard>
+            <div class="nebula-pending-panel">
+                <div class="nebula-pending-panel__pulse"></div>
+                <div>
+                    <p class="nebula-pending-panel__title">Carregando habitat...</p>
+                    <p>Lendo presenca, jobs, runs, objetivos e notificacoes do PostgreSQL.</p>
+                </div>
+            </div>
+        </CoronaCard>
+    }
+    else
+    {
+        <div class="nebula-habitat-layout @(compactMode ? "nebula-habitat-layout--compact" : string.Empty)">
+            <CoronaCard Class="nebula-habitat-scene-card">
+                <div class="nebula-habitat-scene @(IsNight ? "nebula-habitat-scene--night" : "nebula-habitat-scene--day")">
+                    @foreach (var place in snapshot.Scene.Places)
+                    {
+                        var isActive = place.Place == snapshot.Activity.Place;
+                        <div class="nebula-habitat-room @(isActive ? "nebula-habitat-room--active" : string.Empty)"
+                             data-place="@place.Place"
+                             title="@place.Description">
+                            <header>
+                                <strong>@place.Name</strong>
+                            </header>
+
+                            @if (isActive)
+                            {
+                                <div class="nebula-habitat-avatar"
+                                     data-state="@snapshot.Activity.AvatarState"
+                                     title="@snapshot.Activity.Reason">
+                                    <div class="nebula-habitat-avatar__body"></div>
+                                    <div class="nebula-habitat-avatar__bubble">
+                                        @snapshot.Activity.ActivityLabel
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="nebula-habitat-objects">
+                                @foreach (var habitatObject in place.Objects)
+                                {
+                                    <button type="button"
+                                            class="nebula-habitat-object @(selectedObjectId == habitatObject.Id ? "nebula-habitat-object--selected" : string.Empty)"
+                                            title="@habitatObject.Label"
+                                            @onclick="() => SelectObject(habitatObject.Id)">
+                                        @habitatObject.Label
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <p class="nebula-habitat-caption">
+                    @snapshot.Activity.Reason
+                    @if (snapshot.Activity.IsStale)
+                    {
+                        <span> — estado desatualizado, sem heartbeat fresco.</span>
+                    }
+                </p>
+            </CoronaCard>
+
+            <div class="nebula-habitat-side">
+                <CoronaCard Class="nebula-habitat-panel">
+                    <h3>Atividade real</h3>
+                    <dl class="nebula-habitat-facts">
+                        <dt>Estado</dt>
+                        <dd>@GetStateLabel()</dd>
+                        <dt>Local</dt>
+                        <dd>@GetPlaceName()</dd>
+                        <dt>Origem</dt>
+                        <dd>@snapshot.Activity.Source</dd>
+                        <dt>Observado</dt>
+                        <dd>@snapshot.Activity.ObservedAt.ToLocalTime().ToString("HH:mm:ss")</dd>
+                    </dl>
+
+                    @if (!string.IsNullOrWhiteSpace(snapshot.Activity.ObjectiveTitle))
+                    {
+                        <div class="nebula-habitat-objective">
+                            <strong>@snapshot.Activity.ObjectiveTitle</strong>
+                            @if (snapshot.Activity.RunId is { } runId)
+                            {
+                                <a href="@($"/agent-run/{runId}")">Abrir run @runId.ToString("N")[..8]</a>
+                            }
+                        </div>
+                    }
+
+                    @if (snapshot.Activity.TotalSteps > 0)
+                    {
+                        <div class="nebula-habitat-progress">
+                            <span>@snapshot.Activity.CompletedSteps / @snapshot.Activity.TotalSteps passos</span>
+                            <progress max="@snapshot.Activity.TotalSteps" value="@snapshot.Activity.CompletedSteps"></progress>
+                        </div>
+                    }
+                </CoronaCard>
+
+                <CoronaCard Class="nebula-habitat-panel">
+                    <h3>Interagir</h3>
+                    @if (selectedObject is null)
+                    {
+                        <p>Selecione um objeto na cena. Navegacao nao executa acoes; tarefas reais exigem confirmacao.</p>
+                    }
+                    else
+                    {
+                        <p class="nebula-habitat-object-title">@selectedObject.Label</p>
+                        @foreach (var interaction in selectedObject.Interactions)
+                        {
+                            <div class="nebula-habitat-interaction">
+                                <button type="button"
+                                        class="nebula-habitat-interaction__button"
+                                        @onclick="() => InvokeInteractionAsync(selectedObject, interaction)">
+                                    @interaction.Label
+                                </button>
+                                <small>@interaction.Description</small>
+                            </div>
+                        }
+
+                        @if (selectedObject.Interactions.Any(candidate => candidate.Kind == HabitatInteractionKind.SubmitTask))
+                        {
+                            <div class="nebula-habitat-task">
+                                <label for="habitat-task-prompt">Tarefa para o agente</label>
+                                <textarea id="habitat-task-prompt" @bind="taskPrompt" rows="3"
+                                          placeholder="Ex.: listar arquivos e diretorios do workspace"></textarea>
+                                <label class="nebula-habitat-confirm">
+                                    <input type="checkbox" @bind="confirmation" />
+                                    Confirmo que esta tarefa pode executar comandos, sujeita a policy e aprovacao.
+                                </label>
+                                @{
+                                    var submitInteraction = selectedObject.Interactions.First(
+                                        candidate => candidate.Kind == HabitatInteractionKind.SubmitTask);
+                                }
+                                <CoronaButton Variant="CoronaButtonVariant.Filled"
+                                              Color="CoronaColorSemantic.Primary"
+                                              OnClick="() => InvokeInteractionAsync(selectedObject, submitInteraction)">
+                                    Delegar tarefa
+                                </CoronaButton>
+                            </div>
+                        }
+                    }
+
+                    @if (interactionResult is not null)
+                    {
+                        <p class="nebula-habitat-result">@interactionResult</p>
+                    }
+                </CoronaCard>
+
+                <CoronaCard Class="nebula-habitat-panel">
+                    <h3>Notificacoes</h3>
+                    @if (snapshot.Notifications.Count == 0)
+                    {
+                        <p>Nenhuma notificacao recente.</p>
+                    }
+                    else
+                    {
+                        <ul class="nebula-habitat-notifications">
+                            @foreach (var notification in snapshot.Notifications)
+                            {
+                                <li class="@(notification.IsRead ? "is-read" : string.Empty)">
+                                    <CoronaBadge Content="@notification.Severity"
+                                                 Variant="CoronaBadgeVariant.Soft"
+                                                 Color="@GetSeverityColor(notification.Severity)" />
+                                    <strong>@notification.Title</strong>
+                                    <span>@notification.Message</span>
+                                    <small>@notification.CreatedAt.ToLocalTime().ToString("g")</small>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </CoronaCard>
+
+                <CoronaCard Class="nebula-habitat-panel">
+                    <h3>Runs recentes</h3>
+                    @if (snapshot.RecentRuns.Count == 0)
+                    {
+                        <p>Nenhum run registrado.</p>
+                    }
+                    else
+                    {
+                        <ul class="nebula-habitat-runs">
+                            @foreach (var run in snapshot.RecentRuns)
+                            {
+                                <li>
+                                    <a href="@($"/agent-run/{run.Id}")">@run.Prompt</a>
+                                    <small>@run.Status · @run.StartedAt.ToLocalTime().ToString("g")</small>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </CoronaCard>
+            </div>
+        </div>
+    }
+</CoronaContainer>
+
+@code {
+    private HabitatSnapshot? snapshot;
+    private string? selectedObjectId;
+    private HabitatObject? selectedObject;
+    private string taskPrompt = string.Empty;
+    private bool confirmation;
+    private string? feedback;
+    private string? interactionResult;
+    private bool isLoading = true;
+    private bool compactMode;
+    private bool? forceNight;
+    private string avatarName = "Nebula";
+    private CancellationTokenSource? pollingSource;
+    private Task? pollingTask;
+
+    private bool IsNight => forceNight ?? (snapshot is not null && !snapshot.IsDayTime);
+
+    private string NightLabel => forceNight is null ? "Ciclo automatico" : forceNight.Value ? "Forcar dia" : "Forcar noite";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPreferencesAsync();
+        await RefreshAsync();
+        StartPolling();
+    }
+
+    private void StartPolling()
+    {
+        pollingSource = new CancellationTokenSource();
+        pollingTask = PollAsync(pollingSource.Token);
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await LoadSnapshotAsync(cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        isLoading = true;
+        await LoadSnapshotAsync(CancellationToken.None);
+        isLoading = false;
+    }
+
+    private async Task LoadSnapshotAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            snapshot = await SnapshotService.GetSnapshotAsync(
+                WorkspaceState.UserMemoryUserId,
+                WorkspaceState.ResolvedWorkspace.Root,
+                avatarName,
+                cancellationToken);
+            if (selectedObjectId is not null)
+            {
+                selectedObject = snapshot.Scene.FindObject(selectedObjectId);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao ler o habitat: {ex.Message}";
+        }
+    }
+
+    private void SelectObject(string objectId)
+    {
+        selectedObjectId = objectId;
+        selectedObject = snapshot?.Scene.FindObject(objectId);
+        interactionResult = null;
+    }
+
+    private async Task InvokeInteractionAsync(HabitatObject habitatObject, HabitatInteraction interaction)
+    {
+        if (interaction.Kind == HabitatInteractionKind.SubmitTask && !confirmation)
+        {
+            interactionResult = "Marque a confirmacao antes de delegar uma tarefa real.";
+            return;
+        }
+
+        var request = new HabitatActionRequest(
+            Confirmed: confirmation,
+            Prompt: interaction.Kind == HabitatInteractionKind.SubmitTask ? taskPrompt : null);
+
+        var result = await InteractionService.InvokeAsync(habitatObject, interaction, request);
+        interactionResult = result.Message;
+
+        if (!string.IsNullOrWhiteSpace(result.Route))
+        {
+            Navigation.NavigateTo(result.Route);
+            return;
+        }
+
+        if (result.Executed)
+        {
+            taskPrompt = string.Empty;
+            confirmation = false;
+            await LoadSnapshotAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task CycleNightModeAsync()
+    {
+        forceNight = forceNight switch
+        {
+            null => true,
+            true => false,
+            _ => null
+        };
+        await PersistPreferencesAsync();
+    }
+
+    private async Task LoadPreferencesAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", "nebula.habitat.v1");
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var stored = System.Text.Json.JsonSerializer.Deserialize<HabitatPreferences>(json);
+                if (stored is not null)
+                {
+                    compactMode = stored.CompactMode;
+                    forceNight = stored.ForceNight;
+                    avatarName = string.IsNullOrWhiteSpace(stored.AvatarName) ? "Nebula" : stored.AvatarName;
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private async Task PersistPreferencesAsync()
+    {
+        try
+        {
+            var payload = System.Text.Json.JsonSerializer.Serialize(new HabitatPreferences(
+                string.IsNullOrWhiteSpace(avatarName) ? "Nebula" : avatarName.Trim(),
+                compactMode,
+                forceNight));
+            await JS.InvokeVoidAsync("localStorage.setItem", "nebula.habitat.v1", payload);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private string GetStateLabel() => snapshot?.Activity.AvatarState switch
+    {
+        HabitatAvatarState.Working => "trabalhando",
+        HabitatAvatarState.Researching => "pesquisando",
+        HabitatAvatarState.Thinking => "pensando",
+        HabitatAvatarState.Waiting => "aguardando voce",
+        HabitatAvatarState.Blocked => "bloqueado",
+        HabitatAvatarState.Resting => "descansando",
+        HabitatAvatarState.Idle => "ocioso",
+        HabitatAvatarState.Offline => "indisponivel",
+        _ => "desconhecido"
+    };
+
+    private string GetPlaceName() =>
+        snapshot?.Scene.Find(snapshot.Activity.Place)?.Name ?? "Indisponivel";
+
+    private static CoronaColorSemantic GetStateColor() => CoronaColorSemantic.Primary;
+
+    private static CoronaColorSemantic GetSeverityColor(string severity) => severity switch
+    {
+        "Success" => CoronaColorSemantic.Success,
+        "Warning" => CoronaColorSemantic.Warning,
+        "Error" => CoronaColorSemantic.Danger,
+        _ => CoronaColorSemantic.Neutral
+    };
+
+    public void Dispose()
+    {
+        pollingSource?.Cancel();
+        pollingSource?.Dispose();
+        pollingSource = null;
+    }
+
+    private sealed record HabitatPreferences(string AvatarName, bool CompactMode, bool? ForceNight);
+}

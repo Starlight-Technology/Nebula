@@ -344,6 +344,9 @@ services.AddScoped<IUserMemoryStore, PostgresUserMemoryStore>();
 services.AddScoped<PostgresNebulaStateStore>();
 services.AddScoped<INebulaStateStore>(provider => provider.GetRequiredService<PostgresNebulaStateStore>());
 services.AddScoped<NebulaIdentityService>();
+services.AddScoped<PostgresNebulaPresenceStore>();
+services.AddScoped<INebulaPresenceStore>(provider => provider.GetRequiredService<PostgresNebulaPresenceStore>());
+services.AddScoped<NebulaPresenceService>();
 services.AddScoped<NebulaOperatorDataService>();
 services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 services.AddScoped<NebulaObjectiveService>();
@@ -442,7 +445,8 @@ services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner(
     episodeMemoryService: provider.GetRequiredService<NebulaEpisodeMemoryService>(),
     episodeRecallService: provider.GetRequiredService<NebulaEpisodeRecallService>(),
     semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
-    proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>()));
+    proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>(),
+    presenceService: provider.GetService<NebulaPresenceService>()));
 
 if (autonomyWorkerMode)
 {

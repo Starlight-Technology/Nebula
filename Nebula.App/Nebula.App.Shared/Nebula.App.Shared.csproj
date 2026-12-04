@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\Corona\Corona\Corona.csproj" />
     <ProjectReference Include="..\..\Nebula.Agent\Nebula.Agent.csproj" />
     <ProjectReference Include="..\..\Nebula.Autonomy\Nebula.Autonomy.csproj" />
+    <ProjectReference Include="..\..\Nebula.Habitat\Nebula.Habitat.csproj" />
   </ItemGroup>
 
   <ItemGroup>

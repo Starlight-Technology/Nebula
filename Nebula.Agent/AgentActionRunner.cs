@@ -15,6 +15,7 @@ using Nebula.Core.Autonomy;
 using Nebula.Core.Commands;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
+using Nebula.Core.Identity;
 using Nebula.Core.Interactions;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
@@ -24,6 +25,7 @@ using Nebula.Core.Safety;
 using Nebula.Llama.Client;
 using Nebula.Runner;
 using Nebula.Services.Commands;
+using Nebula.Services.Identity;
 using Nebula.Services.Learning;
 using Nebula.Services.Operations;
 using Nebula.Services.Projects;
@@ -260,6 +262,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
     private readonly ICommandSandbox? commandSandbox;
     private readonly IMigrationService? migrationService;
     private readonly NebulaRuntimeSettings runtimeSettings;
+    private readonly NebulaPresenceService? presenceService;
     private readonly ICommandApprovalService approvalService;
     private readonly WorkspaceMemoryService? workspaceMemoryService;
     private readonly ICommandAllowlistService? commandAllowlistService;
@@ -333,7 +336,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
         NebulaEpisodeMemoryService? episodeMemoryService = null,
         NebulaEpisodeRecallService? episodeRecallService = null,
         NebulaSemanticMemoryService? semanticMemoryService = null,
-        NebulaProceduralMemoryService? proceduralMemoryService = null)
+        NebulaProceduralMemoryService? proceduralMemoryService = null,
+        NebulaPresenceService? presenceService = null)
     {
         this.llamaClient = llamaClient;
         this.executor = executor;
@@ -366,6 +370,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         this.evidenceCollector =
             evidenceCollector ?? new ExecutionEvidenceCollector();
         this.runtimeSettings = runtimeSettings ?? new NebulaRuntimeSettings();
+        this.presenceService = presenceService;
         var fallbackKnowledgeStore = new InMemoryKnowledgeStore();
         this.learningEngine =
             learningEngine ?? CreateDefaultLearningEngine(
@@ -967,6 +972,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            await UpdatePresenceAsync(
+                session,
+                NebulaPresenceStatus.Thinking,
+                "Planejando a proxima acao",
+                "The agent is deciding the next step.",
+                cancellationToken);
+
             var decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
             if (!decisionAttempt.Succeeded)
             {
@@ -1048,6 +1060,19 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 return await TranslateTurnResponseAsync(
                     session.FailStepLimit(), cancellationToken);
+            }
+
+            if (!session.IsDryRun)
+            {
+                var operationKind = decision.Action!.OperationKind;
+                await UpdatePresenceAsync(
+                    session,
+                    operationKind is OperationKind.Research or OperationKind.Learning
+                        ? NebulaPresenceStatus.Researching
+                        : NebulaPresenceStatus.Working,
+                    decision.Action.Objective ?? decision.Action.Command ?? "Executando acao",
+                    "The agent is executing an action.",
+                    cancellationToken);
             }
 
             var actionResult = session.IsDryRun
@@ -6083,6 +6108,48 @@ public sealed class AgentActionRunner : IAgentActionRunner
             }
         }
         return sb.ToString();
+    }
+
+    private async Task UpdatePresenceAsync(
+        AgentActionSession session,
+        NebulaPresenceStatus status,
+        string? activity,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (presenceService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var scope = NebulaPresenceScope.Create(
+                string.IsNullOrWhiteSpace(session.Request.UserId)
+                    ? runtimeSettings.UserId
+                    : session.Request.UserId,
+                string.IsNullOrWhiteSpace(session.WorkspaceRoot.Root)
+                    ? runtimeSettings.WorkspaceRoot
+                    : session.WorkspaceRoot.Root,
+                "agent-runner");
+            var now = DateTimeOffset.UtcNow;
+            await presenceService.SaveAsync(
+                scope,
+                new NebulaPresenceState(
+                    status,
+                    activity,
+                    $"conversation:{session.Request.ConversationId:D}",
+                    now,
+                    now,
+                    reason,
+                    now),
+                cancellationToken,
+                source: "agent-runner");
+        }
+        catch (Exception exception)
+        {
+            logger.Log($"[PRESENCE] Could not persist {status}: {exception.Message}");
+        }
     }
 
     private async Task PersistRunAsync(

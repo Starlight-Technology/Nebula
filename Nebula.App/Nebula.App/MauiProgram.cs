@@ -24,6 +24,7 @@ using Nebula.Core.Commands;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
+using Nebula.Habitat;
 using Nebula.Core.Learning;
 using Nebula.Core.MachineLearning;
 using Nebula.Core.Memory;
@@ -374,6 +375,13 @@ builder.Services.AddScoped<IWorkspaceMemoryStore, PostgresWorkspaceMemoryStore>(
         builder.Services.AddScoped<PostgresNebulaStateStore>();
         builder.Services.AddScoped<INebulaStateStore>(provider => provider.GetRequiredService<PostgresNebulaStateStore>());
         builder.Services.AddScoped<NebulaIdentityService>();
+        builder.Services.AddScoped<PostgresNebulaPresenceStore>();
+        builder.Services.AddScoped<INebulaPresenceStore>(provider => provider.GetRequiredService<PostgresNebulaPresenceStore>());
+        builder.Services.AddScoped<NebulaPresenceService>();
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddScoped<HabitatSnapshotService>();
+    builder.Services.AddScoped<HabitatInteractionService>();
+    builder.Services.AddScoped<IHabitatActionExecutor, WorkspaceHabitatActionExecutor>();
         builder.Services.AddScoped<NebulaOperatorDataService>();
         builder.Services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 builder.Services.AddNebulaAutonomyPersistence();
@@ -468,7 +476,8 @@ builder.Services.AddNebulaAutonomyPersistence();
     episodeRecallService: provider.GetRequiredService<NebulaEpisodeRecallService>(),
     semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
     proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>(),
-    resultValidator: provider.GetService<IResultValidator>()));
+    resultValidator: provider.GetService<IResultValidator>(),
+    presenceService: provider.GetService<NebulaPresenceService>()));
         builder.Services.AddScoped<IManager>(provider => new Manager(
             provider.GetRequiredService<ILlamaClient>(),
             provider.GetRequiredService<IShellExecutor>(),

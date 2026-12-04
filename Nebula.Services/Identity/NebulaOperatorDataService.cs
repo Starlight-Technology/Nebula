@@ -25,7 +25,8 @@ public sealed class NebulaOperatorDataService(
     INebulaEpisodeStore? episodeStore = null,
     INebulaSemanticMemoryStore? semanticMemoryStore = null,
     INebulaProceduralMemoryStore? proceduralMemoryStore = null,
-    INebulaEpisodeCorrectionStore? episodeCorrectionStore = null)
+    INebulaEpisodeCorrectionStore? episodeCorrectionStore = null,
+    INebulaPresenceStore? presenceStore = null)
 {
     public const int CurrentExportVersion = 1;
     private const int MaximumExportCharacters = 1_000_000;
@@ -252,6 +253,18 @@ public sealed class NebulaOperatorDataService(
         if (proceduralMemoryStore is not null)
         {
             await proceduralMemoryStore.DeleteAllAsync(userId, cancellationToken);
+        }
+
+        if (presenceStore is not null)
+        {
+            var records = await presenceStore.GetAllAsync(cancellationToken);
+            foreach (var record in records.Where(candidate => string.Equals(
+                candidate.Scope.UserId,
+                userId,
+                StringComparison.OrdinalIgnoreCase)))
+            {
+                await presenceStore.DeleteAsync(record.Scope, cancellationToken, source: "operator-delete");
+            }
         }
 
         await identityService.DeleteIdentityAndPresenceAsync(cancellationToken);

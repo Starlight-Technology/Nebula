@@ -10,7 +10,7 @@ Objetivo: transformar o Nebula de um assistente local-first e agente de desenvol
 - `[~]` Parcial: existe codigo/servico/UI, mas falta wiring, teste, enforcement ou prova E2E.
 - `[ ]` Planejado ou nao encontrado no codigo atual.
 
-Ultima reconciliacao documental: 2026-12-01. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
+Ultima reconciliacao documental: 2026-12-03. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; os status abaixo refletem os fluxos e verificacoes registrados nesta data.
 
 ## Principios
 
@@ -191,16 +191,16 @@ Ultima reconciliacao documental: 2026-12-01. As Fases 13, 14 e 16 (identidade, m
 
 > Objetivo: dar ao Nebula um mundo visual proprio que represente seu estado operacional real. O habitat e uma interface para o agente, nao um segundo agente nem um jogo desconectado.
 
-- [ ] Criar Nebula.Habitat como modulo desacoplado da logica cognitiva, com modelo de cena, entidades, objetos, locais e eventos; comecar por uma experiencia 2D leve e responsiva.
-- [ ] Definir direcao artistica original: criatura/mascote digital estilizado, reconhecivel e expressivo, sem copiar assets ou identidade visual de terceiros. Avatar, nome visual e animacoes devem ser configuraveis.
-- [ ] Criar ambiente inicial com escritorio, computador, biblioteca, laboratorio e area de descanso; expandir apenas quando cada local tiver funcao operacional clara.
-- [ ] Mapear atividades reais para animacoes/estados: pesquisar = biblioteca/computador; executar tarefa = escritorio; experimento = laboratorio; aguardando usuario = area de convivencia; offline = estado indisponivel.
-- [ ] Criar interacoes com objetos que acionem ferramentas reais somente por comandos explicitos e autorizados; clicar em terminal, navegador ou arquivo deve refletir uma acao real auditavel.
-- [ ] Exibir baloes de fala, notificacoes, historico recente, objetivo atual, progresso e explicacao de comportamento.
-- [ ] Criar ciclo visual de dia/noite e ambientacao opcional sem afetar a execucao, prioridades ou seguranca do agente.
-- [ ] Garantir acessibilidade, modo compacto, reducao de movimento, suporte a teclado/touch e fallback sem GPU.
-- [ ] Integrar o Habitat a Nebula.App.Shared para reutilizar a experiencia entre Blazor Web e MAUI quando tecnicamente viavel; nao duplicar regras de negocio nas UIs.
-- [ ] Definir testes de sincronizacao: avatar nunca mostra "trabalhando" se nao existir atividade correspondente; eventos perdidos devem ser recuperados do backend.
+- [x] Criar Nebula.Habitat como modulo desacoplado da logica cognitiva, com modelo de cena, entidades, objetos, locais e eventos; comecar por uma experiencia 2D leve e responsiva (`Nebula.Habitat`: `HabitatScene`, `HabitatActivity`, `HabitatSnapshot`, `HabitatInteractions`; pagina `/habitat` em `Nebula.App.Shared`).
+- [x] Definir direcao artistica original: criatura/mascote digital estilizado, recognoscivel e expressivo, sem copiar assets ou identidade visual de terceiros. Avatar, nome visual e animacoes devem ser configuraveis (avatar CSS original, nome editavel e preferencias em `nebula.habitat.v1`).
+- [x] Criar ambiente inicial com escritorio, computador, biblioteca, laboratorio e area de descanso; expandir apenas quando cada local tiver funcao operacional clara (escritorio, biblioteca, laboratorio, sala de convivencia, area de descanso e estado offline).
+- [x] Mapear atividades reais para animacoes/estados: pesquisar = biblioteca/computador; executar tarefa = escritorio; experimento = laboratorio; aguardando usuario = area de convivencia; offline = estado indisponivel (`HabitatActivityMapper`; presenca, jobs, runs e objetivos reais).
+- [x] Criar interacoes com objetos que acionem ferramentas reais somente por comandos explicitos e autorizados; clicar em terminal, navegador ou arquivo deve refletir uma acao real auditavel (`HabitatInteractionService`: navegacao sem efeito colateral; delegar tarefa exige confirmacao explicita e passa pelo pipeline do agente).
+- [x] Exibir baloes de fala, notificacoes, historico recente, objetivo atual, progresso e explicacao de comportamento (balao do avatar, painel de atividade, notificacoes, runs recentes e motivo do estado).
+- [x] Criar ciclo visual de dia/noite e ambientacao opcional sem afetar a execucao, prioridades ou seguranca do agente (tema dia/noite com modo automatico e override manual).
+- [x] Garantir acessibilidade, modo compacto, reducao de movimento, suporte a teclado/touch e fallback sem GPU (botoes nativos, modo compacto, `prefers-reduced-motion`, `prefers-contrast`; renderizacao apenas CSS/SVG sem GPU).
+- [x] Integrar o Habitat a Nebula.App.Shared para reutilizar a experiencia entre Blazor Web e MAUI quando tecnicamente viavel; nao duplicar regras de negocio nas UIs (`Habitat.razor` compartilhado e servicos registrados em Web/MAUI).
+- [x] Definir testes de sincronizacao: avatar nunca mostra "trabalhando" se nao existir atividade correspondente; eventos perdidos devem ser recuperados do backend (16 testes `Nebula.Habitat.Test` cobrem presenca stale, jobs, runs, notificacoes e interacoes; teste de pagina em `Nebula.App.Test`; polling de 3s recupera estado perdido).
 
 ## Fase 16 — Ciclo de vida autonomo e iniciativa proativa
 

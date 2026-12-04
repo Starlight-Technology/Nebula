@@ -217,6 +217,21 @@ Runs retomados também apontam para o run original.
 Caminhos de ação são normalizados e validados antes de executar ou gravar: caracteres
 de controle, caminhos relativos inválidos e separadores que escapam da raiz são
 rejeitados.
+## Habitat digital
+
+A tela `/habitat` mostra o Nebula em um mundo 2D simples cujo estado vem de dados
+reais: presenca escopada com heartbeat, jobs de autonomia, runs do agente,
+objetivos e notificacoes. Sem heartbeat fresco ou atividade real, o avatar
+aparece como indisponivel e nunca simula trabalho.
+
+- Atualizacao por polling do PostgreSQL a cada 3 segundos (Web e MAUI).
+- Locais: escritorio, biblioteca, laboratorio, sala de convivencia, descanso e
+  estado offline.
+- Interacoes: navegacao sem efeito colateral; delegar tarefa exige confirmacao e
+  passa pelo pipeline normal do agente (policy, aprovacao, auditoria).
+- Preferencias locais em `nebula.habitat.v1` (nome do avatar, modo compacto e
+  ciclo dia/noite); respeita `prefers-reduced-motion` e `prefers-contrast`.
+
 ## Autonomia (worker persistente)
 
 O Nebula pode executar objetivos em segundo plano sem uma sessao Web/MAUI aberta.

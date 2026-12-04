@@ -8,6 +8,7 @@
 @inject NavigationManager NavigationManager
 @inject Nebula.Services.Identity.NebulaIdentityService IdentityService
 @inject Nebula.Services.Identity.NebulaOperatorDataService OperatorDataService
+@inject INebulaPresenceStore PresenceStore
 @inject NebulaSemanticMemoryService SemanticMemoryService
 @inject NebulaProceduralMemoryService ProceduralMemoryService
 @inject NebulaEpisodeConsolidationService EpisodeConsolidationService
@@ -148,12 +149,12 @@
                         </CoronaButton>
                     </CoronaStack>
 
-                    @if (operatorSnapshot?.Presence is { } currentPresence)
+                    @if (effectivePresence is { } currentPresence)
                     {
                         <div class="nebula-info-panel">
-                            <p class="nebula-info-panel__title">Presenca atual: @currentPresence.Status</p>
-                            <p>@(currentPresence.CurrentActivity ?? "Sem atividade em andamento") — @currentPresence.Reason</p>
-                            <small>Atualizada em @currentPresence.ChangedAt.ToLocalTime().ToString("g"). Contexto: @currentPresence.Context</small>
+                            <p class="nebula-info-panel__title">Presenca atual: @currentPresence.State.Status@(currentPresence.IsStale ? " (desatualizada)" : string.Empty)</p>
+                            <p>@(currentPresence.State.CurrentActivity ?? "Sem atividade em andamento") — @currentPresence.State.Reason</p>
+                            <small>Atualizada em @currentPresence.State.EffectiveLastSeen.ToLocalTime().ToString("g"). Contexto: @currentPresence.State.Context · Processo: @currentPresence.Scope.Owner</small>
                         </div>
                     }
                     else
@@ -1143,6 +1144,7 @@
     }
 
     private NebulaOperatorDataExport? operatorSnapshot;
+    private NebulaEffectivePresence? effectivePresence;
     private IReadOnlyList<NebulaSemanticMemoryFact> semanticMemoryProposals = [];
     private IReadOnlyList<NebulaProceduralMemory> proceduralMemoryProposals = [];
     private NebulaEpisodeConsolidationReport? episodeConsolidationReport;
@@ -1170,6 +1172,14 @@
         try
         {
             operatorSnapshot = await OperatorDataService.ReviewAsync(OperatorUserId);
+            var presenceRecords = await PresenceStore.GetAllAsync();
+            effectivePresence = NebulaPresenceSelector.Select(
+                presenceRecords.Where(record => string.Equals(
+                    record.Scope.UserId,
+                    OperatorUserId,
+                    StringComparison.OrdinalIgnoreCase)).ToList(),
+                DateTimeOffset.UtcNow,
+                NebulaPresenceSelector.DefaultFreshFor);
             semanticMemoryProposals = await SemanticMemoryService.GetProposalsAsync(OperatorUserId);
             proceduralMemoryProposals = await ProceduralMemoryService.GetReviewQueueAsync(OperatorUserId);
             episodeActionEdits = (operatorSnapshot.Episodes ?? []).ToDictionary(episode => episode.Id, episode => episode.Action);

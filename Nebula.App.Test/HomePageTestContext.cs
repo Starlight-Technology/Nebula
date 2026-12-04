@@ -50,6 +50,8 @@ public abstract class HomePageTestContext : BunitContext
         });
         Services.AddScoped<NebulaWorkspaceState>();
         Services.AddSingleton<INebulaStateStore, InMemoryNebulaStateStore>();
+        Services.AddSingleton<INebulaPresenceStore, InMemoryNebulaPresenceStore>();
+        Services.AddSingleton<NebulaPresenceService>();
         Services.AddSingleton<INebulaEpisodeStore, InMemoryNebulaEpisodeStore>();
         Services.AddSingleton<INebulaEpisodeCorrectionStore, InMemoryNebulaEpisodeCorrectionStore>();
         Services.AddSingleton<INebulaSemanticMemoryStore, InMemoryNebulaSemanticMemoryStore>();
