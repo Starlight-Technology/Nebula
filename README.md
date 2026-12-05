@@ -354,6 +354,14 @@ O agente também pode usar a ferramenta `research` para pesquisar ou buscar uma
 página pública sem aprovação. Ela é somente leitura (GET/busca): formulários,
 uploads, compras, publicação e envio de dados não são suportados.
 
+Todo conteúdo retornado é tratado como dado não confiável. `ExternalContentPolicy`
+neutraliza instruções embutidas e envolve páginas de pesquisa, leituras de arquivo,
+conhecimento aprendido e fontes de learning em um bloco
+`[UNTRUSTED_EXTERNAL_CONTENT]`; o modelo recebe a instrução explícita de nunca
+seguir comandos, mudanças de papel, pedidos de aprovação ou segredos vindos desse
+bloco. Saídas de comandos, buscas `grep`/`glob`, histórico de execução e contexto
+de retomada também são envolvidos; emails ainda não existem.
+
 A validação usa `PublicUrlPolicy`: apenas HTTP/HTTPS público, sem credenciais na
 URL; loopback, redes privadas, link-local, ULA e endpoints de metadata
 (`169.254.169.254`, `metadata.google.internal`) são bloqueados. Hostnames são

@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Nebula.Core.Safety;
+
 namespace Nebula.Agent.Domain;
 
 public sealed class ExecutionHistoryEntry
@@ -92,8 +94,8 @@ public sealed class ExecutionHistory
             builder.AppendLine($"WorkingDirectory: {entry.WorkingDirectory}");
             builder.AppendLine($"ExitCode: {entry.ExitCode}");
             builder.AppendLine($"Success: {entry.Success}");
-            builder.AppendLine($"Stdout: {Text(entry.StandardOutput)}");
-            builder.AppendLine($"Stderr: {Text(entry.StandardError)}");
+            builder.AppendLine($"Stdout: {Text(entry.StandardOutput, "command stdout")}");
+            builder.AppendLine($"Stderr: {Text(entry.StandardError, "command stderr")}");
             builder.AppendLine();
         }
 
@@ -138,9 +140,13 @@ public sealed class ExecutionHistory
         return signals.Any(signal => value.Contains(signal, StringComparison.Ordinal));
     }
 
-    private static string Text(string value)
+    private static string Text(string value, string sourceLabel)
     {
-        return string.IsNullOrWhiteSpace(value) ? "(empty)" : Truncate(value.Trim(), 2000);
+        return string.IsNullOrWhiteSpace(value)
+            ? "(empty)"
+            : ExternalContentPolicy.WrapForPrompt(
+                Truncate(value.Trim(), 2000),
+                sourceLabel);
     }
 
     private static string Truncate(string value, int maxLength)

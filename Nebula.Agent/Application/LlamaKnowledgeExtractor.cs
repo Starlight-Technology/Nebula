@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using Nebula.Core.Configuration;
 using Nebula.Core.Learning;
+using Nebula.Core.Safety;
 using Nebula.Llama.Client;
 
 namespace Nebula.Agent.Application;
@@ -201,7 +202,7 @@ public sealed class LlamaKnowledgeExtractor : IKnowledgeExtractor
         Chunk: {{chunkNumber}}/{{chunkCount}}
 
         Source text:
-        {{chunk}}
+        {{ExternalContentPolicy.WrapForPrompt(chunk, "learning source")}}
         """;
 
     private static IReadOnlyList<KnowledgeItemPayload> DeserializeItems(

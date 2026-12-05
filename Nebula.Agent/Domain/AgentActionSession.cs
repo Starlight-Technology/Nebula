@@ -520,10 +520,13 @@ internal sealed class AgentActionSession
         var failureOutput = string.IsNullOrWhiteSpace(execution.StandardError)
             ? execution.StandardOutput
             : execution.StandardError;
+        var failureForPrompt = ExternalContentPolicy.WrapForPrompt(
+            TextTruncation.Truncate(failureOutput, 500),
+            "command error");
         var failedStep =
             $"{StepNumber}.{AttemptNumber} {execution.Objective} - Failed. " +
             $"Exit code: {execution.ExitCode?.ToString() ?? "unknown"}. " +
-            $"Error: {TextTruncation.Truncate(failureOutput, 500)}";
+            $"Error: {failureForPrompt}";
         PlanRevisions.Add(failedStep);
 
         var alternative = reflection is null

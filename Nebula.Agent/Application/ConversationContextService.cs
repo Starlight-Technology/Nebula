@@ -2,6 +2,7 @@ using System.Text;
 using Nebula.Agent.Data;
 using Nebula.Core.Interactions;
 using Nebula.Core.Learning;
+using Nebula.Core.Safety;
 
 namespace Nebula.Agent.Application;
 
@@ -191,7 +192,10 @@ public sealed class ConversationContextService(
 
             logger.Log(
                 $"[CHAT] Injected {knowledge.Length} chars of learned knowledge for: {userPrompt}");
-            return $"{modelPrompt}\n\n[knowledge]\n{knowledge}";
+            var untrustedKnowledge = ExternalContentPolicy.WrapForPrompt(
+                knowledge,
+                "learned knowledge");
+            return $"{modelPrompt}\n\n[knowledge]\n{untrustedKnowledge}";
         }
         catch (Exception ex)
         {

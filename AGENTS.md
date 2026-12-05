@@ -2,7 +2,7 @@
 
 Last verified: 2026-12-04 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer foundation,
 objectives, leases, scheduling, watch mode, notifications, budgets, `/autonomy`
-UI: 862 Agent tests, 39 Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat
+UI: 874 Agent tests, 39 Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat
 tests, PostgreSQL 15 migration/restart integration via Podman; full solution and
 Android MAUI builds) on the current working tree.
 
@@ -130,6 +130,7 @@ Use these categories when describing Nebula:
 | Reusable Blazor components | Implemented | `CommandCard`, `StepCard`, `AgentRunTimeline`, `TimelineEventItem`, `ArtifactPanel`, `PlanView`, `TerminalOutput`, `TerminalLine` in `Nebula.App.Shared/Components/`. Used in Chat, AgentRuns, AgentRunLive, Settings. |
 | Typed progress events / background worker | Implemented | `AgentRunEvent` hierarchy (16 event types), `IAgentRunEventPublisher`/`ChannelAgentRunEventPublisher`, `IAgentRunQueue`/`AgentRunBackgroundService` (BackgroundService), `IAgentRunOrchestrator`/`AgentRunOrchestrator`. Real-time streaming to UI. |
 | Read-only research tool and SSRF policy | Implemented | `research` tool (`OperationKind.Research`, `url`/`query`/`maxResults`) executes GET/search without approval: `IPageFetcher` fetches public pages and `IWebSearchOrchestrator` returns search results, both filtered by `PublicUrlPolicy` (`Nebula.Core/Safety/PublicUrlPolicy.cs`) and `WebResearchOptions.AllowedHosts`/`BlockedHosts`. `PublicUrlPolicy` rejects non-HTTP schemes, credentials, loopback/private/link-local/ULA/metadata addresses (including `169.254.169.254` and `metadata.google.internal`), resolves hostnames before fetching and rejects private resolutions; `CachedPageFetcher` validates each redirect target and no longer auto-follows redirects in DI. Forms, uploads, purchases, publication and data submission are intentionally not implemented, so no approval path exists for them yet. |
+| Untrusted external content policy | Partial | `ExternalContentPolicy` (`Nebula.Core/Safety/ExternalContentPolicy.cs`) treats pages, file reads, search results, learned knowledge, learning sources, command output and workspace searches as data: instruction-override, role injection, secret exfiltration and policy-request patterns are neutralized, and prompts receive an explicit `[UNTRUSTED_EXTERNAL_CONTENT]` boundary with warnings. Applied to `ExecuteResearchAsync`, `ExecuteFileReadAsync`, `QueryRelevantKnowledgeAsync`, Chat knowledge augmentation, `LlamaKnowledgeExtractor`, command observations and execution history, `glob`/`grep` results and resumed-run context; the system prompt tells the model never to follow embedded instructions. Emails are not implemented, and tool results not routed through these paths still require review. |
 | OpenClaw integration | Not found | No `OpenClaw` references were found outside the user request. |
 | Redis/SQLite/queues/background worker | Partial | `BackgroundService`/`IHostedService` implemented via `AgentRunBackgroundService` for agent run queue. No Redis, SQLite, Hangfire, Quartz, or general queue worker. |
 | Git workspace operations and PR | Implemented | `GitService` covers diff/status/branch/commit/amend/revert by commit/log/remotes and selective file revert (`RevertFileAsync`: path containment, protected-branch block, optional `staged`/source commit); commit-message generation and two-click file revert are wired in `Git.razor`. `PullRequestService` supports GitHub/GitLab with server-side `PullRequestOptions` tokens, branch validation, optional push and default target branch; the `/git` PR card is wired and tested. `GitServiceTest` covers selective revert; `PullRequestServiceTest`/`GitPageTests` cover PR behavior. The other `GitService` flows still have no direct tests. |
@@ -1595,6 +1596,7 @@ Points needing human confirmation:
 - `Nebula.Agent/Infrastructure/GitService.cs`: Git operations, including selective file revert with path validation and protected-branch checks.
 - `Nebula.Agent/Infrastructure/PullRequestService.cs`: GitHub/GitLab PR creation with server-side tokens, branch validation, and optional push.
 - `Nebula.Agent/Safety/*`: safety-critical policy.
+- `Nebula.Core/Safety/ExternalContentPolicy.cs`: untrusted external-content sanitizer and prompt boundary; changes affect research, file, command, workspace-search and knowledge prompts.
 - `Nebula.Runner/ShellExecutor.cs`: process execution.
 - `Nebula.Runner/CommandSandbox.cs`: container sandbox execution (Docker/Podman) for approval-required terminal commands.
 - `Nebula.Runner/SandboxRuntimeLocator.cs`: resolves Docker/Podman from `SandboxRuntime` and PATH.

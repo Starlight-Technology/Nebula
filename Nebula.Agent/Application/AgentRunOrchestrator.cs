@@ -215,11 +215,13 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             }
             if (!string.IsNullOrWhiteSpace(lastStep.StandardOutput))
             {
-                sb.AppendLine($"Last output: {lastStep.StandardOutput}");
+                sb.AppendLine(
+                    $"Last output: {ExternalContentPolicy.WrapForPrompt(lastStep.StandardOutput, "command output")}");
             }
             if (!string.IsNullOrWhiteSpace(lastStep.StandardError))
             {
-                sb.AppendLine($"Last error: {lastStep.StandardError}");
+                sb.AppendLine(
+                    $"Last error: {ExternalContentPolicy.WrapForPrompt(lastStep.StandardError, "command error")}");
             }
         }
 
