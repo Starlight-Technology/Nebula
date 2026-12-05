@@ -121,6 +121,26 @@ public sealed class AgentToolAction
     /// </summary>
     public string? Tool { get; set; }
 
+    /// <summary>
+    /// Risk classification of the selected tool (low/medium/high/critical).
+    /// </summary>
+    public string? ToolRisk { get; set; }
+
+    /// <summary>
+    /// Per-tool execution timeout in seconds; 0 falls back to the runtime setting.
+    /// </summary>
+    public int? ToolTimeoutSeconds { get; set; }
+
+    /// <summary>
+    /// Whether repeating the same tool action is expected to be safe.
+    /// </summary>
+    public bool? ToolIdempotent { get; set; }
+
+    /// <summary>
+    /// Origin of the tool contract (for example, builtin).
+    /// </summary>
+    public string? ToolProvenance { get; set; }
+
     public string? Content { get; set; }
 
     public string? TargetPath { get; set; }
@@ -132,6 +152,16 @@ public sealed class AgentToolAction
     public string? Pattern { get; set; }
 
     public string? Include { get; set; }
+
+    /// <summary>
+    /// Absolute HTTP/HTTPS URL for the read-only research/fetch tool.
+    /// </summary>
+    public string? Url { get; set; }
+
+    /// <summary>
+    /// Search query for the read-only research tool.
+    /// </summary>
+    public string? Query { get; set; }
 
     public int? MaxResults { get; set; }
 

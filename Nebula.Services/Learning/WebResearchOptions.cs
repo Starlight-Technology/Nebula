@@ -18,6 +18,17 @@ public sealed class WebResearchOptions
 
     public int RateLimitMilliseconds { get; set; } = 1000;
 
+    /// <summary>
+    /// Optional host allowlist for outbound research. Empty means any public host.
+    /// Entries also allow subdomains (example.com matches docs.example.com).
+    /// </summary>
+    public List<string> AllowedHosts { get; set; } = [];
+
+    /// <summary>
+    /// Hosts explicitly blocked before any network request.
+    /// </summary>
+    public List<string> BlockedHosts { get; set; } = [];
+
     public static WebResearchOptions FromConfiguration(
         IConfiguration configuration)
     {
@@ -56,7 +67,9 @@ public sealed class WebResearchOptions
                 "RateLimitMilliseconds",
                 defaultValue: 1000,
                 minimum: 100,
-                maximum: 10000)
+                maximum: 10000),
+            AllowedHosts = ReadList(configuration, "AllowedHosts"),
+            BlockedHosts = ReadList(configuration, "BlockedHosts")
         };
     }
 
@@ -76,6 +89,19 @@ public sealed class WebResearchOptions
         return string.IsNullOrWhiteSpace(environment)
             ? defaultValue
             : environment.Trim();
+    }
+
+    private static List<string> ReadList(
+        IConfiguration configuration,
+        string key)
+    {
+        var value = Read(configuration, key, string.Empty);
+        return value
+            .Split(
+                [',', ';', ' '],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static int ReadInt(

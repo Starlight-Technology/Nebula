@@ -143,6 +143,19 @@ public class CommandExecution
     public bool Computerized { get; set; }
 
     /// <summary>
+    /// Tool contract metadata recorded with the execution result.
+    /// </summary>
+    public string? ToolName { get; set; }
+
+    public string? ToolRisk { get; set; }
+
+    public int? ToolTimeoutSeconds { get; set; }
+
+    public bool? ToolIdempotent { get; set; }
+
+    public string? ToolProvenance { get; set; }
+
+    /// <summary>
     /// True when this entry is a dry-run preview: nothing was executed or written.
     /// </summary>
     public bool IsDryRun { get; set; }

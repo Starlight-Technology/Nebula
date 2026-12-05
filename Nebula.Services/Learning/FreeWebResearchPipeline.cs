@@ -10,6 +10,7 @@ using HtmlAgilityPack;
 
 using Nebula.Core.Configuration;
 using Nebula.Core.Learning;
+using Nebula.Core.Safety;
 
 namespace Nebula.Services.Learning;
 
@@ -396,6 +397,17 @@ public sealed class CachedPageFetcher(
         CancellationToken cancellationToken)
     {
         var uri = ValidatePublicHttpUrl(url);
+        var initialValidation = await PublicUrlPolicy.ValidateAsync(
+            url,
+            options.AllowedHosts,
+            options.BlockedHosts,
+            cancellationToken);
+        if (!initialValidation.IsAllowed)
+        {
+            throw new InvalidOperationException(
+                $"URL cannot be fetched: '{url}'. {initialValidation.Reason}");
+        }
+
         var cached = await cache.GetAsync(url, cancellationToken);
         if (cached is not null)
         {
@@ -411,23 +423,16 @@ public sealed class CachedPageFetcher(
         Exception? lastError = null;
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            await rateLimiter.WaitAsync(uri, cancellationToken);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
             timeout.CancelAfter(
                 TimeSpan.FromSeconds(
                     Math.Clamp(options.TimeoutSeconds, 1, 120)));
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd(
-                "NebulaLearningBot/1.0 (+https://localhost/nebula)");
-            request.Headers.Accept.Add(
-                new MediaTypeWithQualityHeaderValue("text/html"));
 
             try
             {
-            using var response = await httpClient.SendAsync(
-                    request,
-                    HttpCompletionOption.ResponseHeadersRead,
+                using var response = await SendFollowingSafeRedirectsAsync(
+                    uri,
                     timeout.Token);
                 if (IsTransient(response.StatusCode) && attempt < 3)
                 {
@@ -495,23 +500,89 @@ public sealed class CachedPageFetcher(
             $"Could not fetch '{url}'.");
     }
 
-    private static Uri ValidatePublicHttpUrl(string url)
+    private async Task<HttpResponseMessage> SendFollowingSafeRedirectsAsync(
+        Uri initialUri,
+        CancellationToken cancellationToken)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttp &&
-            uri.Scheme != Uri.UriSchemeHttps)
+        const int maxRedirects = 5;
+        var current = initialUri;
+        for (var redirects = 0; redirects <= maxRedirects; redirects++)
         {
-            throw new InvalidOperationException(
-                $"Only absolute HTTP/HTTPS URLs can be fetched: '{url}'.");
+            await rateLimiter.WaitAsync(current, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            request.Headers.UserAgent.ParseAdd(
+                "NebulaLearningBot/1.0 (+https://localhost/nebula)");
+            request.Headers.Accept.Add(
+                new MediaTypeWithQualityHeaderValue("text/html"));
+
+            var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!IsRedirect(response.StatusCode))
+            {
+                return response;
+            }
+
+            var location = response.Headers.Location;
+            response.Dispose();
+            if (location is null)
+            {
+                throw new HttpRequestException(
+                    $"URL '{current}' returned a redirect without a Location header.");
+            }
+
+            if (redirects == maxRedirects)
+            {
+                throw new HttpRequestException(
+                    $"URL '{initialUri}' exceeded the redirect limit.");
+            }
+
+            var next = location.IsAbsoluteUri
+                ? location
+                : new Uri(current, location);
+            var nextUrl = next.AbsoluteUri;
+            var validation = await PublicUrlPolicy.ValidateAsync(
+                nextUrl,
+                options.AllowedHosts,
+                options.BlockedHosts,
+                cancellationToken);
+            if (!validation.IsAllowed)
+            {
+                throw new InvalidOperationException(
+                    $"Redirect target cannot be fetched: '{nextUrl}'. " +
+                    validation.Reason);
+            }
+
+            current = ValidatePublicHttpUrl(nextUrl);
         }
 
-        if (uri.IsLoopback ||
-            uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-            (IPAddress.TryParse(uri.Host, out var address) &&
-             IsPrivateAddress(address)))
+        throw new HttpRequestException(
+            $"URL '{initialUri}' exceeded the redirect limit.");
+    }
+
+    private static bool IsRedirect(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.MovedPermanently or
+            HttpStatusCode.Redirect or
+            HttpStatusCode.RedirectMethod or
+            HttpStatusCode.TemporaryRedirect or
+            HttpStatusCode.PermanentRedirect;
+
+    private Uri ValidatePublicHttpUrl(string url)
+    {
+        if (!PublicUrlPolicy.TryValidateHttpUri(url, out var uri, out var reason))
         {
             throw new InvalidOperationException(
-                $"Local or private network URLs cannot be fetched: '{url}'.");
+                $"URL cannot be fetched: '{url}'. {reason}");
+        }
+
+        if (!PublicUrlPolicy.IsHostAllowed(
+                uri,
+                options.AllowedHosts,
+                options.BlockedHosts))
+        {
+            throw new InvalidOperationException(
+                $"URL host is not allowed by the research allowlist: '{url}'.");
         }
 
         return uri;
@@ -521,30 +592,6 @@ public sealed class CachedPageFetcher(
         statusCode == HttpStatusCode.RequestTimeout ||
         (int)statusCode == 429 ||
         (int)statusCode >= 500;
-
-    private static bool IsPrivateAddress(IPAddress address)
-    {
-        if (IPAddress.IsLoopback(address))
-        {
-            return true;
-        }
-
-        var bytes = address.GetAddressBytes();
-        return address.AddressFamily switch
-        {
-            System.Net.Sockets.AddressFamily.InterNetwork =>
-                bytes[0] == 10 ||
-                bytes[0] == 127 ||
-                (bytes[0] == 169 && bytes[1] == 254) ||
-                (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
-                (bytes[0] == 192 && bytes[1] == 168),
-            System.Net.Sockets.AddressFamily.InterNetworkV6 =>
-                address.IsIPv6LinkLocal ||
-                address.IsIPv6SiteLocal ||
-                address.Equals(IPAddress.IPv6Loopback),
-            _ => true
-        };
-    }
 
     private void Log(string message) =>
         logSink?.Write($"[AGENT] Page fetch: {message}");

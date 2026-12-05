@@ -84,6 +84,32 @@ public sealed class NebulaComputerProcessSupervisorTest : IDisposable
         Assert.Equal(hostWorkspace, result.WorkingDirectory);
     }
 
+    [Fact]
+    public async Task disk_quota_blocks_execution_before_starting_a_process()
+    {
+        var computer = await computers.GetOrCreateAsync(
+            "user-1",
+            profile: NebulaComputerProfile.IsolatedLab);
+        computer = computer with
+        {
+            Limits = new NebulaComputerLimits(
+                MaxDiskMb: 1,
+                MaxMemoryMb: 0,
+                MaxCpuPercent: 0,
+                MaxProcesses: 1)
+        };
+        var oversized = Path.Combine(computer.HomeRoot, "oversized.bin");
+        await File.WriteAllBytesAsync(oversized, new byte[2 * 1024 * 1024]);
+
+        var result = await supervisor.RunAsync(
+            computer,
+            new NebulaComputerProcessRequest("pwd"));
+
+        Assert.Equal(NebulaComputerProcessState.QuotaExceeded, result.State);
+        Assert.Equal(-1, result.ExitCode);
+        Assert.Contains("quota de disco", result.StandardError);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(tempRoot))

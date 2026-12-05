@@ -80,6 +80,7 @@ public sealed class OperationPolicyEngine(
 
     private static bool IsDeterministic(string source) =>
         source.Contains("SafetyClassifier", StringComparison.Ordinal) ||
+        source.Contains("ResearchUrlPolicy", StringComparison.Ordinal) ||
         source.Contains(
             nameof(DeterministicCommandClassifier),
             StringComparison.Ordinal);

@@ -132,6 +132,20 @@ public sealed class NebulaComputerServiceTest : IDisposable
     }
 
     [Fact]
+    public async Task users_get_isolated_homes_and_cannot_resolve_each_other()
+    {
+        var service = CreateService();
+        var first = await service.GetOrCreateAsync("user-1");
+        var second = await service.GetOrCreateAsync("user-2");
+
+        Assert.NotEqual(first.HomeRoot, second.HomeRoot);
+        Assert.False(service.IsInsideComputer(first, second.HomeRoot));
+        Assert.False(service.IsInsideComputer(second, first.HomeRoot));
+        Assert.Throws<ArgumentException>(
+            () => service.ResolveInsideComputer(first, second.HomeRoot));
+    }
+
+    [Fact]
     public async Task delete_removes_only_the_user_computer()
     {
         var service = CreateService();

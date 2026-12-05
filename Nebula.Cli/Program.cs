@@ -454,7 +454,11 @@ services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner(
     episodeRecallService: provider.GetRequiredService<NebulaEpisodeRecallService>(),
     semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
     proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>(),
-    presenceService: provider.GetService<NebulaPresenceService>()));
+    presenceService: provider.GetService<NebulaPresenceService>(),
+    pageFetcher: provider.GetService<IPageFetcher>(),
+    contentExtractor: provider.GetService<IContentExtractor>(),
+    webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
+    webResearchOptions: provider.GetService<WebResearchOptions>()));
 
 if (autonomyWorkerMode)
 {

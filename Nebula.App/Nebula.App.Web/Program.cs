@@ -455,7 +455,11 @@ builder.Services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner
     semanticMemoryService: provider.GetRequiredService<NebulaSemanticMemoryService>(),
     proceduralMemoryService: provider.GetRequiredService<NebulaProceduralMemoryService>(),
     resultValidator: provider.GetService<IResultValidator>(),
-    presenceService: provider.GetService<NebulaPresenceService>()));
+    presenceService: provider.GetService<NebulaPresenceService>(),
+    pageFetcher: provider.GetService<IPageFetcher>(),
+    contentExtractor: provider.GetService<IContentExtractor>(),
+    webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
+    webResearchOptions: provider.GetService<WebResearchOptions>()));
 builder.Services.AddScoped<IManager>(provider => new Manager(
     provider.GetRequiredService<ILlamaClient>(),
     provider.GetRequiredService<IShellExecutor>(),

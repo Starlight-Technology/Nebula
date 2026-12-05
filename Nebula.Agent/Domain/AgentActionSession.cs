@@ -294,6 +294,11 @@ internal sealed class AgentActionSession
             MigrationName = action.MigrationName,
             MigrationContext = action.MigrationContext,
             MigrationDryRun = action.MigrationDryRun,
+            ToolName = action.Tool,
+            ToolRisk = action.ToolRisk,
+            ToolTimeoutSeconds = action.ToolTimeoutSeconds,
+            ToolIdempotent = action.ToolIdempotent,
+            ToolProvenance = action.ToolProvenance,
             Required = true
         };
     }
@@ -1107,6 +1112,11 @@ internal sealed class AgentActionSession
             AutoApproved = execution.AutoApproved,
             Sandboxed = execution.Sandboxed,
             Computerized = execution.Computerized,
+            ToolName = execution.ToolName,
+            ToolRisk = execution.ToolRisk,
+            ToolTimeoutSeconds = execution.ToolTimeoutSeconds,
+            ToolIdempotent = execution.ToolIdempotent,
+            ToolProvenance = execution.ToolProvenance,
             IsDryRun = execution.IsDryRun,
             Required = execution.Required,
             IsCorrect = execution.IsCorrect,

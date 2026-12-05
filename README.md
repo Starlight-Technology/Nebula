@@ -188,9 +188,11 @@ Nebula__Computer__DefaultProfile=AuthorizedWorkspace
 Perfis: `ReadOnly`, `IsolatedLab`, `AuthorizedWorkspace` e `ExternalOperation`.
 Quando habilitado e o sandbox de containers esta desligado, comandos de terminal e
 scripts passam pelo `NebulaComputerProcessSupervisor`, que valida o diretorio de
-trabalho, limita processos concorrentes e aplica timeout/cancelamento. O workspace
-do host so e montado explicitamente conforme o perfil; quotas de disco/memoria/CPU
-ainda sao declarativas.
+trabalho, limita processos concorrentes, aplica timeout/cancelamento e quota de
+disco. Com o sandbox local (Docker/Podman) habilitado, o computador expoe seus
+mounts de home/workspace ao container e aplica os limites de memoria, CPU e rede
+do perfil; a integracao com o sidecar ainda nao monta o computador virtual. O
+workspace do host so e montado explicitamente conforme o perfil.
 
 ## Workspace por conversa
 
@@ -326,7 +328,9 @@ extraídas com HtmlAgilityPack e armazenadas no cache PostgreSQL por sete dias.
     "MaxResults": 10,
     "TimeoutSeconds": 20,
     "CacheDays": 7,
-    "RateLimitMilliseconds": 1000
+    "RateLimitMilliseconds": 1000,
+    "AllowedHosts": "",
+    "BlockedHosts": ""
   },
   "Research": {
     "SearXng": {
@@ -343,6 +347,24 @@ Também estão disponíveis `DirectDocumentation`, `SearXng`, `BingHtml`, `Disab
 opcional `Brave`. O funcionamento padrão não depende de Brave, SerpAPI, Tavily ou chave
 paga. Quando um mecanismo devolve CAPTCHA ou nenhuma página real, o Nebula registra a
 falha e não cria fontes ou conhecimento fictícios.
+
+### Ferramenta de pesquisa read-only
+
+O agente também pode usar a ferramenta `research` para pesquisar ou buscar uma
+página pública sem aprovação. Ela é somente leitura (GET/busca): formulários,
+uploads, compras, publicação e envio de dados não são suportados.
+
+A validação usa `PublicUrlPolicy`: apenas HTTP/HTTPS público, sem credenciais na
+URL; loopback, redes privadas, link-local, ULA e endpoints de metadata
+(`169.254.169.254`, `metadata.google.internal`) são bloqueados. Hostnames são
+resolvidos antes da busca e cada redirect é validado; o `CachedPageFetcher` não
+segue redirects automaticamente. Para restringir domínios, configure
+`WebResearch:AllowedHosts` (aceita subdomínios) e `WebResearch:BlockedHosts`:
+
+```bash
+WebResearch__AllowedHosts=learn.microsoft.com,github.com
+WebResearch__BlockedHosts=example.com
+```
 
 Para subir o SearXNG local:
 

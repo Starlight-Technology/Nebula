@@ -31,7 +31,11 @@ public static class WebResearchServiceCollectionExtensions
         services.AddSingleton<DisabledWebResearchService>();
         services.AddHttpClient<BingHtmlSearchProvider>();
         services.AddHttpClient<SearXngSearchProvider>();
-        services.AddHttpClient<CachedPageFetcher>();
+        services.AddHttpClient<CachedPageFetcher>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            });
         services.AddHttpClient<BraveWebResearchService>();
         services.AddHttpClient<FreeTextSearchProvider>();
         services.AddScoped<FreeTextSearchOptions>();

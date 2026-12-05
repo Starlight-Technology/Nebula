@@ -45,6 +45,21 @@ public sealed class NebulaComputerProcessSupervisor(
         await gate.WaitAsync(cancellationToken);
         try
         {
+            var quotaFailure = CheckDiskQuota(computer);
+            if (quotaFailure is not null)
+            {
+                return new NebulaComputerProcessResult(
+                    processId,
+                    request.Command,
+                    workingDirectory,
+                    NebulaComputerProcessState.QuotaExceeded,
+                    -1,
+                    string.Empty,
+                    quotaFailure,
+                    startedAt,
+                    clock.GetUtcNow());
+            }
+
             using var timeoutSource = request.TimeoutSeconds > 0
                 ? new CancellationTokenSource(TimeSpan.FromSeconds(request.TimeoutSeconds))
                 : null;
@@ -72,16 +87,23 @@ public sealed class NebulaComputerProcessSupervisor(
                     workingDirectory,
                     linked.Token);
 
+                var postRunQuotaFailure = CheckDiskQuota(computer);
                 return new NebulaComputerProcessResult(
                     processId,
                     request.Command,
                     workingDirectory,
-                    result.ExitCode == 0
-                        ? NebulaComputerProcessState.Completed
-                        : NebulaComputerProcessState.Failed,
-                    result.ExitCode,
+                    postRunQuotaFailure is not null
+                        ? NebulaComputerProcessState.QuotaExceeded
+                        : result.ExitCode == 0
+                            ? NebulaComputerProcessState.Completed
+                            : NebulaComputerProcessState.Failed,
+                    postRunQuotaFailure is not null ? -1 : result.ExitCode,
                     result.StandardOutput,
-                    result.StandardError,
+                    postRunQuotaFailure is null
+                        ? result.StandardError
+                        : string.IsNullOrWhiteSpace(result.StandardError)
+                            ? postRunQuotaFailure
+                            : $"{result.StandardError}{Environment.NewLine}{postRunQuotaFailure}",
                     startedAt,
                     clock.GetUtcNow());
             }
@@ -139,6 +161,68 @@ public sealed class NebulaComputerProcessSupervisor(
         }
 
         return Task.CompletedTask;
+    }
+
+    private static string? CheckDiskQuota(NebulaComputer computer)
+    {
+        if (computer.Limits.MaxDiskMb <= 0)
+        {
+            return null;
+        }
+
+        var limitBytes = computer.Limits.MaxDiskMb * 1024L * 1024L;
+        var usedBytes = GetDirectorySize(computer.HomeRoot);
+        if (usedBytes < limitBytes)
+        {
+            return null;
+        }
+
+        return $"O computador do Nebula excedeu a quota de disco de " +
+            $"{computer.Limits.MaxDiskMb} MB (uso atual: {usedBytes / (1024L * 1024L)} MB).";
+    }
+
+    private static long GetDirectorySize(string root)
+    {
+        if (!Directory.Exists(root))
+        {
+            return 0;
+        }
+
+        long total = 0;
+        try
+        {
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            };
+            foreach (var file in Directory.EnumerateFiles(root, "*", options))
+            {
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch (IOException)
+                {
+                    // A file can disappear while the quota is being measured.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Ignore files the current process cannot inspect.
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The computer root can be removed concurrently.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Ignore inaccessible roots and fall back to the measured total.
+        }
+
+        return total;
     }
 
     private static SemaphoreSlim CreateGate(NebulaComputer computer)

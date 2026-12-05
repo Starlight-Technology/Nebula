@@ -126,6 +126,55 @@ public sealed class FreeWebResearchPipelineTest
     }
 
     [Fact]
+    public async Task page_fetcher_blocks_host_outside_allowlist_without_request()
+    {
+        var handler = new CountingHttpMessageHandler(
+            "<html><body>should not be fetched</body></html>");
+        var options = new WebResearchOptions
+        {
+            CacheDays = 7,
+            TimeoutSeconds = 5,
+            RateLimitMilliseconds = 100,
+            AllowedHosts = ["example.com"]
+        };
+        var fetcher = new CachedPageFetcher(
+            new HttpClient(handler),
+            new InMemoryFetchedPageCache(),
+            new DomainRateLimiter(options),
+            options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fetcher.FetchAsync(
+                "https://not-allowed.test/topic",
+                CancellationToken.None));
+        Assert.Equal(0, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task page_fetcher_blocks_redirect_to_private_metadata_address()
+    {
+        var handler = new RedirectingHttpMessageHandler(
+            "http://169.254.169.254/latest/meta-data/");
+        var options = new WebResearchOptions
+        {
+            CacheDays = 7,
+            TimeoutSeconds = 5,
+            RateLimitMilliseconds = 100
+        };
+        var fetcher = new CachedPageFetcher(
+            new HttpClient(handler),
+            new InMemoryFetchedPageCache(),
+            new DomainRateLimiter(options),
+            options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fetcher.FetchAsync(
+                "https://docs.example.com/topic",
+                CancellationToken.None));
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
     public async Task knowledge_query_returns_source_score_date_and_verification()
     {
         var store = new InMemoryKnowledgeStore();
@@ -179,6 +228,22 @@ public sealed class FreeWebResearchPipelineTest
         Assert.Contains("Score: 0.95", response);
         Assert.Contains("2026-06-11", response);
         Assert.Contains("SafeExecution", response);
+    }
+
+    private sealed class RedirectingHttpMessageHandler(
+        string redirectLocation) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri(redirectLocation);
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class CountingHttpMessageHandler(

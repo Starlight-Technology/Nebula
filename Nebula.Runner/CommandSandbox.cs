@@ -23,9 +23,37 @@ public interface ICommandSandbox
 
 public sealed record SandboxWorkspaceMount(
     string Source,
-    string AllowedRoot);
+    string AllowedRoot,
+    string ContainerPath = "/workspace",
+    bool ReadOnly = false);
 
-public sealed class DockerCommandSandbox : ICommandSandbox
+/// <summary>
+/// Optional execution context for computer-aware sandboxes. It lets the
+/// virtual Nebula computer expose its own home/workspace mounts and resource
+/// limits instead of mounting the host working directory directly.
+/// </summary>
+public sealed record SandboxExecutionOptions(
+    IReadOnlyList<SandboxWorkspaceMount> Mounts,
+    string ContainerWorkingDirectory,
+    long MemoryLimitMb = 0,
+    double CpuLimit = 0,
+    bool NetworkEnabled = false);
+
+/// <summary>
+/// Implemented by sandboxes that can honor explicit mounts and limits from the
+/// virtual computer. Callers fall back to the plain contract otherwise.
+/// </summary>
+public interface IComputerAwareCommandSandbox : ICommandSandbox
+{
+    Task<ShellCommandResult> RunSandboxedAsync(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxExecutionOptions options,
+        CancellationToken cancellationToken);
+}
+
+public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
 {
     private readonly IResolvedCommandExecutor executor;
     private readonly NebulaRuntimeSettings settings;
@@ -86,6 +114,250 @@ public sealed class DockerCommandSandbox : ICommandSandbox
         return await executor.RunCommandDetailedAsync(
             runtimeCommand,
             cancellationToken);
+    }
+
+    public async Task<ShellCommandResult> RunSandboxedAsync(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxExecutionOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Mounts.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "A computer-aware sandbox run requires at least one mount.");
+        }
+
+        var runtime = runtimeLocator.Locate(settings.SandboxRuntime) ??
+            throw new InvalidOperationException(
+                $"No container runtime found for preference '{settings.SandboxRuntime}'. " +
+                "Install Docker or Podman, or configure Nebula:Sandbox:Runtime.");
+
+        var runtimeArguments = BuildRuntimeArguments(
+            shellKind,
+            command,
+            workingDirectory,
+            runtime,
+            options);
+        var runtimeCommand = new ResolvedCommand(
+            runtime.Executable,
+            runtimeArguments,
+            $"{command.DisplayCommand} (sandbox {runtime.Name})",
+            workingDirectory,
+            [$"Executed inside an isolated {runtime.Name} container."]);
+
+        return await executor.RunCommandDetailedAsync(
+            runtimeCommand,
+            cancellationToken);
+    }
+
+    private string BuildRuntimeArguments(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxRuntimeInfo runtime,
+        SandboxExecutionOptions options)
+    {
+        var arguments = CreateBaseArguments(options.NetworkEnabled);
+        ApplyResourceLimits(
+            arguments,
+            options.MemoryLimitMb > 0
+                ? options.MemoryLimitMb
+                : settings.SandboxMemoryLimitMb,
+            options.CpuLimit > 0
+                ? options.CpuLimit
+                : settings.SandboxCpuLimit);
+
+        if (!NebulaRuntimeSettings.IsValidSandboxImage(settings.SandboxImage))
+        {
+            throw new InvalidOperationException(
+                $"Sandbox image '{settings.SandboxImage}' is invalid.");
+        }
+
+        foreach (var mount in options.Mounts)
+        {
+            if (string.IsNullOrWhiteSpace(mount.AllowedRoot) ||
+                !PathContainment.IsUnder(mount.Source, mount.AllowedRoot))
+            {
+                throw new InvalidOperationException(
+                    $"Sandbox mount rejected: source '{mount.Source}' is outside allowed root '{mount.AllowedRoot}'.");
+            }
+
+            var containerPath = string.IsNullOrWhiteSpace(mount.ContainerPath)
+                ? "/workspace"
+                : mount.ContainerPath.TrimEnd('/');
+            if (!containerPath.StartsWith('/') || containerPath.Contains("..", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Sandbox mount rejected: container path '{mount.ContainerPath}' is invalid.");
+            }
+
+            var mountMode = mount.ReadOnly ? ":ro" : ":rw";
+            var mountOptions = runtime.RelabelWorkspace
+                ? $"{mountMode},Z"
+                : mountMode;
+            arguments.Add("-v");
+            arguments.Add($"\"{NormalizeWorkspacePath(mount.Source)}:{containerPath}{mountOptions}\"");
+        }
+
+        var containerWorkingDirectory = string.IsNullOrWhiteSpace(options.ContainerWorkingDirectory)
+            ? "/workspace"
+            : options.ContainerWorkingDirectory.TrimEnd('/');
+        if (!containerWorkingDirectory.StartsWith('/')
+            || containerWorkingDirectory.Contains("..", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Sandbox working directory '{options.ContainerWorkingDirectory}' is invalid.");
+        }
+
+        arguments.Add("-w");
+        arguments.Add(containerWorkingDirectory);
+        arguments.Add(settings.SandboxImage.Trim());
+        arguments.AddRange(BuildShellInvocation(
+            shellKind,
+            command,
+            workingDirectory,
+            options.Mounts,
+            containerWorkingDirectory));
+
+        return string.Join(' ', arguments);
+    }
+
+    private static List<string> CreateBaseArguments(bool networkEnabled)
+    {
+        var arguments = new List<string>
+        {
+            "run",
+            "--rm",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges"
+        };
+        if (!networkEnabled)
+        {
+            arguments.Add("--network");
+            arguments.Add("none");
+        }
+
+        return arguments;
+    }
+
+    private static void ApplyResourceLimits(
+        List<string> arguments,
+        long memoryLimitMb,
+        double cpuLimit)
+    {
+        if (memoryLimitMb > 0)
+        {
+            arguments.Add("--memory");
+            arguments.Add($"{memoryLimitMb}m");
+        }
+
+        if (cpuLimit > 0)
+        {
+            arguments.Add("--cpus");
+            arguments.Add(cpuLimit.ToString(
+                System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    private static IEnumerable<string> BuildShellInvocation(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        IReadOnlyList<SandboxWorkspaceMount> mounts,
+        string containerWorkingDirectory)
+    {
+        var body = ExtractShellBody(shellKind, command);
+        body = TranslateMountPaths(body, mounts, workingDirectory, containerWorkingDirectory);
+        switch (shellKind)
+        {
+            case ShellKind.Bash:
+            case ShellKind.Sh:
+                return
+                [
+                    "bash",
+                    "-c",
+                    $"\"{EscapeForBash(body)}\""
+                ];
+            default:
+                return
+                [
+                    "pwsh",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    $"\"{EscapeForPowerShell(body)}\""
+                ];
+        }
+    }
+
+    private static string TranslateMountPaths(
+        string body,
+        IReadOnlyList<SandboxWorkspaceMount> mounts,
+        string workingDirectory,
+        string containerWorkingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return body;
+        }
+
+        var translated = body;
+        foreach (var mount in mounts
+            .OrderByDescending(mount => mount.Source.Length))
+        {
+            translated = ReplacePath(
+                translated,
+                mount.Source,
+                string.IsNullOrWhiteSpace(mount.ContainerPath)
+                    ? "/workspace"
+                    : mount.ContainerPath.TrimEnd('/'));
+        }
+
+        if (!string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            translated = ReplacePath(
+                translated,
+                workingDirectory,
+                containerWorkingDirectory);
+        }
+
+        return translated;
+    }
+
+    private static string ReplacePath(
+        string body,
+        string source,
+        string replacement)
+    {
+        if (string.IsNullOrWhiteSpace(source)
+            || string.IsNullOrWhiteSpace(replacement))
+        {
+            return body;
+        }
+
+        var normalized = System.IO.Path.GetFullPath(source).TrimEnd('\\', '/');
+        var candidates = new[]
+        {
+            normalized,
+            normalized.Replace('\\', '/'),
+            normalized.Replace('/', '\\')
+        };
+
+        var translated = body;
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            translated = translated.Replace(
+                candidate,
+                replacement,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        return translated;
     }
 
     private string BuildRuntimeArguments(

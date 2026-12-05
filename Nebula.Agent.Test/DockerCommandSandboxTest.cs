@@ -534,6 +534,121 @@ public sealed class DockerCommandSandboxTest
             Times.Never);
     }
 
+    [Fact]
+    public async Task run_sandboxed_async_with_computer_options_mounts_home_and_workspace()
+    {
+        var executorMock = new Mock<IResolvedCommandExecutor>();
+        ResolvedCommand? captured = null;
+        executorMock
+            .Setup(executor => executor.RunCommandDetailedAsync(
+                It.IsAny<ResolvedCommand>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedCommand command, CancellationToken _) =>
+            {
+                captured = command;
+                return new ShellCommandResult
+                {
+                    Command = command.DisplayCommand,
+                    WorkingDirectory = command.WorkingDirectory,
+                    ExitCode = 0
+                };
+            });
+        var sandbox = CreateSandbox(
+            new NebulaRuntimeSettings
+            {
+                SandboxMode = SandboxMode.Docker
+            },
+            executorMock.Object);
+        var home = Path.Combine(Path.GetTempPath(), $"nebula-home-{Guid.NewGuid():N}");
+        var workspace = Path.Combine(Path.GetTempPath(), $"nebula-workspace-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(home, "projects"));
+        Directory.CreateDirectory(workspace);
+        try
+        {
+            var command = new ResolvedCommand(
+                "bash",
+                $"-c \"echo {home}/projects\"",
+                $"echo {home}/projects",
+                Path.Combine(home, "projects"),
+                []);
+            var options = new SandboxExecutionOptions(
+                [
+                    new SandboxWorkspaceMount(home, home, "/home/nebula"),
+                    new SandboxWorkspaceMount(workspace, workspace, "/workspace", ReadOnly: true)
+                ],
+                "/home/nebula/projects",
+                MemoryLimitMb: 256,
+                CpuLimit: 0.5);
+
+            await sandbox.RunSandboxedAsync(
+                ShellKind.Bash,
+                command,
+                Path.Combine(home, "projects"),
+                options,
+                CancellationToken.None);
+
+            Assert.NotNull(captured);
+            Assert.Contains($"\"{home}:/home/nebula:rw\"", captured.Arguments);
+            Assert.Contains($"\"{workspace}:/workspace:ro\"", captured.Arguments);
+            Assert.Contains("--memory 256m", captured.Arguments);
+            Assert.Contains("--cpus 0.5", captured.Arguments);
+            Assert.Contains("-w /home/nebula/projects", captured.Arguments);
+            Assert.Contains("/home/nebula/projects", captured.Arguments);
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+            Directory.Delete(workspace, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task run_sandboxed_async_with_computer_options_rejects_mount_outside_allowed_root()
+    {
+        var executorMock = new Mock<IResolvedCommandExecutor>();
+        var sandbox = CreateSandbox(
+            new NebulaRuntimeSettings
+            {
+                SandboxMode = SandboxMode.Docker
+            },
+            executorMock.Object);
+        var allowed = Path.Combine(Path.GetTempPath(), $"nebula-allowed-{Guid.NewGuid():N}");
+        var outside = Path.Combine(Path.GetTempPath(), $"nebula-outside-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(allowed);
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var command = new ResolvedCommand(
+                "bash",
+                "-c \"echo oi\"",
+                "echo oi",
+                allowed,
+                []);
+            var options = new SandboxExecutionOptions(
+                [new SandboxWorkspaceMount(outside, allowed, "/workspace")],
+                "/workspace");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                sandbox.RunSandboxedAsync(
+                    ShellKind.Bash,
+                    command,
+                    allowed,
+                    options,
+                    CancellationToken.None));
+
+            executorMock.Verify(
+                executor => executor.RunCommandDetailedAsync(
+                    It.IsAny<ResolvedCommand>(),
+                    It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+        finally
+        {
+            Directory.Delete(allowed, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private static DockerCommandSandbox CreateSandbox(
         NebulaRuntimeSettings settings,
         IResolvedCommandExecutor? executor = null,

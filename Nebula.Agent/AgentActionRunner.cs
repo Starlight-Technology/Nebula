@@ -167,6 +167,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
                         ["newString"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["pattern"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["include"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["url"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["query"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["maxResults"] = new JsonObject { ["type"] = new JsonArray("integer", "null") },
                         ["templateId"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["plannedFiles"] = new JsonObject
@@ -284,6 +286,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
     private readonly NebulaSemanticMemoryService? semanticMemoryService;
     private readonly NebulaProceduralMemoryService? proceduralMemoryService;
     private readonly IAgentToolRegistry toolRegistry;
+    private readonly IPageFetcher? pageFetcher;
+    private readonly IContentExtractor? contentExtractor;
+    private readonly IWebSearchOrchestrator? webSearchOrchestrator;
+    private readonly WebResearchOptions webResearchOptions;
     private readonly int defaultMaxRetriesPerStep;
     private readonly int defaultMaxSteps;
     private static readonly IWorkspaceStackDetector StackDetector =
@@ -344,7 +350,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
         NebulaEpisodeRecallService? episodeRecallService = null,
         NebulaSemanticMemoryService? semanticMemoryService = null,
         NebulaProceduralMemoryService? proceduralMemoryService = null,
-        NebulaPresenceService? presenceService = null)
+        NebulaPresenceService? presenceService = null,
+        IPageFetcher? pageFetcher = null,
+        IContentExtractor? contentExtractor = null,
+        IWebSearchOrchestrator? webSearchOrchestrator = null,
+        WebResearchOptions? webResearchOptions = null)
     {
         this.llamaClient = llamaClient;
         this.executor = executor;
@@ -422,6 +432,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         this.semanticMemoryService = semanticMemoryService;
         this.proceduralMemoryService = proceduralMemoryService;
         this.toolRegistry = toolRegistry ?? new AgentToolRegistry();
+        this.pageFetcher = pageFetcher;
+        this.contentExtractor = contentExtractor;
+        this.webSearchOrchestrator = webSearchOrchestrator;
+        this.webResearchOptions = webResearchOptions ?? new WebResearchOptions();
         defaultMaxRetriesPerStep = Math.Max(0, maxRetries);
         defaultMaxSteps = Math.Max(1, maxSteps);
     }
@@ -1417,6 +1431,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     action,
                     step,
                     cancellationToken),
+            OperationKind.Research =>
+                await ExecuteResearchAsync(
+                    session,
+                    action,
+                    step,
+                    cancellationToken),
             _ => ActionAttemptResult.Terminal(
                 session.BlockUnsupportedOperation(operationKind))
         };
@@ -1532,6 +1552,14 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     session.WorkspaceRoot.Root,
                     null);
             }
+            else if (operationKind is OperationKind.Research)
+            {
+                execution.Run = BuildResearchRunLabel(action);
+                classification = ClassifyResearchPreview(
+                    action,
+                    execution.Run,
+                    out targetPath);
+            }
             else
             {
                 classification = fileWriteSafetyClassifier.Classify(targetPath, session.WorkspaceRoot.Root, null);
@@ -1566,6 +1594,76 @@ public sealed class AgentActionRunner : IAgentActionRunner
             $"DRY RUN (nada executado): {execution.Run} -> " +
             $"decision={decision.Decision}; intent={classification.Intent}; motivo={reason}";
         return ActionAttemptResult.Completed(observation);
+    }
+
+    private static string BuildResearchRunLabel(AgentToolAction action)
+    {
+        var target = !string.IsNullOrWhiteSpace(action.Url)
+            ? action.Url.Trim()
+            : action.Query?.Trim();
+        return string.IsNullOrWhiteSpace(target)
+            ? "research"
+            : $"research \"{target}\"";
+    }
+
+    private CommandClassification ClassifyResearchPreview(
+        AgentToolAction action,
+        string runLabel,
+        out string? targetPath)
+    {
+        targetPath = action.Url;
+        if (!string.IsNullOrWhiteSpace(action.Url))
+        {
+            if (!PublicUrlPolicy.TryValidateHttpUri(
+                    action.Url,
+                    out var uri,
+                    out var reason))
+            {
+                return new CommandClassification(
+                    runLabel,
+                    CommandIntent.Blocked,
+                    0.99,
+                    "ResearchUrlPolicy",
+                    [reason]);
+            }
+
+            if (!PublicUrlPolicy.IsHostAllowed(
+                    uri,
+                    webResearchOptions.AllowedHosts,
+                    webResearchOptions.BlockedHosts))
+            {
+                return new CommandClassification(
+                    runLabel,
+                    CommandIntent.Blocked,
+                    0.99,
+                    "ResearchUrlPolicy",
+                    ["The URL host is not allowed by the research allowlist."]);
+            }
+
+            return new CommandClassification(
+                runLabel,
+                CommandIntent.SafeReadOnly,
+                0.99,
+                "ResearchUrlPolicy",
+                ["Read-only public HTTP/HTTPS fetch."]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(action.Query))
+        {
+            return new CommandClassification(
+                runLabel,
+                CommandIntent.SafeReadOnly,
+                0.99,
+                "ResearchUrlPolicy",
+                ["Read-only public web search."]);
+        }
+
+        return new CommandClassification(
+            runLabel,
+            CommandIntent.Blocked,
+            0.99,
+            "ResearchUrlPolicy",
+            ["The research tool requires a URL or a query."]);
     }
 
     private static string BuildDryRunNote(
@@ -2706,16 +2804,22 @@ public sealed class AgentActionRunner : IAgentActionRunner
         ShellCommandResult toolResult;
         try
         {
-            toolResult = ShouldUseComputerExecution(execution)
-                ? await ExecuteInComputerAsync(
+            toolResult = ShouldUseComputerSandbox(execution)
+                ? await ExecuteInComputerSandboxAsync(
                     session,
                     execution,
-                    cancellationToken)
-                : await ExecuteToolAsync(
-                    execution,
                     resolvedCommand,
-                    CreateStreamObserver(session),
-                    toolCancellationToken);
+                    toolCancellationToken)
+                : ShouldUseComputerExecution(execution)
+                    ? await ExecuteInComputerAsync(
+                        session,
+                        execution,
+                        cancellationToken)
+                    : await ExecuteToolAsync(
+                        execution,
+                        resolvedCommand,
+                        CreateStreamObserver(session),
+                        toolCancellationToken);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3092,6 +3196,173 @@ public sealed class AgentActionRunner : IAgentActionRunner
             session.RecordObservation(execution.Run, execution.Notes);
             return ActionAttemptResult.Retry(execution.Notes);
         }
+    }
+
+    private async Task<ActionAttemptResult> ExecuteResearchAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(
+            action,
+            step,
+            OperationKind.Research);
+        execution.Run = BuildResearchRunLabel(action);
+        execution.TargetPath = action.Url;
+
+        var url = string.IsNullOrWhiteSpace(action.Url)
+            ? null
+            : action.Url.Trim();
+        var query = string.IsNullOrWhiteSpace(action.Query)
+            ? null
+            : action.Query.Trim();
+        if (url is null && query is null)
+        {
+            execution.Error =
+                "The research tool requires a public URL or a search query.";
+            execution.ExitCode = -1;
+            session.Commands.Add(execution);
+            session.EmitActionStarted(execution);
+            session.EmitActionCompleted(execution);
+            return ActionAttemptResult.Retry(execution.Error);
+        }
+
+        session.Commands.Add(execution);
+        session.EmitActionStarted(execution);
+        try
+        {
+            string output;
+            string observation;
+            if (url is not null)
+            {
+                if (pageFetcher is null)
+                {
+                    throw new InvalidOperationException(
+                        "The research page fetcher is not configured.");
+                }
+
+                var validation = await PublicUrlPolicy.ValidateAsync(
+                    url,
+                    webResearchOptions.AllowedHosts,
+                    webResearchOptions.BlockedHosts,
+                    cancellationToken);
+                if (!validation.IsAllowed)
+                {
+                    throw new InvalidOperationException(validation.Reason);
+                }
+
+                var page = await pageFetcher.FetchAsync(url, cancellationToken);
+                var extracted = contentExtractor?.Extract(page);
+                var title = string.IsNullOrWhiteSpace(extracted?.Title)
+                    ? page.Url
+                    : extracted!.Title;
+                var content = extracted?.Content ?? page.Html;
+                output =
+                    $"URL: {page.Url}" + Environment.NewLine +
+                    $"Title: {title}" + Environment.NewLine +
+                    Environment.NewLine +
+                    TextTruncation.Truncate(content, 8000);
+                observation =
+                    $"Fetched public page {page.Url} " +
+                    $"({content.Length} character(s) of extracted content).";
+            }
+            else
+            {
+                if (webSearchOrchestrator is null)
+                {
+                    throw new InvalidOperationException(
+                        "The research search orchestrator is not configured.");
+                }
+
+                var maxResults = Math.Clamp(
+                    action.MaxResults ?? webResearchOptions.MaxResults,
+                    1,
+                    20);
+                var results = await webSearchOrchestrator.SearchAsync(
+                    query!,
+                    maxResults,
+                    cancellationToken);
+                var allowed = results
+                    .Where(result => IsResearchResultAllowed(result.Url))
+                    .ToList();
+                output = allowed.Count == 0
+                    ? $"No allowed public results for query: {query}"
+                    : string.Join(
+                        Environment.NewLine + Environment.NewLine,
+                        allowed.Select((result, index) =>
+                            $"{index + 1}. {result.Title}" +
+                            Environment.NewLine +
+                            $"URL: {result.Url}" +
+                            Environment.NewLine +
+                            result.Snippet));
+                observation =
+                    $"Search for '{query}' returned {allowed.Count} " +
+                    $"allowed public result(s).";
+            }
+
+            execution.Executed = true;
+            execution.ExitCode = 0;
+            execution.StandardOutput = output;
+            execution.Output = output;
+            execution.ExecutedAt = DateTimeOffset.UtcNow;
+            var evidence = evidenceCollector.Collect(
+                new ExecutionEvidenceInput(
+                    session.Request.ConversationId,
+                    execution.StepId,
+                    OperationKind.Research,
+                    Command: execution.Run,
+                    Content: output,
+                    Executed: true,
+                    ExitCode: 0,
+                    StdOut: output,
+                    Success: true));
+            execution.ContentHash = evidence.ContentHash;
+            session.RecordEvidence(evidence);
+            session.EmitActionCompleted(execution);
+            session.EmitToolObservation(
+                execution,
+                observation,
+                TextTruncation.Truncate(output, 16_000));
+            session.RecordObservation(execution.Run, observation);
+            return ActionAttemptResult.Completed(observation);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            execution.ExitCode = -1;
+            execution.StandardError = ex.Message;
+            execution.Error = ex.Message;
+            execution.ExecutedAt = DateTimeOffset.UtcNow;
+            session.RecordEvidence(evidenceCollector.Collect(
+                new ExecutionEvidenceInput(
+                    session.Request.ConversationId,
+                    execution.StepId,
+                    OperationKind.Research,
+                    Command: execution.Run,
+                    Executed: execution.Executed,
+                    ExitCode: -1,
+                    StdErr: ex.Message,
+                    Success: false)));
+            session.EmitActionCompleted(execution);
+            return ActionAttemptResult.Retry(
+                $"Research failed: {ex.Message}");
+        }
+    }
+
+    private bool IsResearchResultAllowed(string url)
+    {
+        return PublicUrlPolicy.TryValidateHttpUri(
+                   url,
+                   out var uri,
+                   out _) &&
+               PublicUrlPolicy.IsHostAllowed(
+                   uri,
+                   webResearchOptions.AllowedHosts,
+                   webResearchOptions.BlockedHosts);
     }
 
     private async Task<ActionAttemptResult> ExecuteFileReadAsync(
@@ -3843,9 +4114,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
         CommandExecution execution,
         CancellationToken cancellationToken)
     {
-        var timeoutSeconds = execution.OperationKind == OperationKind.ScriptExecution
-            ? runtimeSettings.ScriptTimeoutSeconds
-            : runtimeSettings.CommandTimeoutSeconds;
+        var timeoutSeconds = execution.ToolTimeoutSeconds is > 0
+            ? execution.ToolTimeoutSeconds.Value
+            : execution.OperationKind == OperationKind.ScriptExecution
+                ? runtimeSettings.ScriptTimeoutSeconds
+                : runtimeSettings.CommandTimeoutSeconds;
         if (timeoutSeconds <= 0)
         {
             return cancellationToken;
@@ -3893,6 +4166,195 @@ public sealed class AgentActionRunner : IAgentActionRunner
         {
             return null;
         }
+    }
+
+    private bool ShouldUseComputerSandbox(CommandExecution execution) =>
+        computerOptions?.Enabled == true &&
+        computerService is not null &&
+        commandSandbox is IComputerAwareCommandSandbox &&
+        commandSandbox.Mode != SandboxMode.Disabled &&
+        commandSandbox.IsEligible(execution.Shell) &&
+        execution.OperationKind is
+            OperationKind.TerminalCommand or
+            OperationKind.ScriptExecution;
+
+    private async Task<ShellCommandResult> ExecuteInComputerSandboxAsync(
+        AgentActionSession session,
+        CommandExecution execution,
+        ResolvedCommand resolvedCommand,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await RunSandboxedCommandAsync(
+                session,
+                execution,
+                resolvedCommand,
+                cancellationToken);
+            ApplyToolResult(execution, result);
+            execution.Sandboxed = true;
+            execution.Notes = AppendApprovalNote(
+                execution.Notes,
+                "Executado no computador isolado do Nebula dentro do sandbox de containers " +
+                "(sem rede, sem privilegios).");
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var failure = new ShellCommandResult
+            {
+                Command = execution.Run,
+                WorkingDirectory = execution.WorkingDirectory,
+                StandardError =
+                    $"O sandbox do computador do Nebula falhou: {ex.Message}",
+                ExitCode = -1,
+                Timestamp = DateTimeOffset.UtcNow
+            };
+            ApplyToolResult(execution, failure);
+            return failure;
+        }
+    }
+
+    private async Task<ShellCommandResult> RunSandboxedCommandAsync(
+        AgentActionSession session,
+        CommandExecution execution,
+        ResolvedCommand resolvedCommand,
+        CancellationToken cancellationToken)
+    {
+        if (ShouldUseComputerSandbox(execution)
+            && commandSandbox is IComputerAwareCommandSandbox computerSandbox)
+        {
+            var options = await CreateComputerSandboxOptionsAsync(
+                session,
+                execution,
+                cancellationToken);
+            var result = await computerSandbox.RunSandboxedAsync(
+                execution.Shell,
+                resolvedCommand,
+                execution.WorkingDirectory,
+                options,
+                cancellationToken);
+            execution.Computerized = true;
+            return result;
+        }
+
+        return await commandSandbox!.RunSandboxedAsync(
+            execution.Shell,
+            resolvedCommand,
+            execution.WorkingDirectory,
+            cancellationToken);
+    }
+
+    private async Task<SandboxExecutionOptions> CreateComputerSandboxOptionsAsync(
+        AgentActionSession session,
+        CommandExecution execution,
+        CancellationToken cancellationToken)
+    {
+        var profile = computerOptions?.DefaultProfile
+            ?? NebulaComputerProfile.IsolatedLab;
+        var userId = string.IsNullOrWhiteSpace(runtimeSettings.UserId)
+            ? "default"
+            : runtimeSettings.UserId.Trim();
+        var computer = await computerService!.GetOrCreateAsync(
+            userId,
+            session.WorkspaceRoot.Root,
+            profile,
+            cancellationToken);
+
+        var mounts = computer.Mounts
+            .Select(mount => new SandboxWorkspaceMount(
+                mount.HostPath,
+                mount.HostPath,
+                mount.ContainerPath,
+                mount.ReadOnly))
+            .ToArray();
+        if (mounts.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "The Nebula computer has no mount available for the sandbox.");
+        }
+
+        var homeMount = computer.Mounts.FirstOrDefault(mount =>
+            string.Equals(mount.HostPath, computer.HomeRoot, StringComparison.Ordinal));
+        var workspaceMount = string.IsNullOrWhiteSpace(computer.HostWorkspaceRoot)
+            ? null
+            : computer.Mounts.FirstOrDefault(mount =>
+                string.Equals(
+                    mount.HostPath,
+                    computer.HostWorkspaceRoot,
+                    StringComparison.Ordinal));
+
+        var containerWorkingDirectory =
+            homeMount is null ? "/workspace" : homeMount.ContainerPath;
+        if (workspaceMount is not null
+            && TryGetRelativePath(
+                computer.HostWorkspaceRoot!,
+                execution.WorkingDirectory,
+                out var workspaceRelative))
+        {
+            containerWorkingDirectory = CombineContainerPath(
+                workspaceMount.ContainerPath,
+                workspaceRelative);
+        }
+        else if (homeMount is not null
+            && TryGetRelativePath(
+                computer.HomeRoot,
+                execution.WorkingDirectory,
+                out var homeRelative))
+        {
+            containerWorkingDirectory = CombineContainerPath(
+                homeMount.ContainerPath,
+                homeRelative);
+        }
+
+        var cpuLimit = computer.Limits.MaxCpuPercent > 0
+            ? computer.Limits.MaxCpuPercent / 100.0
+            : 0.0;
+
+        return new SandboxExecutionOptions(
+            mounts,
+            containerWorkingDirectory,
+            computer.Limits.MaxMemoryMb,
+            cpuLimit,
+            computer.Capabilities.NetworkEnabled);
+    }
+
+    private static bool TryGetRelativePath(
+        string root,
+        string candidate,
+        out string relative)
+    {
+        relative = string.Empty;
+        if (string.IsNullOrWhiteSpace(candidate)
+            || !PathContainment.IsUnder(candidate, root))
+        {
+            return false;
+        }
+
+        var value = Path.GetRelativePath(root, candidate);
+        if (value == ".")
+        {
+            return true;
+        }
+
+        relative = value;
+        return true;
+    }
+
+    private static string CombineContainerPath(
+        string containerRoot,
+        string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative))
+        {
+            return containerRoot;
+        }
+
+        return $"{containerRoot.TrimEnd('/')}/{relative.Replace('\\', '/')}";
     }
 
     private bool ShouldUseComputerExecution(CommandExecution execution) =>
@@ -4034,10 +4496,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         ShellCommandResult toolResult;
         try
         {
-            toolResult = await commandSandbox!.RunSandboxedAsync(
-                execution.Shell,
+            toolResult = await RunSandboxedCommandAsync(
+                session,
+                execution,
                 resolvedCommand,
-                execution.WorkingDirectory,
                 toolCancellationToken);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -4098,7 +4560,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         execution.Sandboxed = true;
         execution.Notes = AppendApprovalNote(
             execution.Notes,
-            "Executado no sandbox de containers (sem rede, sem privilegios).");
+            execution.Computerized
+                ? "Executado no computador isolado do Nebula dentro do sandbox de containers " +
+                  "(sem rede, sem privilegios)."
+                : "Executado no sandbox de containers (sem rede, sem privilegios).");
 
         var (observationMessage, _) = await RecordToolOutcomeAsync(
             session,
@@ -6330,7 +6795,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         return records;
     }
 
-    private static string CreateDecisionPrompt(
+    private string CreateDecisionPrompt(
         AgentActionDecisionRequest request,
         RuntimeCommandEnvironment environment,
         string responseLanguageInstruction,
@@ -6843,21 +7308,30 @@ public sealed class AgentActionRunner : IAgentActionRunner
             sections);
     }
 
-    private static string BuildToolContext()
+    private string BuildToolContext()
     {
-        var lines = new AgentToolRegistry().Definitions.Select(tool =>
+        var lines = toolRegistry.Definitions.Select(tool =>
         {
             var required = tool.Parameters
                 .Where(parameter => parameter.Required)
-                .Select(parameter => parameter.Name);
+                .Select(parameter => $"{parameter.Name}:{ToSchemaType(parameter.Type)}");
             var optional = tool.Parameters
                 .Where(parameter => !parameter.Required)
-                .Select(parameter => parameter.Name);
+                .Select(parameter => $"{parameter.Name}:{ToSchemaType(parameter.Type)}");
             var fields = string.Join(", ", required);
             var extra = optional.Any()
                 ? $" (optional: {string.Join(", ", optional)})"
                 : string.Empty;
-            return $"- {tool.Name}: {tool.Description} Required: {fields}{extra}.";
+            var preconditions = tool.EffectivePreconditions.Count > 0
+                ? $" Preconditions: {string.Join(" ", tool.EffectivePreconditions)}"
+                : string.Empty;
+            var timeout = tool.TimeoutSeconds > 0
+                ? $" timeout={tool.TimeoutSeconds}s"
+                : string.Empty;
+            return $"- {tool.Name} [risk={tool.Risk.ToString().ToLowerInvariant()}; " +
+                $"readOnly={tool.ReadOnly.ToString().ToLowerInvariant()}; " +
+                $"idempotent={tool.IsIdempotent.ToString().ToLowerInvariant()}{timeout}]: " +
+                $"{tool.Description} Required: {fields}{extra}.{preconditions}";
         });
 
         return """
@@ -6865,6 +7339,17 @@ public sealed class AgentActionRunner : IAgentActionRunner
             Always set action.tool to the tool name when using one of these tools.
             """ + Environment.NewLine + string.Join(Environment.NewLine, lines);
     }
+
+    private static string ToSchemaType(AgentToolParameterType type) => type switch
+    {
+        AgentToolParameterType.Path => "path",
+        AgentToolParameterType.Integer => "integer",
+        AgentToolParameterType.Boolean => "boolean",
+        AgentToolParameterType.Array => "array",
+        AgentToolParameterType.Object => "object",
+        AgentToolParameterType.Enum => "enum",
+        _ => "string"
+    };
 
     private string BuildTemplateContext()
     {
@@ -6936,6 +7421,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
         decision.Action.Include = string.IsNullOrWhiteSpace(decision.Action.Include)
             ? null
             : decision.Action.Include.Trim();
+        decision.Action.Url = string.IsNullOrWhiteSpace(decision.Action.Url)
+            ? null
+            : decision.Action.Url.Trim();
+        decision.Action.Query = string.IsNullOrWhiteSpace(decision.Action.Query)
+            ? null
+            : decision.Action.Query.Trim();
         ValidatePathArgument(decision.Action.TargetPath, "targetPath");
         ValidatePathArgument(decision.Action.WorkingDirectory, "workingDirectory");
 
@@ -6946,6 +7437,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     $"The ReAct decision used an unknown tool '{decision.Action.Tool}'.");
             decision.Action.Tool = tool.Name;
             decision.Action.OperationKind = tool.OperationKind;
+            decision.Action.ToolRisk = tool.Risk.ToString().ToLowerInvariant();
+            decision.Action.ToolTimeoutSeconds = tool.TimeoutSeconds;
+            decision.Action.ToolIdempotent = tool.IsIdempotent;
+            decision.Action.ToolProvenance = tool.Provenance;
             ValidateToolArguments(decision.Action, tool);
         }
 
@@ -7214,6 +7709,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "templateId" => !string.IsNullOrWhiteSpace(action.TemplateId),
                 "migrationAction" => action.MigrationAction is not null,
                 "pattern" => !string.IsNullOrWhiteSpace(action.Pattern),
+                "url" => !string.IsNullOrWhiteSpace(action.Url),
+                "query" => !string.IsNullOrWhiteSpace(action.Query),
                 _ => true
             };
 
@@ -7223,7 +7720,52 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     $"The ReAct decision tool '{tool.Name}' requires '{parameter.Name}'.");
             }
         }
+
+        foreach (var parameter in tool.Parameters.Where(
+            parameter => parameter.AllowedValues is { Count: > 0 }))
+        {
+            var value = GetToolArgumentValue(action, parameter.Name);
+            if (value is not null
+                && !parameter.AllowedValues!.Contains(value, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    $"The ReAct decision tool '{tool.Name}' parameter '{parameter.Name}' " +
+                    $"must be one of: {string.Join(", ", parameter.AllowedValues!)}.");
+            }
+        }
+
+        if (string.Equals(tool.Name, "research", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(action.Url) &&
+            string.IsNullOrWhiteSpace(action.Query))
+        {
+            throw new ArgumentException(
+                "The ReAct decision tool 'research' requires 'url' or 'query'.");
+        }
+
+        if (action.MaxResults is <= 0)
+        {
+            throw new ArgumentException(
+                "The ReAct decision maxResults must be greater than zero.");
+        }
     }
+
+    private static string? GetToolArgumentValue(
+        AgentToolAction action,
+        string parameterName) => parameterName switch
+    {
+        "targetPath" => action.TargetPath,
+        "content" => action.Content,
+        "oldString" => action.OldString,
+        "newString" => action.NewString,
+        "command" => action.Command,
+        "templateId" => action.TemplateId,
+        "migrationAction" => action.MigrationAction?.ToString(),
+        "pattern" => action.Pattern,
+        "include" => action.Include,
+        "url" => action.Url,
+        "query" => action.Query,
+        _ => null
+    };
 
     private static bool HasValidAction(AgentToolAction? action)
     {

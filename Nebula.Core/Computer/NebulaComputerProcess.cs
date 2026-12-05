@@ -6,7 +6,8 @@ public enum NebulaComputerProcessState
     Completed = 1,
     Failed = 2,
     TimedOut = 3,
-    Cancelled = 4
+    Cancelled = 4,
+    QuotaExceeded = 5
 }
 
 public sealed record NebulaComputerProcessRequest(

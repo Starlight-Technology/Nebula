@@ -16,6 +16,7 @@ using Nebula.Core.Projects;
 using Nebula.Core.Safety;
 using Nebula.Llama.Client;
 using Nebula.Runner;
+using Nebula.Services.Learning;
 using Nebula.Services.Projects;
 using Nebula.Services.Safety;
 using Nebula.Services.Identity;
@@ -1604,6 +1605,39 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task run_async_must_record_typed_tool_contract_metadata()
+    {
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will run the shell tool.",
+                "List files",
+                OperationKind.TerminalCommand,
+                command: "ls",
+                tool: "shell"),
+            CompleteDecision("The command completed.", "Listed files.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        SetupAffirmativeVerification(llamaClientMock);
+        var executorMock = CreateExecutorMock();
+        executorMock
+            .Setup(executor => executor.RunCommandAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync("file.txt");
+
+        var result = await CreateRunner(llamaClientMock, executorMock)
+            .RunAsync(CreateRequest("List files."), progress: null);
+
+        var command = Assert.Single(result.Commands);
+        Assert.Equal("shell", command.ToolName);
+        Assert.Equal("high", command.ToolRisk);
+        Assert.False(command.ToolIdempotent);
+        Assert.Equal("builtin", command.ToolProvenance);
+    }
+
+    [Fact]
     public async Task run_async_must_execute_command_in_isolated_computer_when_enabled()
     {
         var decisions = new Queue<string>(
@@ -1670,6 +1704,107 @@ public sealed class AgentActionRunnerTest
                 It.IsAny<string>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task run_async_must_execute_command_in_computer_aware_sandbox_when_enabled()
+    {
+        var decisions = new Queue<string>(
+        [
+            ActionDecision("I need to inspect the directory.", "List files", "ls"),
+            CompleteDecision("The sandbox command completed.", "Directory inspected.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        SetupAffirmativeVerification(llamaClientMock);
+        var executorMock = CreateExecutorMock();
+
+        var home = Path.Combine(
+            Path.GetTempPath(),
+            $"nebula-computer-sandbox-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(home, "projects"));
+        try
+        {
+            var computer = CreateComputer() with
+            {
+                HomeRoot = home,
+                ProjectsRoot = Path.Combine(home, "projects"),
+                TempRoot = Path.Combine(home, "tmp"),
+                ConfigRoot = Path.Combine(home, "config"),
+                Mounts =
+                [
+                    new NebulaComputerMount(home, "/home/nebula", ReadOnly: false)
+                ]
+            };
+            var computerService = new Mock<INebulaComputerService>();
+            computerService
+                .Setup(service => service.GetOrCreateAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<NebulaComputerProfile?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(computer);
+            var sandbox = new Mock<IComputerAwareCommandSandbox>();
+            sandbox.SetupGet(value => value.Mode).Returns(SandboxMode.Docker);
+            sandbox.Setup(value => value.IsEligible(It.IsAny<ShellKind>())).Returns(true);
+            sandbox
+                .Setup(value => value.RunSandboxedAsync(
+                    It.IsAny<ShellKind>(),
+                    It.IsAny<ResolvedCommand>(),
+                    It.IsAny<string>(),
+                    It.IsAny<SandboxExecutionOptions>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ShellCommandResult
+                {
+                    Command = "ls",
+                    WorkingDirectory = computer.ProjectsRoot,
+                    StandardOutput = "sandboxed computer output",
+                    ExitCode = 0
+                });
+
+            var runner = CreateRunner(
+                llamaClientMock,
+                executorMock,
+                runtimeSettings: new NebulaRuntimeSettings
+                {
+                    UserId = "user-1",
+                    SandboxMode = SandboxMode.Docker
+                },
+                commandSandbox: sandbox.Object,
+                computerOptions: new NebulaComputerOptions
+                {
+                    Enabled = true,
+                    DefaultProfile = NebulaComputerProfile.AuthorizedWorkspace
+                },
+                computerService: computerService.Object,
+                useTestPolicyEngines: true);
+
+            var result = await runner.RunAsync(CreateRequest("List files."), progress: null);
+
+            var command = Assert.Single(result.Commands);
+            Assert.True(command.Computerized);
+            Assert.True(command.Sandboxed);
+            Assert.Contains("sandboxed computer output", command.StandardOutput);
+            sandbox.Verify(value => value.RunSandboxedAsync(
+                It.IsAny<ShellKind>(),
+                It.IsAny<ResolvedCommand>(),
+                It.IsAny<string>(),
+                It.Is<SandboxExecutionOptions>(options =>
+                    options.Mounts.Any(mount =>
+                        mount.Source == home &&
+                        mount.ContainerPath == "/home/nebula")),
+                It.IsAny<CancellationToken>()),
+                Times.Once);
+            executorMock.Verify(
+                executor => executor.RunCommandAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
     }
 
     [Fact]
@@ -4840,6 +4975,133 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
         Assert.Contains("hello from the read tool", command.StandardOutput);
     }
 
+    [Fact]
+    public async Task run_async_research_tool_fetches_public_url_and_records_evidence()
+    {
+        using var workspace = new TempTestWorkspace();
+        var fetcher = new StubPageFetcher();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will fetch the public page.",
+                "Fetch example page",
+                OperationKind.Research,
+                tool: "research",
+                url: "https://example.com/topic"),
+            CompleteDecision("Done", "Page fetched.")
+        ]);
+
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            useTestPolicyEngines: true,
+            pageFetcher: fetcher,
+            contentExtractor: new StubContentExtractor(),
+            webResearchOptions: new WebResearchOptions()).RunAsync(
+            CreateRequest("Summarize the page at https://example.com/topic.", workspace.Path),
+            progress: null);
+
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.OperationKind == OperationKind.Research);
+        Assert.True(command.Executed);
+        Assert.Equal(0, command.ExitCode);
+        Assert.Contains("https://example.com/topic", command.StandardOutput);
+        Assert.Contains("Example page body", command.StandardOutput);
+        Assert.Contains("https://example.com/topic", fetcher.RequestedUrls);
+        Assert.Contains(
+            result.Evidence,
+            evidence => evidence.OperationKind == OperationKind.Research &&
+                        evidence.Success);
+        Assert.False(command.ApprovedByUser);
+    }
+
+    [Fact]
+    public async Task run_async_research_tool_blocks_private_url_before_fetching()
+    {
+        using var workspace = new TempTestWorkspace();
+        var fetcher = new StubPageFetcher();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will try the metadata endpoint.",
+                "Fetch metadata",
+                OperationKind.Research,
+                tool: "research",
+                url: "http://169.254.169.254/latest/meta-data/"),
+            StructuredActionDecision(
+                "I will fetch the allowed public page instead.",
+                "Fetch example page",
+                OperationKind.Research,
+                tool: "research",
+                url: "https://example.com/safe"),
+            CompleteDecision("Done", "Public page fetched.")
+        ]);
+
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            useTestPolicyEngines: true,
+            pageFetcher: fetcher,
+            contentExtractor: new StubContentExtractor(),
+            webResearchOptions: new WebResearchOptions()).RunAsync(
+            CreateRequest("Fetch the metadata endpoint, then the safe page.", workspace.Path),
+            progress: null);
+
+        var commands = result.Commands
+            .Where(execution => execution.OperationKind == OperationKind.Research)
+            .ToList();
+        Assert.Equal(2, commands.Count);
+        Assert.False(commands[0].Executed);
+        Assert.Contains("private", commands[0].Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "169.254.169.254",
+            fetcher.RequestedUrls);
+        Assert.Single(fetcher.RequestedUrls);
+        Assert.Equal("https://example.com/safe", fetcher.RequestedUrls[0]);
+    }
+
+    [Fact]
+    public async Task run_async_research_tool_search_applies_host_allowlist()
+    {
+        using var workspace = new TempTestWorkspace();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will search for the answer.",
+                "Search widgets",
+                OperationKind.Research,
+                tool: "research",
+                query: "widgets"),
+            CompleteDecision("Done", "Search finished.")
+        ]);
+
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            useTestPolicyEngines: true,
+            webSearchOrchestrator: new StubSearchOrchestrator(),
+            webResearchOptions: new WebResearchOptions
+            {
+                AllowedHosts = ["example.com"]
+            }).RunAsync(
+            CreateRequest("Find the answer about widgets.", workspace.Path),
+            progress: null);
+
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.OperationKind == OperationKind.Research);
+        Assert.Contains("https://example.com/allowed", command.StandardOutput);
+        Assert.DoesNotContain("127.0.0.1", command.StandardOutput);
+        Assert.DoesNotContain("evil.test", command.StandardOutput);
+    }
+
     private static AgentActionRunner CreateRunner(
         Mock<ILlamaClient> llamaClientMock,
         Mock<IShellExecutor>? executorMock = null,
@@ -4870,7 +5132,11 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
         ISmokeTestService? smokeTestService = null,
         IScreenshotService? screenshotService = null,
         NebulaEpisodeRecallService? episodeRecallService = null,
-        bool useTestPolicyEngines = false)
+        bool useTestPolicyEngines = false,
+        IPageFetcher? pageFetcher = null,
+        IContentExtractor? contentExtractor = null,
+        IWebSearchOrchestrator? webSearchOrchestrator = null,
+        WebResearchOptions? webResearchOptions = null)
     {
         return new AgentActionRunner(
             llamaClientMock.Object,
@@ -4902,7 +5168,11 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
             portDetectionService: portDetectionService,
             smokeTestService: smokeTestService,
             screenshotService: screenshotService,
-            episodeRecallService: episodeRecallService);
+            episodeRecallService: episodeRecallService,
+            pageFetcher: pageFetcher,
+            contentExtractor: contentExtractor,
+            webSearchOrchestrator: webSearchOrchestrator,
+            webResearchOptions: webResearchOptions);
     }
 
     private static NebulaComputer CreateComputer()
@@ -5144,7 +5414,9 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
         string? newString = null,
         string? pattern = null,
         string? include = null,
-        int? maxResults = null)
+        int? maxResults = null,
+        string? url = null,
+        string? query = null)
     {
         return JsonSerializer.Serialize(new AgentActionDecision
         {
@@ -5170,9 +5442,55 @@ public async Task file_write_must_request_approval_when_target_was_modified_afte
                 Pattern = pattern,
                 Include = include,
                 MaxResults = maxResults,
+                Url = url,
+                Query = query,
                 RequiresSafetyReview = true
             }
         });
+    }
+
+    private sealed class StubPageFetcher : IPageFetcher
+    {
+        public List<string> RequestedUrls { get; } = [];
+
+        public Task<PageContent> FetchAsync(
+            string url,
+            CancellationToken cancellationToken)
+        {
+            RequestedUrls.Add(url);
+            return Task.FromResult(
+                new PageContent(
+                    url,
+                    "<html><body><main>Example page body</main></body></html>",
+                    DateTimeOffset.UtcNow));
+        }
+    }
+
+    private sealed class StubContentExtractor : IContentExtractor
+    {
+        public ExtractedContent Extract(PageContent page) =>
+            new(
+                page.Url,
+                "Example page",
+                "Example page body",
+                []);
+    }
+
+    private sealed class StubSearchOrchestrator : IWebSearchOrchestrator
+    {
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string query,
+            int maxResults,
+            CancellationToken cancellationToken)
+        {
+            IReadOnlyList<SearchResult> results =
+            [
+                new("Allowed result", "https://example.com/allowed", "Allowed snippet", 1),
+                new("Private result", "http://127.0.0.1/secret", "Private snippet", 0.9),
+                new("Blocked result", "https://evil.test/blocked", "Blocked snippet", 0.8)
+            ];
+            return Task.FromResult(results);
+        }
     }
 
     private static string ErrorReflectionDecision(
