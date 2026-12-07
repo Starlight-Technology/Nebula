@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Nebula.Agent;
 using Nebula.Autonomy;
 using Nebula.Agent.Application;
+using Nebula.Agent.Tools;
 using Nebula.Agent.Application.Background;
 using Nebula.Agent.Application.Events;
 using Nebula.Agent.Infrastructure;
@@ -25,7 +26,10 @@ using Nebula.Core.Agent;
 using Nebula.Core.Background;
 using Nebula.Core.Commands;
 using Nebula.Core.Configuration;
+using Nebula.Core.Capabilities;
 using Nebula.Core.Computer;
+using Nebula.Core.Credentials;
+using Nebula.Core.Integrations;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Habitat;
@@ -44,7 +48,10 @@ using Nebula.Postgres.Context;
 using Nebula.Runner;
 using Nebula.Services.Autonomy;
 using Nebula.Services.Commands;
+using Nebula.Services.Capabilities;
 using Nebula.Services.Computer;
+using Nebula.Services.Integrations;
+using Nebula.Services.Credentials;
 using Nebula.Services.Learning;
 using Nebula.Services.Operations;
 using Nebula.Services.Projects;
@@ -323,13 +330,13 @@ builder.Services.AddScoped<NebulaIdentityService>();
 builder.Services.AddScoped<PostgresNebulaPresenceStore>();
 builder.Services.AddScoped<INebulaPresenceStore>(provider => provider.GetRequiredService<PostgresNebulaPresenceStore>());
 builder.Services.AddScoped<NebulaPresenceService>();
-    builder.Services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => builder.Configuration[key]));
-    builder.Services.AddSingleton<INebulaComputerService, NebulaComputerService>();
-    builder.Services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
-    builder.Services.AddSingleton(TimeProvider.System);
-    builder.Services.AddScoped<HabitatSnapshotService>();
-    builder.Services.AddScoped<HabitatInteractionService>();
-    builder.Services.AddScoped<IHabitatActionExecutor, WorkspaceHabitatActionExecutor>();
+builder.Services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => builder.Configuration[key]));
+builder.Services.AddSingleton<INebulaComputerService, NebulaComputerService>();
+builder.Services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<HabitatSnapshotService>();
+builder.Services.AddScoped<HabitatInteractionService>();
+builder.Services.AddScoped<IHabitatActionExecutor, WorkspaceHabitatActionExecutor>();
 builder.Services.AddScoped<NebulaOperatorDataService>();
 builder.Services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 builder.Services.AddNebulaAutonomyPersistence();
@@ -345,6 +352,24 @@ builder.Services.AddScoped<INebulaProceduralMemoryStore, PostgresNebulaProcedura
 builder.Services.AddScoped<NebulaProceduralMemoryService>();
 builder.Services.AddScoped<NebulaAutobiographicalMemoryService>();
 builder.Services.AddScoped<ISandboxSettingsStore, PostgresSandboxSettingsStore>();
+builder.Services.AddSingleton(NebulaCredentialOptions.FromConfiguration(
+    key => builder.Configuration[key]));
+builder.Services.AddSingleton<ICredentialCipher>(provider =>
+{
+    var options = provider.GetRequiredService<NebulaCredentialOptions>();
+    return options.IsConfigured
+        ? new AesGcmCredentialCipher(options.EncryptionKey)
+        : DisabledCredentialCipher.Instance;
+});
+builder.Services.AddScoped<ICredentialStore, PostgresCredentialStore>();
+builder.Services.AddScoped<ICredentialVault, CredentialVault>();
+builder.Services.AddSingleton(NebulaCalendarOptions.FromConfiguration(
+    key => builder.Configuration[key]));
+builder.Services.AddScoped<ICalendarConnector, LocalCalendarConnector>();
+builder.Services.AddSingleton<IAgentToolRegistry, AgentToolRegistry>();
+builder.Services.AddScoped<INebulaCapabilityProvider, NebulaCoreCapabilityProvider>();
+builder.Services.AddScoped<INebulaCapabilityProvider, NebulaAgentCapabilityProvider>();
+builder.Services.AddScoped<INebulaCapabilityCatalog, NebulaCapabilityCatalog>();
 builder.Services.AddScoped<IUserMemoryService, UserMemoryService>();
 builder.Services.AddScoped<IKnowledgeSearchService, KnowledgeSearchService>();
 builder.Services.AddScoped<IProjectDocumentationIndexer, ProjectDocumentationIndexer>();
@@ -606,10 +631,28 @@ var screenshotEndpoint = app.MapGet(
         return Results.File(path, "image/png");
     });
 
+var capabilitiesEndpoint = app.MapGet(
+    "/api/capabilities",
+    async (
+        INebulaCapabilityCatalog catalog,
+        NebulaRuntimeSettings settings,
+        CancellationToken cancellationToken) =>
+    {
+        var userId = string.IsNullOrWhiteSpace(settings.UserId)
+            ? "default"
+            : settings.UserId.Trim();
+        var capabilities = await catalog.ListAsync(
+            userId,
+            settings.WorkspaceRoot,
+            cancellationToken);
+        return Results.Ok(capabilities);
+    });
+
 if (webAuthOptions.Enabled)
 {
     researchSearchEndpoint.RequireAuthorization();
     screenshotEndpoint.RequireAuthorization();
+    capabilitiesEndpoint.RequireAuthorization();
 }
 
 app.MapRazorComponents<App>()

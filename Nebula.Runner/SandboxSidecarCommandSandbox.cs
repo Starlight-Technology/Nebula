@@ -8,7 +8,7 @@ using Nebula.Core.Sandbox;
 
 namespace Nebula.Runner;
 
-public sealed class SandboxSidecarCommandSandbox : ICommandSandbox, IDisposable
+public sealed class SandboxSidecarCommandSandbox : IComputerAwareCommandSandbox, IDisposable
 {
     public const string TokenHeader = "X-Nebula-Sandbox-Token";
 
@@ -49,20 +49,61 @@ public sealed class SandboxSidecarCommandSandbox : ICommandSandbox, IDisposable
     public bool IsEligible(ShellKind shellKind) =>
         shellKind is ShellKind.PowerShell or ShellKind.Bash or ShellKind.Sh;
 
-    public async Task<ShellCommandResult> RunSandboxedAsync(
+    public Task<ShellCommandResult> RunSandboxedAsync(
         ShellKind shellKind,
         ResolvedCommand command,
         string workingDirectory,
+        CancellationToken cancellationToken) =>
+        RunSandboxedCoreAsync(
+            shellKind,
+            command,
+            workingDirectory,
+            options: null,
+            cancellationToken);
+
+    public Task<ShellCommandResult> RunSandboxedAsync(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxExecutionOptions options,
+        CancellationToken cancellationToken) =>
+        RunSandboxedCoreAsync(
+            shellKind,
+            command,
+            workingDirectory,
+            options,
+            cancellationToken);
+
+    private async Task<ShellCommandResult> RunSandboxedCoreAsync(
+        ShellKind shellKind,
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxExecutionOptions? options,
         CancellationToken cancellationToken)
     {
         var request = new SandboxRunRequest(
             shellKind,
             SandboxCommandRequest.From(command),
-            workingDirectory,
+            options?.Mounts.FirstOrDefault()?.Source ?? workingDirectory,
             settings.SandboxImage,
-            settings.SandboxMemoryLimitMb,
-            settings.SandboxCpuLimit,
-            TimeoutSeconds: 0);
+            options is { MemoryLimitMb: > 0 }
+                ? options.MemoryLimitMb
+                : settings.SandboxMemoryLimitMb,
+            options is { CpuLimit: > 0 }
+                ? options.CpuLimit
+                : settings.SandboxCpuLimit,
+            TimeoutSeconds: 0,
+            Mounts: options?.Mounts
+                .Select(mount => new SandboxMountRequest(
+                    mount.Source,
+                    mount.AllowedRoot,
+                    mount.ContainerPath,
+                    mount.ReadOnly))
+                .ToList(),
+            ContainerWorkingDirectory: options?.ContainerWorkingDirectory,
+            NetworkEnabled: options?.NetworkEnabled ?? false,
+            MaxDiskMb: options?.MaxDiskMb ?? 0,
+            MaxProcesses: options?.MaxProcesses ?? 0);
 
         using var message = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {

@@ -1,10 +1,10 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-04 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer foundation,
-objectives, leases, scheduling, watch mode, notifications, budgets, `/autonomy`
-UI: 874 Agent tests, 39 Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat
-tests, PostgreSQL 15 migration/restart integration via Podman; full solution and
-Android MAUI builds) on the current working tree.
+Last verified: 2026-12-06 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer,
+credential vault, local calendar/capability foundation: 886 Agent tests, 39
+Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat tests; full solution and
+Android MAUI builds) on the current working tree. PostgreSQL 15 credential
+migration/store integration was exercised via Podman.
 
 This guide is for coding agents working in the Nebula repository. It is based on
 the current code, project files, docs, tests, Docker files, and local validation
@@ -143,7 +143,10 @@ Use these categories when describing Nebula:
 | Autonomous worker and objectives (Phase 16) | Implemented with gaps | `Nebula.Autonomy` worker (`--autonomy-worker` CLI mode, Compose profile `autonomy`) uses `PostgresAutonomyJobStore` atomic claims/leases/heartbeats/abandoned recovery, `AutonomySupervisor` pre/post/resource checks, `AutonomyJobRunner` reusing `IAgentRunOrchestrator`/`AgentRunBackgroundService` (no second queue), schedule limits/quiet hours, objective engine with priority/dependencies/approval, initiative levels, watch mode (file/git/HTTP), grouped notifications, `/autonomy` UI, and PostgreSQL stores/migration `add_nebula_autonomy`. Budgets enforce duration/steps/tool calls, Ollama token/response-byte usage, and HTTP research/watch payload bytes; sandbox sidecar traffic and per-job CPU/RAM are not exact. Effective priority ages two points per waiting hour (cap 120) to prevent starvation; approval continuations are followed through `ParentRunId` and resume waiting jobs automatically; queued runs can be cancelled before execution. Claims and expired-lease recovery are scoped per user; queued jobs do not count against active concurrency; the runner persists its `PromptRequest` before starting the run and resets the objective on cancellation. Tests: 39 Autonomy (including multi-worker claim/lease-fencing and PostgreSQL 15 restart integration). |
 | Host telemetry sidecar | Implemented | `Nebula.Telemetry` exposes `/snapshot` and `/health`; `HostHardwareProbe` reads host `/proc`, `/sys`, and host root read-only. `nebula-web` consumes it via `NEBULA_TELEMETRY_URL` and falls back to local probing. Docker/Podman API access is optional and only in the sidecar. |
 | Corona design system | Implemented dependency/submodule | `Corona/Corona/Corona.csproj` is in the solution; `Corona/Corona.Tests` exists outside `Nebula.slnx`. |
-| Virtual computer (Phase 17) | Partial | `Nebula.Core.Computer` defines profiles/capabilities/mounts/limits; `NebulaComputerService` creates a bounded per-user home/projects/tmp/config tree under a configurable root, validates containment and exposes explicit host-workspace mounts. `NebulaComputerProcessSupervisor` enforces execution capability, working-directory containment, a per-computer process limit, timeout/cancellation and the disk quota (checked before and after execution); `AgentActionRunner` routes terminal/script execution through it when `Nebula:Computer:Enabled` is true and the sandbox is disabled. With the local Docker/Podman sandbox enabled, `IComputerAwareCommandSandbox` exposes the computer home/workspace mounts and applies the profile memory/CPU/network limits; sidecar integration and disk quota inside the sandbox remain pending. |
+| Virtual computer (Phase 17) | Partial | `Nebula.Core.Computer` defines profiles/capabilities/mounts/limits; `NebulaComputerService` creates a bounded per-user home/projects/tmp/config tree under a configurable root, validates containment and exposes explicit host-workspace mounts. `NebulaComputerProcessSupervisor` enforces execution capability, working-directory containment, a per-computer process limit, timeout/cancellation and the disk quota (checked before and after execution); `AgentActionRunner` routes terminal/script execution through it when `Nebula:Computer:Enabled` is true and the sandbox is disabled. With the local Docker/Podman sandbox enabled, `IComputerAwareCommandSandbox` exposes the computer home/workspace mounts and applies the profile memory/CPU/network limits. The sidecar now accepts computer mounts and applies memory/CPU/network/process limits; disk quota is checked on the host before and after execution (not hard-enforced inside the container), and the computer root must be under the sidecar-mapped `/tmp`. |
+| Credential vault | Implemented | `Nebula.Core/Credentials` and `CredentialVault`: opaque `cred://` references, AES-256-GCM with AAD binding user+reference, metadata-only listing, short-lived zeroed leases, dynamic redaction during `UseAsync`, fail-closed without a key, in-memory/PostgreSQL stores and migration `add_nebula_credentials`. DI is registered in Web/CLI/MAUI; PostgreSQL 15 migration/store integration was exercised via Podman. No operator UI yet. |
+| Opt-in local calendar connector | Partial | `Nebula.Core/Integrations` + `LocalCalendarConnector`: local JSON under the computer config root, `calendar.read`/`calendar.write` scopes, opt-in via `Nebula:Integrations:Calendar:Enabled`, no network. External notifications, management/revocation UI and agent tool exposure remain pending. |
+| Internal capability catalog | Partial | `INebulaCapabilityCatalog` aggregates `NebulaCoreCapabilityProvider` (computer, research, credential, calendar) and `NebulaAgentCapabilityProvider` (agent tools) with id/name/description/kind/risk/scopes/provenance and no secrets. `GET /api/capabilities` is available behind Web auth; no Habitat/Chat/Worker consumer yet. |
 | Habitat digital (Fase 15) | Implemented | `Nebula.Habitat` (`HabitatScene`, `HabitatActivity`/`HabitatActivityMapper`, `HabitatSnapshotService`, `HabitatInteractionService`); scoped presence/`HeartbeatAt` in `Nebula.Core.Identity` + `NebulaPresenceService`/Postgres store; `/habitat` page in `Nebula.App.Shared` with 3s DB polling, day/night, compact/reduced-motion, notifications, recent runs and confirmed interactions; DI in Web/MAUI; 16 `Nebula.Habitat.Test` + page test. |
 | Nebula.Shell | Legacy/placeholder | `Nebula.Shell` exists as an empty class library and is not included in `Nebula.slnx`. |
 
@@ -788,6 +791,7 @@ Current tables include:
 - `workspace_memory` (unique `{workspace, kind, key}`)
 - `user_memory` (unique `{userId, kind, key}`, migração `add_user_memory`)
 - `sandbox_settings` (unique `{userId, workspace}`, migração `add_sandbox_settings`; `workspace = ''` is the user-global fallback)
+- `nebula_credentials` (unique `{userId, reference}` and `{userId, name}`, migração `add_nebula_credentials`; ciphertext only)
 
 `PostgresDatabaseInitializer` contains compatibility logic for older baseline
 tables and then runs EF migrations. Treat migrations as the authoritative schema.
@@ -988,6 +992,9 @@ contain local secrets and should be treated carefully.
 | `Nebula:Computer:RootPath` | Root for the per-user virtual computer (`home`/`projects`/`tmp`/`config`); defaults to `%TEMP%/nebula-computer` and cannot be a filesystem root or the user home | Empty (env: `Nebula__Computer__RootPath`) |
 | `Nebula:Computer:AllowExternalWorkspaceMounts` | Allow mounting an explicitly requested host workspace even when it does not exist yet | false (env: `Nebula__Computer__AllowExternalWorkspaceMounts`) |
 | `Nebula:Computer:DefaultProfile` | Default computer profile: `ReadOnly`, `IsolatedLab`, `AuthorizedWorkspace`, `ExternalOperation` | `IsolatedLab` (env: `Nebula__Computer__DefaultProfile`) |
+| `Nebula:Credentials:Enabled` / `Nebula:Credentials:Key` | Enable the encrypted credential vault and provide a base64 32-byte AES key | Disabled when no key; env: `NEBULA_CREDENTIALS_ENABLED`, `NEBULA_CREDENTIAL_KEY` |
+| `Nebula:Integrations:Calendar:Enabled` | Opt in to the local-only calendar connector | false (env: `NEBULA_CALENDAR_ENABLED`) |
+| `Nebula:Integrations:Calendar:Scopes` | Calendar scopes granted to the connector | `calendar.read,calendar.write` (env: `NEBULA_CALENDAR_SCOPES`) |
 | `Nebula:Sandbox:Mode` | Server sandbox floor/initial mode for approval-required terminal commands (`Disabled`/`Docker`); UI may opt in when Disabled, but Conservative/Standard cannot disable a Docker floor | `Disabled` (Web/CLI env: `Nebula__Sandbox__Mode`; MAUI env: `NEBULA_SANDBOX_MODE`) |
 | `Nebula:Sandbox:Runtime` | Container runtime preference (`Auto`/`Docker`/`Podman`); Auto prefers Docker, then Podman, and explicit values do not fall back | `Auto` (Web/CLI env: `Nebula__Sandbox__Runtime`; MAUI env: `NEBULA_SANDBOX_RUNTIME`) |
 | `Nebula:Sandbox:Image` | Sandbox container image | `mcr.microsoft.com/powershell:lts` (Web/CLI env: `Nebula__Sandbox__Image`; MAUI env: `NEBULA_SANDBOX_IMAGE`) |
@@ -1604,6 +1611,9 @@ Points needing human confirmation:
 - `Nebula.Runner/SandboxWorkspacePathMapper.cs`: maps the sidecar container workspace root to the host root.
 - `Nebula.Core/Sandbox/SandboxProtocol.cs`: sidecar request/response contract.
 - `Nebula.Sandbox/`: authenticated sidecar service, Dockerfile, and execution validation.
+- `Nebula.Core/Credentials/`, `Nebula.Services/Credentials/`, `Nebula.Postgres.Context/PostgresCredentialStore.cs`: credential contracts, AES-GCM cipher, vault lifecycle and persistence; handle secret material and redaction carefully.
+- `Nebula.Core/Integrations/`, `Nebula.Services/Integrations/LocalCalendarConnector.cs`: opt-in local connector and scope enforcement.
+- `Nebula.Core/Capabilities/`, `Nebula.Services/Capabilities/`: capability catalog aggregation; never expose secret values through descriptions or scopes.
 - `docker-compose.sandbox.yml`: opt-in sidecar with Podman socket and host workspace mount.
 - `Nebula.Core/Safety/PathContainment.cs`: path containment used by workspace and sidecar validation; resolves symlinked roots.
 - `Nebula.Telemetry/`: host telemetry sidecar; mounts host `/proc`, `/sys`, and `/` read-only.

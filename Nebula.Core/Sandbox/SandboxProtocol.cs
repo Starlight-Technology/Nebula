@@ -26,6 +26,12 @@ public sealed record SandboxCommandRequest(
             command.Reasons);
 }
 
+public sealed record SandboxMountRequest(
+    string Source,
+    string AllowedRoot,
+    string ContainerPath = "/workspace",
+    bool ReadOnly = false);
+
 public sealed record SandboxRunRequest(
     ShellKind ShellKind,
     SandboxCommandRequest Command,
@@ -33,7 +39,12 @@ public sealed record SandboxRunRequest(
     string Image,
     long MemoryLimitMb,
     double CpuLimit,
-    int TimeoutSeconds);
+    int TimeoutSeconds,
+    IReadOnlyList<SandboxMountRequest>? Mounts = null,
+    string? ContainerWorkingDirectory = null,
+    bool NetworkEnabled = false,
+    long MaxDiskMb = 0,
+    int MaxProcesses = 0);
 
 public sealed record SandboxRunResponse(
     int ExitCode,

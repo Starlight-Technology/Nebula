@@ -91,29 +91,66 @@ public sealed class SandboxExecutor
                 "SANDBOX_HOST_TEMP_ROOT is not configured.");
         }
 
-        if (!pathMapper.TryMap(request.WorkspacePath, out var hostWorkspace))
-        {
-            throw new SandboxRequestException(
-                400,
-                $"Workspace '{request.WorkspacePath}' is outside the allowed root.");
-        }
+        var mounts = request.Mounts is { Count: > 0 }
+            ? MapMounts(request.Mounts)
+            : null;
 
-        if (!Directory.Exists(request.WorkspacePath))
+        string hostWorkingDirectory;
+        string? plainWorkspaceHost = null;
+        string? containerWorkingDirectory = null;
+        if (mounts is null)
         {
-            throw new SandboxRequestException(
-                400,
-                $"Workspace '{request.WorkspacePath}' does not exist.");
-        }
+            if (!pathMapper.TryMap(request.WorkspacePath, out var hostWorkspace))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Workspace '{request.WorkspacePath}' is outside the allowed root.");
+            }
 
-        var workingDirectory = string.IsNullOrWhiteSpace(
-            request.Command.WorkingDirectory)
-            ? request.WorkspacePath
-            : request.Command.WorkingDirectory;
-        if (!PathContainment.IsUnder(workingDirectory, request.WorkspacePath))
+            if (!Directory.Exists(request.WorkspacePath))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Workspace '{request.WorkspacePath}' does not exist.");
+            }
+
+            var requestedWorkingDirectory = string.IsNullOrWhiteSpace(
+                request.Command.WorkingDirectory)
+                ? request.WorkspacePath
+                : request.Command.WorkingDirectory;
+            if (!PathContainment.IsUnder(requestedWorkingDirectory, request.WorkspacePath))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    "Command working directory is outside the workspace.");
+            }
+
+            plainWorkspaceHost = hostWorkspace;
+            hostWorkingDirectory = requestedWorkingDirectory;
+        }
+        else
         {
-            throw new SandboxRequestException(
-                400,
-                "Command working directory is outside the workspace.");
+            var primaryMount = mounts[0];
+            var requestedWorkingDirectory = string.IsNullOrWhiteSpace(
+                request.Command.WorkingDirectory)
+                ? primaryMount.Source
+                : request.Command.WorkingDirectory;
+            if (!pathMapper.TryMap(
+                requestedWorkingDirectory,
+                out hostWorkingDirectory) ||
+                !mounts.Any(mount => PathContainment.IsUnder(
+                    hostWorkingDirectory,
+                    mount.Source)))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    "Command working directory is outside the allowed mounts.");
+            }
+
+            containerWorkingDirectory = string.IsNullOrWhiteSpace(
+                request.ContainerWorkingDirectory)
+                ? primaryMount.ContainerPath
+                : request.ContainerWorkingDirectory;
         }
 
         if (!NebulaRuntimeSettings.IsValidSandboxImage(request.Image))
@@ -154,19 +191,35 @@ public sealed class SandboxExecutor
 
         try
         {
-            var result = await sandbox.RunSandboxedAsync(
-                request.ShellKind,
-                request.Command.ToResolvedCommand(),
-                workingDirectory,
-                new SandboxWorkspaceMount(hostWorkspace, options.HostTempRoot),
-                timeout.Token);
+            var result = mounts is null
+                ? await sandbox.RunSandboxedAsync(
+                    request.ShellKind,
+                    request.Command.ToResolvedCommand(),
+                    hostWorkingDirectory,
+                    new SandboxWorkspaceMount(
+                        plainWorkspaceHost!,
+                        options.HostTempRoot),
+                    timeout.Token)
+                : await sandbox.RunSandboxedAsync(
+                    request.ShellKind,
+                    request.Command.ToResolvedCommand(),
+                    hostWorkingDirectory,
+                    new SandboxExecutionOptions(
+                        mounts,
+                        containerWorkingDirectory ?? mounts[0].ContainerPath,
+                        Math.Max(0, request.MemoryLimitMb),
+                        Math.Max(0, request.CpuLimit),
+                        request.NetworkEnabled,
+                        Math.Max(0, request.MaxDiskMb),
+                        Math.Max(0, request.MaxProcesses)),
+                    timeout.Token);
 
             return new SandboxRunResponse(
                 result.ExitCode,
                 Truncate(result.StandardOutput),
                 Truncate(result.StandardError),
                 result.Command,
-                workingDirectory,
+                hostWorkingDirectory,
                 result.Timestamp,
                 runtime.Name);
         }
@@ -177,6 +230,55 @@ public sealed class SandboxExecutor
                 504,
                 $"Sandboxed command timed out after {timeoutSeconds} seconds.");
         }
+    }
+
+    private List<SandboxWorkspaceMount> MapMounts(
+        IReadOnlyList<SandboxMountRequest> requested)
+    {
+        var mounts = new List<SandboxWorkspaceMount>(requested.Count);
+        foreach (var mount in requested)
+        {
+            if (!pathMapper!.TryMap(mount.Source, out var hostSource) ||
+                !pathMapper.TryMap(mount.AllowedRoot, out var hostAllowedRoot))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Mount '{mount.Source}' is outside the allowed root.");
+            }
+
+            if (!PathContainment.IsUnder(hostSource, hostAllowedRoot))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Mount '{mount.Source}' is outside allowed root '{mount.AllowedRoot}'.");
+            }
+
+            if (!Directory.Exists(hostSource))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Mount source '{mount.Source}' does not exist.");
+            }
+
+            var containerPath = string.IsNullOrWhiteSpace(mount.ContainerPath)
+                ? "/workspace"
+                : mount.ContainerPath.TrimEnd('/');
+            if (!containerPath.StartsWith('/') ||
+                containerPath.Contains("..", StringComparison.Ordinal))
+            {
+                throw new SandboxRequestException(
+                    400,
+                    $"Mount container path '{mount.ContainerPath}' is invalid.");
+            }
+
+            mounts.Add(new SandboxWorkspaceMount(
+                hostSource,
+                hostAllowedRoot,
+                containerPath,
+                mount.ReadOnly));
+        }
+
+        return mounts;
     }
 
     private string Truncate(string value) =>

@@ -8,6 +8,7 @@ using Nebula.Agent;
 using Nebula.Autonomy;
 using Nebula.Core.Autonomy;
 using Nebula.Agent.Application;
+using Nebula.Agent.Tools;
 using Nebula.Agent.Application.Background;
 using Nebula.Agent.Application.Events;
 using Nebula.Agent.Data;
@@ -24,7 +25,10 @@ using Nebula.Core.MachineLearning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
 using Nebula.Core.Configuration;
+using Nebula.Core.Capabilities;
 using Nebula.Core.Computer;
+using Nebula.Core.Credentials;
+using Nebula.Core.Integrations;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Core.Projects;
@@ -37,7 +41,10 @@ using Nebula.Services.Safety;
 using Nebula.Services.Safety.Training;
 using Nebula.Services.Autonomy;
 using Nebula.Services.Commands;
+using Nebula.Services.Capabilities;
 using Nebula.Services.Computer;
+using Nebula.Services.Integrations;
+using Nebula.Services.Credentials;
 using Nebula.Services.Learning;
 using Nebula.Services.Operations;
 using Nebula.Services.Projects;
@@ -349,9 +356,27 @@ services.AddScoped<NebulaIdentityService>();
 services.AddScoped<PostgresNebulaPresenceStore>();
 services.AddScoped<INebulaPresenceStore>(provider => provider.GetRequiredService<PostgresNebulaPresenceStore>());
 services.AddScoped<NebulaPresenceService>();
-    services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => configuration[key]));
-    services.AddSingleton<INebulaComputerService, NebulaComputerService>();
-    services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => configuration[key]));
+services.AddSingleton(NebulaCredentialOptions.FromConfiguration(
+    key => configuration[key]));
+services.AddSingleton<ICredentialCipher>(provider =>
+{
+    var options = provider.GetRequiredService<NebulaCredentialOptions>();
+    return options.IsConfigured
+        ? new AesGcmCredentialCipher(options.EncryptionKey)
+        : DisabledCredentialCipher.Instance;
+});
+services.AddScoped<ICredentialStore, PostgresCredentialStore>();
+services.AddScoped<ICredentialVault, CredentialVault>();
+services.AddSingleton(NebulaCalendarOptions.FromConfiguration(
+    key => configuration[key]));
+services.AddScoped<ICalendarConnector, LocalCalendarConnector>();
+services.AddSingleton<IAgentToolRegistry, AgentToolRegistry>();
+services.AddScoped<INebulaCapabilityProvider, NebulaCoreCapabilityProvider>();
+services.AddScoped<INebulaCapabilityProvider, NebulaAgentCapabilityProvider>();
+services.AddScoped<INebulaCapabilityCatalog, NebulaCapabilityCatalog>();
+services.AddSingleton<INebulaComputerService, NebulaComputerService>();
+services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
 services.AddScoped<NebulaOperatorDataService>();
 services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 services.AddScoped<NebulaObjectiveService>();

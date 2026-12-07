@@ -4359,7 +4359,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
             containerWorkingDirectory,
             computer.Limits.MaxMemoryMb,
             cpuLimit,
-            computer.Capabilities.NetworkEnabled);
+            computer.Capabilities.NetworkEnabled,
+            computer.Limits.MaxDiskMb,
+            computer.Limits.MaxProcesses);
     }
 
     private static bool TryGetRelativePath(

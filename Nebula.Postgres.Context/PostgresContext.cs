@@ -27,6 +27,7 @@ public class PostgresContext : DbContext
     public DbSet<WorkspaceMemoryEntry> WorkspaceMemoryEntries { get; set; } = null!;
     public DbSet<UserMemoryEntry> UserMemoryEntries { get; set; } = null!;
     public DbSet<SandboxSettingsEntity> SandboxSettings { get; set; } = null!;
+    public DbSet<NebulaCredentialEntity> NebulaCredentials { get; set; } = null!;
     public DbSet<NebulaStateEntity> NebulaStates { get; set; } = null!;
     public DbSet<NebulaStateAuditEntity> NebulaStateAudit { get; set; } = null!;
     public DbSet<NebulaObjectiveEntity> NebulaObjectives { get; set; } = null!;
@@ -369,6 +370,25 @@ public class PostgresContext : DbContext
 
             b.HasIndex(x => new { x.UserId, x.Workspace })
                 .IsUnique();
+        });
+
+        modelBuilder.Entity<NebulaCredentialEntity>(b =>
+        {
+            b.ToTable("nebula_credentials");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Name).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Kind).IsRequired();
+            b.Property(x => x.Reference).IsRequired().HasMaxLength(64);
+            b.Property(x => x.ScopesJson).IsRequired().HasColumnType("jsonb");
+            b.Property(x => x.Nonce).IsRequired().HasColumnType("bytea");
+            b.Property(x => x.Ciphertext).IsRequired().HasColumnType("bytea");
+            b.Property(x => x.Tag).IsRequired().HasColumnType("bytea");
+            b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+
+            b.HasIndex(x => new { x.UserId, x.Reference }).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.Name }).IsUnique();
         });
 
         modelBuilder.Entity<NebulaStateEntity>(b =>

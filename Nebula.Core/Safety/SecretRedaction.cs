@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace Nebula.Core.Safety;
@@ -27,6 +28,9 @@ public static class SecretRedaction
         @"(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/=-]+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly ConcurrentDictionary<string, int> DynamicSecrets =
+        new(StringComparer.Ordinal);
+
     private const string Mask = "***";
 
     public static string? Apply(string? text)
@@ -41,7 +45,54 @@ public static class SecretRedaction
         result = JwtPattern.Replace(result, Mask);
         result = KeyValuePattern.Replace(result, match =>
             $"{match.Groups[1].Value}{Mask}");
-        return AuthorizationPattern.Replace(result, match =>
+        result = AuthorizationPattern.Replace(result, match =>
             $"{match.Groups[1].Value}{Mask}");
+        foreach (var secret in DynamicSecrets.Keys.OrderByDescending(value => value.Length))
+        {
+            result = result.Replace(secret, Mask, StringComparison.Ordinal);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Registers an exact secret value for log/UI redaction while it is in
+    /// active use. Dispose the returned scope to remove it from the registry.
+    /// </summary>
+    public static IDisposable RegisterDynamicSecret(string? secret)
+    {
+        if (string.IsNullOrWhiteSpace(secret) || secret.Length < 8)
+        {
+            return NoopRedactionScope.Instance;
+        }
+
+        DynamicSecrets.AddOrUpdate(secret, 1, (_, count) => count + 1);
+        return new DynamicRedactionScope(secret);
+    }
+
+    private sealed class DynamicRedactionScope(string secret) : IDisposable
+    {
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+            {
+                return;
+            }
+
+            DynamicSecrets.AddOrUpdate(secret, 0, (_, count) => count - 1);
+            DynamicSecrets.TryRemove(
+                new KeyValuePair<string, int>(secret, 0));
+        }
+    }
+
+    private sealed class NoopRedactionScope : IDisposable
+    {
+        public static NoopRedactionScope Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
     }
 }

@@ -190,8 +190,10 @@ Quando habilitado e o sandbox de containers esta desligado, comandos de terminal
 scripts passam pelo `NebulaComputerProcessSupervisor`, que valida o diretorio de
 trabalho, limita processos concorrentes, aplica timeout/cancelamento e quota de
 disco. Com o sandbox local (Docker/Podman) habilitado, o computador expoe seus
-mounts de home/workspace ao container e aplica os limites de memoria, CPU e rede
-do perfil; a integracao com o sidecar ainda nao monta o computador virtual. O
+mounts de home/workspace ao container e aplica os limites de memoria, CPU, rede e
+processos do perfil. O sidecar tambem transporta esses mounts e limites; a quota
+de disco e checada antes/depois no host, nao de forma rigida dentro do container,
+e a raiz do computador precisa estar sob o `/tmp` mapeado pelo sidecar. O
 workspace do host so e montado explicitamente conforme o perfil.
 
 ## Workspace por conversa
@@ -311,6 +313,35 @@ com escopo único; auto-aprovação, allowlist, escopo por conversa/workspace e 
 não se aplicam. O `MigrationService` suporta EF Core (`dotnet ef`) e Node.js
 (`knex`, `typeorm`, `prisma`, `sequelize`), valida nomes/contextos e, em modo
 `DryRun`, retorna o comando planejado sem executar.
+
+## Cofre de credenciais
+
+O cofre guarda segredos apenas como ciphertext AES-256-GCM e devolve metadados por
+`cred://<id>`. O plaintext so existe dentro de `ICredentialVault.UseAsync`, em um
+lease zerado no dispose, com redaction dinamica enquanto o callback roda. Sem chave
+o cofre falha fechado.
+
+```bash
+# chave base64 de 32 bytes
+export NEBULA_CREDENTIAL_KEY="$(openssl rand -base64 32)"
+export NEBULA_CREDENTIALS_ENABLED=true
+```
+
+O cofre usa PostgreSQL (`nebula_credentials`) e nao tem UI de operador ainda.
+
+## Calendario local e API de capacidades
+
+O conector de calendario e local-only (JSON sob `config/calendar/events.json` do
+computador), sem rede, e usa escopos explicitos:
+
+```bash
+NEBULA_CALENDAR_ENABLED=true
+NEBULA_CALENDAR_SCOPES=calendar.read,calendar.write
+```
+
+`INebulaCapabilityCatalog` agrega as capacidades do core e as ferramentas do agente
+(id, descricao, tipo, risco, escopos e proveniencia) sem expor secrets. Ainda nao ha
+endpoint HTTP `GET /api/capabilities` (protegido pela autenticacao Web), mas o consumo pelo Habitat/Chat/Worker ainda esta pendente.
 
 ## Pesquisa e aprendizado gratuito
 

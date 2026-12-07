@@ -37,7 +37,9 @@ public sealed record SandboxExecutionOptions(
     string ContainerWorkingDirectory,
     long MemoryLimitMb = 0,
     double CpuLimit = 0,
-    bool NetworkEnabled = false);
+    bool NetworkEnabled = false,
+    long MaxDiskMb = 0,
+    int MaxProcesses = 0);
 
 /// <summary>
 /// Implemented by sandboxes that can honor explicit mounts and limits from the
@@ -135,6 +137,16 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
                 $"No container runtime found for preference '{settings.SandboxRuntime}'. " +
                 "Install Docker or Podman, or configure Nebula:Sandbox:Runtime.");
 
+        var quotaExceeded = SandboxDiskQuota.Check(options);
+        if (quotaExceeded is not null)
+        {
+            return SandboxDiskQuota.CreateFailure(
+                command,
+                workingDirectory,
+                runtime,
+                quotaExceeded);
+        }
+
         var runtimeArguments = BuildRuntimeArguments(
             shellKind,
             command,
@@ -148,9 +160,26 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
             workingDirectory,
             [$"Executed inside an isolated {runtime.Name} container."]);
 
-        return await executor.RunCommandDetailedAsync(
+        var result = await executor.RunCommandDetailedAsync(
             runtimeCommand,
             cancellationToken);
+        var postRunQuotaExceeded = SandboxDiskQuota.Check(options);
+        if (postRunQuotaExceeded is null)
+        {
+            return result;
+        }
+
+        return new ShellCommandResult
+        {
+            Command = result.Command,
+            WorkingDirectory = result.WorkingDirectory,
+            StandardOutput = result.StandardOutput,
+            StandardError = string.IsNullOrWhiteSpace(result.StandardError)
+                ? postRunQuotaExceeded
+                : $"{result.StandardError.TrimEnd()}{Environment.NewLine}{postRunQuotaExceeded}",
+            ExitCode = -1,
+            Timestamp = result.Timestamp
+        };
     }
 
     private string BuildRuntimeArguments(
@@ -169,6 +198,12 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
             options.CpuLimit > 0
                 ? options.CpuLimit
                 : settings.SandboxCpuLimit);
+        if (options.MaxProcesses > 0)
+        {
+            arguments.Add("--pids-limit");
+            arguments.Add(options.MaxProcesses.ToString(
+                System.Globalization.CultureInfo.InvariantCulture));
+        }
 
         if (!NebulaRuntimeSettings.IsValidSandboxImage(settings.SandboxImage))
         {
@@ -539,6 +574,84 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
         }
 
         return translated;
+    }
+
+    private static class SandboxDiskQuota
+    {
+        public static string? Check(SandboxExecutionOptions options)
+        {
+            if (options.MaxDiskMb <= 0)
+            {
+                return null;
+            }
+
+            var limitBytes = options.MaxDiskMb * 1024L * 1024L;
+            var totalBytes = options.Mounts
+                .Select(mount => mount.Source)
+                .Where(source => !string.IsNullOrWhiteSpace(source))
+                .Distinct(StringComparer.Ordinal)
+                .Sum(Measure);
+
+            return totalBytes <= limitBytes
+                ? null
+                : $"Sandbox disk quota exceeded: used {totalBytes / (1024L * 1024L)} MB of {options.MaxDiskMb} MB.";
+        }
+
+        public static ShellCommandResult CreateFailure(
+            ResolvedCommand command,
+            string workingDirectory,
+            SandboxRuntimeInfo runtime,
+            string message) =>
+            new()
+            {
+                Command = $"{command.DisplayCommand} (sandbox {runtime.Name})",
+                WorkingDirectory = workingDirectory,
+                StandardError = message,
+                ExitCode = -1,
+                Timestamp = DateTimeOffset.UtcNow
+            };
+
+        private static long Measure(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    return new FileInfo(path).Length;
+                }
+
+                if (!Directory.Exists(path))
+                {
+                    return 0;
+                }
+
+                return Directory
+                    .EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                    .Sum(file =>
+                    {
+                        try
+                        {
+                            return new FileInfo(file).Length;
+                        }
+                        catch (IOException)
+                        {
+                            return 0;
+                        }
+                        catch (UnauthorizedAccessException)
+                        {
+                            return 0;
+                        }
+                    });
+            }
+            catch (IOException)
+            {
+                return 0;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return 0;
+            }
+        }
     }
 
     private static string ExtractShellBody(
