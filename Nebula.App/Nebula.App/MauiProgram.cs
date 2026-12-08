@@ -27,6 +27,7 @@ using Nebula.Core.Capabilities;
 using Nebula.Core.Computer;
 using Nebula.Core.Credentials;
 using Nebula.Core.Integrations;
+using Nebula.Core.Web;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Habitat;
@@ -514,7 +515,9 @@ public static class MauiProgram
     pageFetcher: provider.GetService<IPageFetcher>(),
     contentExtractor: provider.GetService<IContentExtractor>(),
     webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
-    webResearchOptions: provider.GetService<WebResearchOptions>()));
+    webResearchOptions: provider.GetService<WebResearchOptions>(),
+    webRequestService: provider.GetService<INebulaWebRequestService>(),
+    calendarConnector: provider.GetService<ICalendarConnector>()));
         builder.Services.AddScoped<IManager>(provider => new Manager(
             provider.GetRequiredService<ILlamaClient>(),
             provider.GetRequiredService<IShellExecutor>(),

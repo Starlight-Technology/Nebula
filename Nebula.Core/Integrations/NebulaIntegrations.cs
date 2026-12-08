@@ -30,6 +30,13 @@ public sealed record NebulaCalendarEventRequest(
 /// Opt-in local calendar connector. It has no external network access and can be
 /// revoked by disabling the connector or removing its scopes.
 /// </summary>
+public enum NebulaCalendarAction
+{
+    List = 0,
+    Create = 1,
+    Delete = 2
+}
+
 public interface ICalendarConnector
 {
     bool Enabled { get; }

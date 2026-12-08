@@ -15,7 +15,9 @@ public enum OperationKind
     ProjectScaffold,
     PlannedPatch,
     Migration,
-    Unknown
+    Unknown,
+    WebRequest,
+    Calendar
 }
 
 public sealed class AgentStep

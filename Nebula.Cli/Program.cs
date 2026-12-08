@@ -29,6 +29,7 @@ using Nebula.Core.Capabilities;
 using Nebula.Core.Computer;
 using Nebula.Core.Credentials;
 using Nebula.Core.Integrations;
+using Nebula.Core.Web;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Core.Projects;
@@ -483,7 +484,9 @@ services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner(
     pageFetcher: provider.GetService<IPageFetcher>(),
     contentExtractor: provider.GetService<IContentExtractor>(),
     webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
-    webResearchOptions: provider.GetService<WebResearchOptions>()));
+    webResearchOptions: provider.GetService<WebResearchOptions>(),
+    webRequestService: provider.GetService<INebulaWebRequestService>(),
+    calendarConnector: provider.GetService<ICalendarConnector>()));
 
 if (autonomyWorkerMode)
 {

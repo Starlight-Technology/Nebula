@@ -165,6 +165,50 @@ public sealed class AgentToolAction
 
     public int? MaxResults { get; set; }
 
+    /// <summary>
+    /// Approval-gated HTTP write method for the browser tool.
+    /// </summary>
+    public Nebula.Core.Web.NebulaWebRequestMethod? WebMethod { get; set; }
+
+    /// <summary>
+    /// Approval-gated HTTP request body for the browser tool.
+    /// </summary>
+    public string? WebBody { get; set; }
+
+    /// <summary>
+    /// Request content type for the browser tool.
+    /// </summary>
+    public string? WebContentType { get; set; }
+
+    /// <summary>
+    /// Optional workspace file uploaded by the browser tool.
+    /// </summary>
+    public string? WebUploadPath { get; set; }
+
+    /// <summary>
+    /// Multipart field name used for the uploaded file.
+    /// </summary>
+    public string? WebUploadFieldName { get; set; }
+
+    /// <summary>
+    /// Calendar action for the calendar tool.
+    /// </summary>
+    public Nebula.Core.Integrations.NebulaCalendarAction? CalendarAction { get; set; }
+
+    public string? CalendarTitle { get; set; }
+
+    public string? CalendarDescription { get; set; }
+
+    public string? CalendarLocation { get; set; }
+
+    public DateTimeOffset? CalendarStartsAt { get; set; }
+
+    public DateTimeOffset? CalendarEndsAt { get; set; }
+
+    public bool CalendarAllDay { get; set; }
+
+    public Guid? CalendarEventId { get; set; }
+
     public string? TemplateId { get; set; }
 
     public IReadOnlyList<PlannedPatchFile>? PlannedFiles { get; set; }

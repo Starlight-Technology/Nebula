@@ -1,0 +1,255 @@
+@page "/capabilities"
+@using Nebula.Core.Capabilities
+@using Nebula.Core.Integrations
+@inject INebulaCapabilityCatalog CapabilityCatalog
+@inject ICalendarConnector CalendarConnector
+@inject NebulaWorkspaceState WorkspaceState
+
+<CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
+    <section class="nebula-screen-header">
+        <div>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaBadge Content="Capacidades" Variant="CoronaBadgeVariant.Soft" />
+                <CoronaBadge Content="@($"{capabilities.Count} disponiveis")"
+                             Variant="CoronaBadgeVariant.Outlined"
+                             Color="CoronaColorSemantic.Primary" />
+            </CoronaStack>
+            <h2>Ferramentas e integracoes</h2>
+            <p>Mesmo catalogo consumido pelo Chat, Habitat e worker. Nenhum segredo e exposto aqui.</p>
+        </div>
+
+        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                      Color="CoronaColorSemantic.Neutral"
+                      Loading="@loading"
+                      OnClick="LoadAsync">
+            Atualizar
+        </CoronaButton>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(feedback))
+    {
+        <div class="nebula-doctor-feedback">
+            <strong>@feedback</strong>
+        </div>
+    }
+
+    <div class="nebula-doctor-grid">
+        @foreach (var capability in capabilities)
+        {
+            <CoronaCard Class="nebula-doctor-card">
+                <div class="nebula-doctor-card__header">
+                    <div>
+                        <p class="nebula-kicker">@capability.Kind</p>
+                        <h3>@capability.Name</h3>
+                    </div>
+                    <CoronaBadge Content="@(capability.Enabled ? "Ativa" : "Desligada")"
+                                 Variant="CoronaBadgeVariant.Soft"
+                                 Color="@(capability.Enabled ? CoronaColorSemantic.Success : CoronaColorSemantic.Neutral)" />
+                </div>
+                <p>@capability.Description</p>
+                <p>
+                    <small>@capability.Id · @capability.Provenance</small>
+                </p>
+                @if (capability.RequiresApproval)
+                {
+                    <CoronaBadge Content="Exige aprovacao" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Warning" />
+                }
+                @if (capability.Scopes.Count > 0)
+                {
+                    <p><small>Escopos: @string.Join(", ", capability.Scopes)</small></p>
+                }
+            </CoronaCard>
+        }
+    </div>
+
+    <CoronaCard>
+        <div class="nebula-doctor-card__header">
+            <div>
+                <p class="nebula-kicker">Integracao local</p>
+                <h3>Calendario</h3>
+            </div>
+            <CoronaBadge Content="@(CalendarConnector.Enabled ? "Habilitado" : "Desabilitado")"
+                         Variant="CoronaBadgeVariant.Soft"
+                         Color="@(CalendarConnector.Enabled ? CoronaColorSemantic.Success : CoronaColorSemantic.Neutral)" />
+        </div>
+
+        @if (!CalendarConnector.Enabled)
+        {
+            <p>Ative <code>Nebula:Integrations:Calendar:Enabled</code> para usar o calendario local.</p>
+        }
+        else
+        {
+            <p>Escopos: @string.Join(", ", CalendarConnector.GrantedScopes)</p>
+
+            <div class="nebula-form-grid">
+                <label>Titulo <input @bind="title" maxlength="200" /></label>
+                <label>Inicio <input type="datetime-local" @bind="startsAt" /></label>
+                <label>Fim <input type="datetime-local" @bind="endsAt" /></label>
+                <label>Local <input @bind="location" maxlength="256" /></label>
+                <label class="nebula-form-grid__wide">Descricao <input @bind="description" maxlength="4000" /></label>
+                <label><input type="checkbox" @bind="allDay" /> Dia inteiro</label>
+            </div>
+
+            <CoronaButton Variant="CoronaButtonVariant.Filled"
+                          Color="CoronaColorSemantic.Primary"
+                          Disabled="@busy"
+                          Loading="@busy"
+                          OnClick="CreateEventAsync">
+                Criar evento
+            </CoronaButton>
+
+            <h4>Proximos eventos</h4>
+            @if (events.Count == 0)
+            {
+                <p>Nenhum evento no periodo.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var calendarEvent in events)
+                    {
+                        <li>
+                            <strong>@calendarEvent.Title</strong>
+                            — @calendarEvent.StartsAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                            @if (!string.IsNullOrWhiteSpace(calendarEvent.Location))
+                            {
+                                <span> · @calendarEvent.Location</span>
+                            }
+                            <CoronaButton Size="CoronaComponentSize.Small"
+                                          Variant="CoronaButtonVariant.Outlined"
+                                          Color="@(pendingDeleteId == calendarEvent.Id ? CoronaColorSemantic.Danger : CoronaColorSemantic.Neutral)"
+                                          Disabled="@busy"
+                                          OnClick="() => DeleteEventAsync(calendarEvent.Id)">
+                                @(pendingDeleteId == calendarEvent.Id ? "Confirmar" : "Apagar")
+                            </CoronaButton>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    </CoronaCard>
+</CoronaContainer>
+
+@code {
+    private IReadOnlyList<NebulaCapability> capabilities = [];
+    private IReadOnlyList<NebulaCalendarEvent> events = [];
+    private bool loading;
+    private bool busy;
+    private string? feedback;
+    private string title = string.Empty;
+    private string? description;
+    private string? location;
+    private DateTime startsAt = DateTime.Today.AddDays(1).AddHours(9);
+    private DateTime endsAt = DateTime.Today.AddDays(1).AddHours(10);
+    private bool allDay;
+    private Guid? pendingDeleteId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await WorkspaceState.EnsureSettingsLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        feedback = null;
+        try
+        {
+            var userId = WorkspaceState.UserMemoryUserId;
+            capabilities = await CapabilityCatalog.ListAsync(
+                userId,
+                WorkspaceState.ResolvedWorkspace.Root);
+            if (CalendarConnector.Enabled &&
+                CalendarConnector.GrantedScopes.Contains(
+                    NebulaCalendarOptions.ReadScope,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                var from = DateTimeOffset.UtcNow;
+                events = await CalendarConnector.ListAsync(
+                    userId,
+                    from,
+                    from.AddDays(90));
+            }
+            else
+            {
+                events = [];
+            }
+        }
+        catch (Exception ex)
+        {
+            feedback = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task CreateEventAsync()
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            feedback = "Informe um titulo para o evento.";
+            return;
+        }
+
+        busy = true;
+        feedback = null;
+        try
+        {
+            var start = new DateTimeOffset(startsAt);
+            var end = new DateTimeOffset(endsAt);
+            await CalendarConnector.CreateAsync(
+                WorkspaceState.UserMemoryUserId,
+                new NebulaCalendarEventRequest(
+                    title.Trim(),
+                    start,
+                    end,
+                    string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                    allDay,
+                    string.IsNullOrWhiteSpace(location) ? null : location.Trim()));
+            title = string.Empty;
+            description = null;
+            location = null;
+            pendingDeleteId = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteEventAsync(Guid eventId)
+    {
+        if (pendingDeleteId != eventId)
+        {
+            pendingDeleteId = eventId;
+            return;
+        }
+
+        busy = true;
+        feedback = null;
+        try
+        {
+            await CalendarConnector.DeleteAsync(
+                WorkspaceState.UserMemoryUserId,
+                eventId);
+            pendingDeleteId = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

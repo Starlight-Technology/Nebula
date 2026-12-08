@@ -148,6 +148,8 @@ public sealed class ResultValidator(
             OperationKind.ProjectScaffold => $"ProjectScaffold: {action.TemplateId} at {action.TargetPath}",
             OperationKind.PlannedPatch => $"PlannedPatch: {action.PlannedFiles?.Count ?? 0} files at {action.TargetPath}",
             OperationKind.Migration => $"Migration: {action.MigrationAction} {action.MigrationName} ({action.MigrationFramework}) at {action.TargetPath}",
+            OperationKind.WebRequest => $"WebRequest: {action.WebMethod} {action.Url}",
+            OperationKind.Calendar => $"Calendar: {action.CalendarAction} {action.CalendarTitle ?? action.CalendarEventId?.ToString()}",
             _ => $"Unknown: {action.Command}"
         };
     }

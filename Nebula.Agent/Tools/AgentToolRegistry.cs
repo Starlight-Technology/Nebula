@@ -183,6 +183,62 @@ public sealed class AgentToolRegistry : IAgentToolRegistry
                 "The tool is read-only (GET/search); forms, uploads, purchases, publication and data submission are not supported."
             ]),
         new(
+            "browser",
+            "Submit an approval-gated HTTP form, upload, publication or data-submission request.",
+            OperationKind.WebRequest,
+            AgentToolExecutionKind.Operation,
+            [
+                new(
+                    "method",
+                    "HTTP write method: Post, Put, Patch or Delete.",
+                    true,
+                    AgentToolParameterType.Enum,
+                    ["Post", "Put", "Patch", "Delete"]),
+                new("url", "Absolute public HTTP/HTTPS endpoint.", true, AgentToolParameterType.String),
+                new("body", "Optional request body.", false, AgentToolParameterType.String),
+                new("contentType", "Optional body content type.", false, AgentToolParameterType.String),
+                new("uploadPath", "Optional workspace file for a multipart upload.", false, AgentToolParameterType.Path),
+                new("uploadFieldName", "Optional multipart field name for the upload.", false, AgentToolParameterType.String)
+            ],
+            ReadOnly: false,
+            Risk: AgentToolRisk.High,
+            IsIdempotent: false,
+            Preconditions:
+            [
+                "Every call requires explicit manual approval; auto-approval and allowlists never apply.",
+                "Only public HTTP/HTTPS hosts are allowed; redirects are not followed.",
+                "Uploads are limited to one non-sensitive file inside the workspace.",
+                "The request body is shown for review; never include secrets."
+            ]),
+        new(
+            "calendar",
+            "List, create or delete local calendar events granted by explicit scopes.",
+            OperationKind.Calendar,
+            AgentToolExecutionKind.Operation,
+            [
+                new(
+                    "calendarAction",
+                    "List, Create or Delete.",
+                    true,
+                    AgentToolParameterType.Enum,
+                    ["List", "Create", "Delete"]),
+                new("title", "Event title for Create.", false, AgentToolParameterType.String),
+                new("startsAt", "Event start as ISO-8601 for Create.", false, AgentToolParameterType.String),
+                new("endsAt", "Event end as ISO-8601 for Create.", false, AgentToolParameterType.String),
+                new("description", "Optional event description.", false, AgentToolParameterType.String),
+                new("location", "Optional event location.", false, AgentToolParameterType.String),
+                new("allDay", "Whether the event is all-day.", false, AgentToolParameterType.Boolean),
+                new("eventId", "Event id for Delete.", false, AgentToolParameterType.String)
+            ],
+            ReadOnly: false,
+            Risk: AgentToolRisk.Medium,
+            IsIdempotent: false,
+            Preconditions:
+            [
+                "The local calendar connector must be enabled with the matching scope.",
+                "Create and Delete always require explicit manual approval."
+            ]),
+        new(
             "glob",
             "Find files by glob pattern inside the workspace.",
             OperationKind.FileRead,

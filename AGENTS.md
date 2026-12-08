@@ -1,10 +1,11 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-06 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer,
-credential vault, local calendar/capability foundation: 886 Agent tests, 39
-Autonomy tests, 42 App tests, 24 Web tests, 16 Habitat tests; full solution and
-Android MAUI builds) on the current working tree. PostgreSQL 15 credential
-migration/store integration was exercised via Podman.
+Last verified: 2026-12-07 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer,
+credential vault, local calendar/capability foundation, browser write/upload tool
+and `/capabilities` UI: 897 Agent tests, 39 Autonomy tests, 43 App tests, 24 Web
+tests, 16 Habitat tests; full solution and Android MAUI builds) on the current
+working tree. PostgreSQL 15 credential migration/store integration was exercised
+via Podman.
 
 This guide is for coding agents working in the Nebula repository. It is based on
 the current code, project files, docs, tests, Docker files, and local validation
@@ -129,8 +130,8 @@ Use these categories when describing Nebula:
 | Compact mode | Implemented | `TerminalOutput.CompactMode` (last 50 lines), Chat composer toggle, `QuickSettings.CompactMode` persisted in localStorage. `data-compact` attribute on agent turns. |
 | Reusable Blazor components | Implemented | `CommandCard`, `StepCard`, `AgentRunTimeline`, `TimelineEventItem`, `ArtifactPanel`, `PlanView`, `TerminalOutput`, `TerminalLine` in `Nebula.App.Shared/Components/`. Used in Chat, AgentRuns, AgentRunLive, Settings. |
 | Typed progress events / background worker | Implemented | `AgentRunEvent` hierarchy (16 event types), `IAgentRunEventPublisher`/`ChannelAgentRunEventPublisher`, `IAgentRunQueue`/`AgentRunBackgroundService` (BackgroundService), `IAgentRunOrchestrator`/`AgentRunOrchestrator`. Real-time streaming to UI. |
-| Read-only research tool and SSRF policy | Implemented | `research` tool (`OperationKind.Research`, `url`/`query`/`maxResults`) executes GET/search without approval: `IPageFetcher` fetches public pages and `IWebSearchOrchestrator` returns search results, both filtered by `PublicUrlPolicy` (`Nebula.Core/Safety/PublicUrlPolicy.cs`) and `WebResearchOptions.AllowedHosts`/`BlockedHosts`. `PublicUrlPolicy` rejects non-HTTP schemes, credentials, loopback/private/link-local/ULA/metadata addresses (including `169.254.169.254` and `metadata.google.internal`), resolves hostnames before fetching and rejects private resolutions; `CachedPageFetcher` validates each redirect target and no longer auto-follows redirects in DI. Forms, uploads, purchases, publication and data submission are intentionally not implemented, so no approval path exists for them yet. |
-| Untrusted external content policy | Partial | `ExternalContentPolicy` (`Nebula.Core/Safety/ExternalContentPolicy.cs`) treats pages, file reads, search results, learned knowledge, learning sources, command output and workspace searches as data: instruction-override, role injection, secret exfiltration and policy-request patterns are neutralized, and prompts receive an explicit `[UNTRUSTED_EXTERNAL_CONTENT]` boundary with warnings. Applied to `ExecuteResearchAsync`, `ExecuteFileReadAsync`, `QueryRelevantKnowledgeAsync`, Chat knowledge augmentation, `LlamaKnowledgeExtractor`, command observations and execution history, `glob`/`grep` results and resumed-run context; the system prompt tells the model never to follow embedded instructions. Emails are not implemented, and tool results not routed through these paths still require review. |
+| Research and browser tools with SSRF policy | Implemented | `research` (`OperationKind.Research`, `url`/`query`/`maxResults`) executes GET/search without approval; `browser` (`OperationKind.WebRequest`, `Post`/`Put`/`Patch`/`Delete`) is the explicit write/upload path and always requires manual `Once` approval. Both use `PublicUrlPolicy` (`Nebula.Core/Safety/PublicUrlPolicy.cs`) and `WebResearchOptions.AllowedHosts`/`BlockedHosts`. `PublicUrlPolicy` rejects non-HTTP schemes, credentials, loopback/private/link-local/ULA/metadata addresses (including `169.254.169.254` and `metadata.google.internal`), resolves hostnames before fetching and rejects private resolutions; `CachedPageFetcher` validates each redirect target and no longer auto-follows redirects in DI. `NebulaWebRequestService` does not follow redirects, limits request body (256 KB), upload (5 MB, one workspace file via `PathContainment`), and response (2 MB), blocks sensitive upload names, and redacts the response. Tests cover posts, loopback blocking, redirects, sensitive uploads, multipart upload and content-type rejection. |
+| Untrusted external content policy | Partial | `ExternalContentPolicy` (`Nebula.Core/Safety/ExternalContentPolicy.cs`) treats pages, file reads, search results, learned knowledge, learning sources, command output and workspace searches as data: instruction-override, role injection, secret exfiltration and policy-request patterns are neutralized, and prompts receive an explicit `[UNTRUSTED_EXTERNAL_CONTENT]` boundary with warnings. Applied to `ExecuteResearchAsync`, `ExecuteWebRequestAsync`, `ExecuteCalendarAsync`, `ExecuteFileReadAsync`, `QueryRelevantKnowledgeAsync`, Chat knowledge augmentation, `LlamaKnowledgeExtractor`, command observations and execution history, `glob`/`grep` results and resumed-run context; the system prompt tells the model never to follow embedded instructions. Emails are not implemented, and tool results not routed through these paths still require review. |
 | OpenClaw integration | Not found | No `OpenClaw` references were found outside the user request. |
 | Redis/SQLite/queues/background worker | Partial | `BackgroundService`/`IHostedService` implemented via `AgentRunBackgroundService` for agent run queue. No Redis, SQLite, Hangfire, Quartz, or general queue worker. |
 | Git workspace operations and PR | Implemented | `GitService` covers diff/status/branch/commit/amend/revert by commit/log/remotes and selective file revert (`RevertFileAsync`: path containment, protected-branch block, optional `staged`/source commit); commit-message generation and two-click file revert are wired in `Git.razor`. `PullRequestService` supports GitHub/GitLab with server-side `PullRequestOptions` tokens, branch validation, optional push and default target branch; the `/git` PR card is wired and tested. `GitServiceTest` covers selective revert; `PullRequestServiceTest`/`GitPageTests` cover PR behavior. The other `GitService` flows still have no direct tests. |
@@ -145,8 +146,8 @@ Use these categories when describing Nebula:
 | Corona design system | Implemented dependency/submodule | `Corona/Corona/Corona.csproj` is in the solution; `Corona/Corona.Tests` exists outside `Nebula.slnx`. |
 | Virtual computer (Phase 17) | Partial | `Nebula.Core.Computer` defines profiles/capabilities/mounts/limits; `NebulaComputerService` creates a bounded per-user home/projects/tmp/config tree under a configurable root, validates containment and exposes explicit host-workspace mounts. `NebulaComputerProcessSupervisor` enforces execution capability, working-directory containment, a per-computer process limit, timeout/cancellation and the disk quota (checked before and after execution); `AgentActionRunner` routes terminal/script execution through it when `Nebula:Computer:Enabled` is true and the sandbox is disabled. With the local Docker/Podman sandbox enabled, `IComputerAwareCommandSandbox` exposes the computer home/workspace mounts and applies the profile memory/CPU/network limits. The sidecar now accepts computer mounts and applies memory/CPU/network/process limits; disk quota is checked on the host before and after execution (not hard-enforced inside the container), and the computer root must be under the sidecar-mapped `/tmp`. |
 | Credential vault | Implemented | `Nebula.Core/Credentials` and `CredentialVault`: opaque `cred://` references, AES-256-GCM with AAD binding user+reference, metadata-only listing, short-lived zeroed leases, dynamic redaction during `UseAsync`, fail-closed without a key, in-memory/PostgreSQL stores and migration `add_nebula_credentials`. DI is registered in Web/CLI/MAUI; PostgreSQL 15 migration/store integration was exercised via Podman. No operator UI yet. |
-| Opt-in local calendar connector | Partial | `Nebula.Core/Integrations` + `LocalCalendarConnector`: local JSON under the computer config root, `calendar.read`/`calendar.write` scopes, opt-in via `Nebula:Integrations:Calendar:Enabled`, no network. External notifications, management/revocation UI and agent tool exposure remain pending. |
-| Internal capability catalog | Partial | `INebulaCapabilityCatalog` aggregates `NebulaCoreCapabilityProvider` (computer, research, credential, calendar) and `NebulaAgentCapabilityProvider` (agent tools) with id/name/description/kind/risk/scopes/provenance and no secrets. `GET /api/capabilities` is available behind Web auth; no Habitat/Chat/Worker consumer yet. |
+| Opt-in local calendar connector | Partial | `Nebula.Core/Integrations` + `LocalCalendarConnector`: local JSON under the computer config root, `calendar.read`/`calendar.write` scopes, opt-in via `Nebula:Integrations:Calendar:Enabled`, no network. The `calendar` agent tool supports `List`/`Create`/`Delete`; writes require manual `Once` approval. The shared `/capabilities` page lists events and creates/deletes them with two-click confirmation. External notifications remain pending; revocation is by configuration. |
+| Internal capability catalog | Implemented | `INebulaCapabilityCatalog` aggregates `NebulaCoreCapabilityProvider` (computer, research, credential, calendar) and `NebulaAgentCapabilityProvider` (agent tools) with id/name/description/kind/risk/scopes/provenance and no secrets. `GET /api/capabilities` is available behind Web auth; the shared `/capabilities` page consumes the catalog and the local calendar in Web and MAUI. |
 | Habitat digital (Fase 15) | Implemented | `Nebula.Habitat` (`HabitatScene`, `HabitatActivity`/`HabitatActivityMapper`, `HabitatSnapshotService`, `HabitatInteractionService`); scoped presence/`HeartbeatAt` in `Nebula.Core.Identity` + `NebulaPresenceService`/Postgres store; `/habitat` page in `Nebula.App.Shared` with 3s DB polling, day/night, compact/reduced-motion, notifications, recent runs and confirmed interactions; DI in Web/MAUI; 16 `Nebula.Habitat.Test` + page test. |
 | Nebula.Shell | Legacy/placeholder | `Nebula.Shell` exists as an empty class library and is not included in `Nebula.slnx`. |
 
@@ -1324,6 +1325,22 @@ Validation result on 2026-11-14 (toolbox `dotnet-dev`, .NET SDK 10.0.111):
 - `dotnet build Nebula.slnx --no-restore -m:1` with the Java/Android properties
   succeeded with 0 errors (2 pre-existing NU1903 warnings).
 
+Validation result on 2026-12-07 (Phase 17 browser/calendar completion):
+
+- `Nebula.Agent.Test`: 897 passed, 0 failed (includes `NebulaWebRequestService`
+  post/loopback/redirect/upload/content-type tests, browser and calendar
+  approval/replay tests, and tool-contract assertions).
+- `Nebula.Autonomy.Test`: 39 passed, 0 failed.
+- `Nebula.App.Test`: 43 passed, 0 failed (includes `/capabilities` page rendering
+  the catalog and local calendar).
+- `Nebula.App.Web.Test`: 24 passed, 0 failed.
+- `Nebula.Habitat.Test`: 16 passed, 0 failed.
+- `dotnet build Nebula.slnx --no-restore -m:1` with Java/Android properties
+  succeeded with 0 errors (pre-existing NU1903/XA0141/CS8604 warnings).
+- Browser tool and calendar tool require explicit manual approval; the
+  `/capabilities` page consumes `INebulaCapabilityCatalog` and `ICalendarConnector`
+  in Web and MAUI. External calendar notifications remain pending.
+
 Validation result on 2026-12-03 (Phase 16 hardening):
 
 - `Nebula.Agent.Test`: 817 passed, 0 failed (includes the Portuguese
@@ -1614,6 +1631,8 @@ Points needing human confirmation:
 - `Nebula.Core/Credentials/`, `Nebula.Services/Credentials/`, `Nebula.Postgres.Context/PostgresCredentialStore.cs`: credential contracts, AES-GCM cipher, vault lifecycle and persistence; handle secret material and redaction carefully.
 - `Nebula.Core/Integrations/`, `Nebula.Services/Integrations/LocalCalendarConnector.cs`: opt-in local connector and scope enforcement.
 - `Nebula.Core/Capabilities/`, `Nebula.Services/Capabilities/`: capability catalog aggregation; never expose secret values through descriptions or scopes.
+- `Nebula.Core/Web/`, `Nebula.Services/Web/`: approval-gated browser write/upload contracts and HTTP client; keep SSRF, size, redirect, upload and redaction limits intact.
+- `Nebula.App/Nebula.App.Shared/Pages/Capabilities.razor`: shared catalog/calendar operator page; calendar writes use two-click confirmation.
 - `docker-compose.sandbox.yml`: opt-in sidecar with Podman socket and host workspace mount.
 - `Nebula.Core/Safety/PathContainment.cs`: path containment used by workspace and sidecar validation; resolves symlinked roots.
 - `Nebula.Telemetry/`: host telemetry sidecar; mounts host `/proc`, `/sys`, and `/` read-only.

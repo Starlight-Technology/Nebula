@@ -843,7 +843,21 @@ public sealed class NebulaWorkspaceState(
                 MigrationFramework = command.MigrationFramework,
                 MigrationName = command.MigrationName,
                 MigrationContext = command.MigrationContext,
-                MigrationDryRun = command.MigrationDryRun
+                MigrationDryRun = command.MigrationDryRun,
+                WebMethod = command.WebMethod,
+                WebUrl = command.WebUrl,
+                WebBody = command.WebBody,
+                WebContentType = command.WebContentType,
+                WebUploadPath = command.WebUploadPath,
+                WebUploadFieldName = command.WebUploadFieldName,
+                CalendarAction = command.CalendarAction,
+                CalendarTitle = command.CalendarTitle,
+                CalendarDescription = command.CalendarDescription,
+                CalendarLocation = command.CalendarLocation,
+                CalendarStartsAt = command.CalendarStartsAt,
+                CalendarEndsAt = command.CalendarEndsAt,
+                CalendarAllDay = command.CalendarAllDay,
+                CalendarEventId = command.CalendarEventId
             };
 
         var turn = new ConversationEntryViewModel
@@ -865,7 +879,8 @@ public sealed class NebulaWorkspaceState(
         var turnCancellationSource = new CancellationTokenSource();
         activeTurnCancellationSource = turnCancellationSource;
 
-        var scope = command.OperationKind == OperationKind.Migration
+        var scope = command.OperationKind is
+            OperationKind.Migration or OperationKind.WebRequest or OperationKind.Calendar
             ? ApprovalScope.Once
             : SelectedApprovalScope;
         _ = CompleteApprovedCommandTurnAsync(
@@ -1941,7 +1956,9 @@ public sealed class NebulaWorkspaceState(
                    OperationKind.ScriptContent or
                    OperationKind.PlannedPatch or
                    OperationKind.ProjectScaffold or
-                   OperationKind.Migration) &&
+                   OperationKind.Migration or
+                   OperationKind.WebRequest or
+                   OperationKind.Calendar) &&
                !string.IsNullOrWhiteSpace(command.Run);
     }
 

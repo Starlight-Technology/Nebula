@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Nebula.Core.Learning;
+using Nebula.Core.Web;
+using Nebula.Services.Web;
 
 namespace Nebula.Services.Learning;
 
@@ -37,6 +39,13 @@ public static class WebResearchServiceCollectionExtensions
                 AllowAutoRedirect = false
             });
         services.AddHttpClient<BraveWebResearchService>();
+        services.AddHttpClient<NebulaWebRequestService>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            });
+        services.AddTransient<INebulaWebRequestService>(provider =>
+            provider.GetRequiredService<NebulaWebRequestService>());
         services.AddHttpClient<FreeTextSearchProvider>();
         services.AddScoped<FreeTextSearchOptions>();
         services.AddScoped<IWebSearchOrchestrator>(provider =>

@@ -9,11 +9,13 @@ using Nebula.Core.Commands;
 using Nebula.Core.Computer;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
+using Nebula.Core.Integrations;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
 using Nebula.Core.Projects;
 using Nebula.Core.Safety;
+using Nebula.Core.Web;
 using Nebula.Llama.Client;
 using Nebula.Runner;
 using Nebula.Services.Learning;
@@ -3298,6 +3300,128 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task run_async_requires_manual_approval_for_browser_write()
+    {
+        using var workspace = new TempTestWorkspace();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Submitting a form needs approval.",
+                "Submit the form",
+                OperationKind.WebRequest,
+                tool: "browser",
+                webMethod: NebulaWebRequestMethod.Post,
+                url: "https://1.1.1.1/submit",
+                webBody: "name=nebula",
+                webContentType: "application/x-www-form-urlencoded")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        var webService = new RecordingWebRequestService();
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            webRequestService: webService).RunAsync(
+            CreateRequest("Submit the form.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.AwaitingApproval, result.ActionStatus);
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.OperationKind == OperationKind.WebRequest);
+        Assert.Contains("requires approval", command.Notes, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, webService.CallCount);
+    }
+
+    [Fact]
+    public async Task run_approved_browser_write_without_llm()
+    {
+        using var workspace = new TempTestWorkspace();
+        var webService = new RecordingWebRequestService();
+        var request = CreateRequest("Submit the form.", workspace.Path);
+        request.ApprovedAction = new AgentApprovedAction
+        {
+            Objective = "Submit the form",
+            Command = "browser POST \"https://1.1.1.1/submit\"",
+            OperationKind = OperationKind.WebRequest,
+            WebMethod = NebulaWebRequestMethod.Post,
+            WebUrl = "https://1.1.1.1/submit",
+            WebBody = "name=nebula",
+            WebContentType = "application/x-www-form-urlencoded"
+        };
+
+        var result = await CreateRunner(
+            CreateLlamaClientMock(),
+            webRequestService: webService).RunAsync(request, progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(1, webService.CallCount);
+        Assert.Contains("HTTP 201", result.Response);
+    }
+
+    [Fact]
+    public async Task run_async_requires_manual_approval_for_calendar_create()
+    {
+        using var workspace = new TempTestWorkspace();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Creating an event needs approval.",
+                "Create the event",
+                OperationKind.Calendar,
+                tool: "calendar",
+                calendarAction: NebulaCalendarAction.Create,
+                calendarTitle: "Review",
+                calendarStartsAt: DateTimeOffset.Parse("2026-12-10T10:00:00Z"),
+                calendarEndsAt: DateTimeOffset.Parse("2026-12-10T11:00:00Z"))
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        var calendar = new RecordingCalendarConnector();
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            calendarConnector: calendar).RunAsync(
+            CreateRequest("Create a calendar event.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.AwaitingApproval, result.ActionStatus);
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.OperationKind == OperationKind.Calendar);
+        Assert.Contains("requires approval", command.Notes, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, calendar.CreateCount);
+    }
+
+    [Fact]
+    public async Task run_approved_calendar_create_without_llm()
+    {
+        using var workspace = new TempTestWorkspace();
+        var calendar = new RecordingCalendarConnector();
+        var start = DateTimeOffset.Parse("2026-12-10T10:00:00Z");
+        var end = DateTimeOffset.Parse("2026-12-10T11:00:00Z");
+        var request = CreateRequest("Create a calendar event.", workspace.Path);
+        request.ApprovedAction = new AgentApprovedAction
+        {
+            Objective = "Create the event",
+            Command = "calendar Create \"Review\"",
+            OperationKind = OperationKind.Calendar,
+            CalendarAction = NebulaCalendarAction.Create,
+            CalendarTitle = "Review",
+            CalendarStartsAt = start,
+            CalendarEndsAt = end
+        };
+
+        var result = await CreateRunner(
+            CreateLlamaClientMock(),
+            calendarConnector: calendar).RunAsync(request, progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(1, calendar.CreateCount);
+        Assert.Contains("Created calendar event", result.Response);
+    }
+
+    [Fact]
     public async Task run_async_must_request_manual_approval_for_migration_create()
     {
         using var workspace = new TempTestWorkspace();
@@ -5372,7 +5496,9 @@ public sealed class AgentActionRunnerTest
         IPageFetcher? pageFetcher = null,
         IContentExtractor? contentExtractor = null,
         IWebSearchOrchestrator? webSearchOrchestrator = null,
-        WebResearchOptions? webResearchOptions = null)
+        WebResearchOptions? webResearchOptions = null,
+        INebulaWebRequestService? webRequestService = null,
+        ICalendarConnector? calendarConnector = null)
     {
         return new AgentActionRunner(
             llamaClientMock.Object,
@@ -5408,7 +5534,9 @@ public sealed class AgentActionRunnerTest
             pageFetcher: pageFetcher,
             contentExtractor: contentExtractor,
             webSearchOrchestrator: webSearchOrchestrator,
-            webResearchOptions: webResearchOptions);
+            webResearchOptions: webResearchOptions,
+            webRequestService: webRequestService,
+            calendarConnector: calendarConnector);
     }
 
     private static NebulaComputer CreateComputer()
@@ -5655,7 +5783,20 @@ public sealed class AgentActionRunnerTest
         string? include = null,
         int? maxResults = null,
         string? url = null,
-        string? query = null)
+        string? query = null,
+        NebulaWebRequestMethod? webMethod = null,
+        string? webBody = null,
+        string? webContentType = null,
+        string? webUploadPath = null,
+        string? webUploadFieldName = null,
+        NebulaCalendarAction? calendarAction = null,
+        string? calendarTitle = null,
+        string? calendarDescription = null,
+        string? calendarLocation = null,
+        DateTimeOffset? calendarStartsAt = null,
+        DateTimeOffset? calendarEndsAt = null,
+        bool calendarAllDay = false,
+        Guid? calendarEventId = null)
     {
         return JsonSerializer.Serialize(new AgentActionDecision
         {
@@ -5683,9 +5824,89 @@ public sealed class AgentActionRunnerTest
                 MaxResults = maxResults,
                 Url = url,
                 Query = query,
+                WebMethod = webMethod,
+                WebBody = webBody,
+                WebContentType = webContentType,
+                WebUploadPath = webUploadPath,
+                WebUploadFieldName = webUploadFieldName,
+                CalendarAction = calendarAction,
+                CalendarTitle = calendarTitle,
+                CalendarDescription = calendarDescription,
+                CalendarLocation = calendarLocation,
+                CalendarStartsAt = calendarStartsAt,
+                CalendarEndsAt = calendarEndsAt,
+                CalendarAllDay = calendarAllDay,
+                CalendarEventId = calendarEventId,
                 RequiresSafetyReview = true
             }
         });
+    }
+
+    private sealed class RecordingWebRequestService : INebulaWebRequestService
+    {
+        public int CallCount { get; private set; }
+
+        public NebulaWebRequest? LastRequest { get; private set; }
+
+        public Task<NebulaWebResponse> SendAsync(
+            NebulaWebRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            LastRequest = request;
+            return Task.FromResult(
+                new NebulaWebResponse(
+                    201,
+                    "Created",
+                    "application/json",
+                    "{\"ok\":true}",
+                    null));
+        }
+    }
+
+    private sealed class RecordingCalendarConnector : ICalendarConnector
+    {
+        public bool Enabled => true;
+
+        public IReadOnlyList<string> GrantedScopes { get; } =
+            [NebulaCalendarOptions.ReadScope, NebulaCalendarOptions.WriteScope];
+
+        public int CreateCount { get; private set; }
+
+        public NebulaCalendarEventRequest? LastRequest { get; private set; }
+
+        public Task<IReadOnlyList<NebulaCalendarEvent>> ListAsync(
+            string userId,
+            DateTimeOffset from,
+            DateTimeOffset to,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<NebulaCalendarEvent>>([]);
+
+        public Task<NebulaCalendarEvent> CreateAsync(
+            string userId,
+            NebulaCalendarEventRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            CreateCount++;
+            LastRequest = request;
+            return Task.FromResult(
+                new NebulaCalendarEvent(
+                    Guid.NewGuid(),
+                    userId,
+                    request.Title,
+                    request.Description,
+                    request.StartsAt,
+                    request.EndsAt,
+                    request.AllDay,
+                    request.Location,
+                    DateTimeOffset.UtcNow));
+        }
+
+        public Task DeleteAsync(
+            string userId,
+            Guid eventId,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class StubPageFetcher : IPageFetcher

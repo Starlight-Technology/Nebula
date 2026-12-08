@@ -1,4 +1,5 @@
 using Nebula.Agent.Tools;
+using Nebula.Core.Operations;
 
 namespace Nebula.Agent.Test;
 
@@ -52,6 +53,28 @@ public sealed class AgentToolRegistryTest
         Assert.Equal(AgentToolRisk.Critical, migration.Risk);
         Assert.False(migration.IsIdempotent);
         Assert.NotEmpty(migration.EffectivePreconditions);
+    }
+
+    [Fact]
+    public void browser_and_calendar_expose_approval_contracts()
+    {
+        var browser = registry.Find("browser");
+        var calendar = registry.Find("calendar");
+
+        Assert.NotNull(browser);
+        Assert.Equal(OperationKind.WebRequest, browser.OperationKind);
+        Assert.Equal(AgentToolRisk.High, browser.Risk);
+        Assert.False(browser.ReadOnly);
+        Assert.Equal(
+            ["Post", "Put", "Patch", "Delete"],
+            Assert.Single(browser.Parameters, parameter => parameter.Name == "method").AllowedValues);
+
+        Assert.NotNull(calendar);
+        Assert.Equal(OperationKind.Calendar, calendar.OperationKind);
+        Assert.Equal(AgentToolRisk.Medium, calendar.Risk);
+        Assert.Contains(
+            calendar.EffectivePreconditions,
+            item => item.Contains("explicit manual approval", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

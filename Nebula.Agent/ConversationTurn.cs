@@ -122,6 +122,34 @@ public class CommandExecution
 
     public bool MigrationDryRun { get; set; }
 
+    public Nebula.Core.Web.NebulaWebRequestMethod? WebMethod { get; set; }
+
+    public string? WebUrl { get; set; }
+
+    public string? WebBody { get; set; }
+
+    public string? WebContentType { get; set; }
+
+    public string? WebUploadPath { get; set; }
+
+    public string? WebUploadFieldName { get; set; }
+
+    public Nebula.Core.Integrations.NebulaCalendarAction? CalendarAction { get; set; }
+
+    public string? CalendarTitle { get; set; }
+
+    public string? CalendarDescription { get; set; }
+
+    public string? CalendarLocation { get; set; }
+
+    public DateTimeOffset? CalendarStartsAt { get; set; }
+
+    public DateTimeOffset? CalendarEndsAt { get; set; }
+
+    public bool CalendarAllDay { get; set; }
+
+    public Guid? CalendarEventId { get; set; }
+
     public string? ContentHash { get; set; }
 
     public string ClassificationSource { get; set; } = string.Empty;

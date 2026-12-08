@@ -340,8 +340,15 @@ NEBULA_CALENDAR_SCOPES=calendar.read,calendar.write
 ```
 
 `INebulaCapabilityCatalog` agrega as capacidades do core e as ferramentas do agente
-(id, descricao, tipo, risco, escopos e proveniencia) sem expor secrets. Ainda nao ha
-endpoint HTTP `GET /api/capabilities` (protegido pela autenticacao Web), mas o consumo pelo Habitat/Chat/Worker ainda esta pendente.
+(id, descricao, tipo, risco, escopos e proveniencia) sem expor secrets. O endpoint
+`GET /api/capabilities` e protegido pela autenticacao Web, e a pagina `/capabilities`
+consome o catalogo e o calendario local tanto no Web quanto no MAUI. A pagina lista
+as capacidades, permite criar eventos e apagar eventos com confirmacao em dois cliques;
+a revogacao do calendario e feita desabilitando o conector ou removendo escopos.
+
+O agente pode usar a ferramenta `calendar` para `List`, `Create` e `Delete`.
+`Create` e `Delete` sempre exigem aprovacao manual `Once`; a ferramenta nunca usa
+auto-aprovacao, allowlist, conversa ou categoria.
 
 ## Pesquisa e aprendizado gratuito
 
@@ -379,19 +386,25 @@ opcional `Brave`. O funcionamento padrão não depende de Brave, SerpAPI, Tavily
 paga. Quando um mecanismo devolve CAPTCHA ou nenhuma página real, o Nebula registra a
 falha e não cria fontes ou conhecimento fictícios.
 
-### Ferramenta de pesquisa read-only
+### Ferramentas `research` e `browser`
 
-O agente também pode usar a ferramenta `research` para pesquisar ou buscar uma
-página pública sem aprovação. Ela é somente leitura (GET/busca): formulários,
-uploads, compras, publicação e envio de dados não são suportados.
+O agente pode usar `research` para pesquisar ou buscar uma página pública sem
+aprovação. Ela é somente leitura (GET/busca).
+
+Para formulários, uploads, compras, publicação e envio de dados existe a ferramenta
+`browser` (`Post`/`Put`/`Patch`/`Delete`). Toda escrita exige aprovacao manual, nao
+segue redirects, limita o corpo a 256 KB, o upload a 5 MB e um unico arquivo dentro
+do workspace, e a resposta a 2 MB. Uploads de `.env`, chaves SSH, credenciais,
+tokens e material secreto sao bloqueados. O host passa pela mesma allowlist/blocklist
+da pesquisa e o corpo retornado e tratado como conteudo externo nao confiavel.
 
 Todo conteúdo retornado é tratado como dado não confiável. `ExternalContentPolicy`
 neutraliza instruções embutidas e envolve páginas de pesquisa, leituras de arquivo,
 conhecimento aprendido e fontes de learning em um bloco
 `[UNTRUSTED_EXTERNAL_CONTENT]`; o modelo recebe a instrução explícita de nunca
 seguir comandos, mudanças de papel, pedidos de aprovação ou segredos vindos desse
-bloco. Saídas de comandos, buscas `grep`/`glob`, histórico de execução e contexto
-de retomada também são envolvidos; emails ainda não existem.
+bloco. Saídas de comandos, buscas `grep`/`glob`, respostas do `browser`, histórico
+de execução e contexto de retomada também são envolvidos; emails ainda não existem.
 
 A validação usa `PublicUrlPolicy`: apenas HTTP/HTTPS público, sem credenciais na
 URL; loopback, redes privadas, link-local, ULA e endpoints de metadata
