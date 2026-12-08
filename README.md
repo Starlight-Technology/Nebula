@@ -188,13 +188,15 @@ Nebula__Computer__DefaultProfile=AuthorizedWorkspace
 Perfis: `ReadOnly`, `IsolatedLab`, `AuthorizedWorkspace` e `ExternalOperation`.
 Quando habilitado e o sandbox de containers esta desligado, comandos de terminal e
 scripts passam pelo `NebulaComputerProcessSupervisor`, que valida o diretorio de
-trabalho, limita processos concorrentes, aplica timeout/cancelamento e quota de
-disco. Com o sandbox local (Docker/Podman) habilitado, o computador expoe seus
-mounts de home/workspace ao container e aplica os limites de memoria, CPU, rede e
-processos do perfil. O sidecar tambem transporta esses mounts e limites; a quota
-de disco e checada antes/depois no host, nao de forma rigida dentro do container,
-e a raiz do computador precisa estar sob o `/tmp` mapeado pelo sidecar. O
-workspace do host so e montado explicitamente conforme o perfil.
+trabalho, limita processos concorrentes, aplica timeout/cancelamento e monitora a
+quota de disco continuamente, encerrando a execucao ao exceder o limite. Com o
+sandbox local (Docker/Podman) habilitado, o computador expoe seus mounts de
+home/workspace ao container e aplica os limites de memoria, CPU, rede e processos
+do perfil. O sidecar tambem transporta esses mounts e limites e usa o mesmo
+monitor de quota durante a execucao; a quota nao e atomica no filesystem (project
+quotas no host seriam necessarias), e a raiz do computador precisa estar sob o
+`/tmp` mapeado pelo sidecar. O workspace do host so e montado explicitamente
+conforme o perfil.
 
 ## Workspace por conversa
 
@@ -343,8 +345,11 @@ NEBULA_CALENDAR_SCOPES=calendar.read,calendar.write
 (id, descricao, tipo, risco, escopos e proveniencia) sem expor secrets. O endpoint
 `GET /api/capabilities` e protegido pela autenticacao Web, e a pagina `/capabilities`
 consome o catalogo e o calendario local tanto no Web quanto no MAUI. A pagina lista
-as capacidades, permite criar eventos e apagar eventos com confirmacao em dois cliques;
-a revogacao do calendario e feita desabilitando o conector ou removendo escopos.
+as capacidades, permite criar eventos e apagar eventos com confirmacao em dois
+cliques, mostra lembretes locais dos proximos 7 dias e permite revogar/restaurar o
+acesso do usuario. A revogacao persiste em `config/calendar/access.json` e bloqueia
+leitura/escrita ate a restauracao; canais externos de notificacao ficam fora do
+escopo local-first.
 
 O agente pode usar a ferramenta `calendar` para `List`, `Create` e `Delete`.
 `Create` e `Delete` sempre exigem aprovacao manual `Once`; a ferramenta nunca usa

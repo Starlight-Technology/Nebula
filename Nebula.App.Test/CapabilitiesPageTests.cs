@@ -47,6 +47,11 @@ public sealed class CapabilitiesPageTests : HomePageTestContext
         calendar.SetupGet(connector => connector.GrantedScopes)
             .Returns([NebulaCalendarOptions.ReadScope, NebulaCalendarOptions.WriteScope]);
         calendar
+            .Setup(connector => connector.GetAccessAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NebulaCalendarAccessState(false));
+        calendar
             .Setup(connector => connector.ListAsync(
                 It.IsAny<string>(),
                 It.IsAny<DateTimeOffset>(),
@@ -75,6 +80,52 @@ public sealed class CapabilitiesPageTests : HomePageTestContext
             Assert.Contains("Exige aprovacao", component.Markup);
             Assert.Contains("Reuniao", component.Markup);
             Assert.Contains("Sala 1", component.Markup);
+            Assert.Contains("Lembretes locais", component.Markup);
+            Assert.Contains("Revogar acesso", component.Markup);
+        });
+    }
+
+    [Fact]
+    public void capabilities_page_shows_restore_when_calendar_is_revoked()
+    {
+        var manager = new Mock<Nebula.Agent.IManager>().Object;
+        var llama = new Mock<Nebula.Llama.Client.ILlamaClient>();
+        llama.SetupGet(client => client.SelectedModel).Returns("test-model");
+        llama.Setup(client => client.GetInstalledModelsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        RegisterPageServices(manager, llama.Object);
+
+        var catalog = new Mock<INebulaCapabilityCatalog>();
+        catalog
+            .Setup(service => service.ListAsync(
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        Services.AddSingleton(catalog.Object);
+
+        var calendar = new Mock<ICalendarConnector>();
+        calendar.SetupGet(connector => connector.Enabled).Returns(true);
+        calendar.SetupGet(connector => connector.GrantedScopes)
+            .Returns([NebulaCalendarOptions.ReadScope, NebulaCalendarOptions.WriteScope]);
+        calendar
+            .Setup(connector => connector.GetAccessAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NebulaCalendarAccessState(
+                true,
+                DateTimeOffset.UtcNow,
+                "operator request"));
+        Services.AddSingleton(calendar.Object);
+
+        var component = Render<Capabilities>();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Revogado", component.Markup);
+            Assert.Contains("operator request", component.Markup);
+            Assert.Contains("Restaurar acesso", component.Markup);
+            Assert.DoesNotContain("Criar evento", component.Markup);
         });
     }
 }

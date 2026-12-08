@@ -12,7 +12,8 @@ namespace Nebula.Services.Integrations;
 public sealed class LocalCalendarConnector(
     INebulaComputerService computerService,
     NebulaCalendarOptions options,
-    TimeProvider? timeProvider = null) : ICalendarConnector
+    TimeProvider? timeProvider = null,
+    LocalCalendarAccessStore? accessStore = null) : ICalendarConnector
 {
     private const int MaxTitleLength = 200;
     private const int MaxDescriptionLength = 4000;
@@ -28,6 +29,8 @@ public sealed class LocalCalendarConnector(
     private static readonly object FileGate = new();
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly LocalCalendarAccessStore accessStore =
+        accessStore ?? new LocalCalendarAccessStore(computerService, timeProvider);
 
     public bool Enabled => options.Enabled;
 
@@ -39,7 +42,7 @@ public sealed class LocalCalendarConnector(
         DateTimeOffset to,
         CancellationToken cancellationToken = default)
     {
-        EnsureCanRead();
+        await EnsureCanReadAsync(userId, cancellationToken);
         if (to <= from)
         {
             throw new ArgumentException(
@@ -61,7 +64,7 @@ public sealed class LocalCalendarConnector(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        EnsureCanWrite();
+        await EnsureCanWriteAsync(userId, cancellationToken);
         var title = NormalizeText(request.Title, MaxTitleLength, "title");
         var description = NormalizeOptionalText(
             request.Description,
@@ -105,7 +108,7 @@ public sealed class LocalCalendarConnector(
         Guid eventId,
         CancellationToken cancellationToken = default)
     {
-        EnsureCanWrite();
+        await EnsureCanWriteAsync(userId, cancellationToken);
         var path = await ResolveCalendarPathAsync(userId, cancellationToken);
         lock (FileGate)
         {
@@ -115,14 +118,28 @@ public sealed class LocalCalendarConnector(
         }
     }
 
-    private void EnsureCanRead()
-    {
-        if (!options.Enabled)
-        {
-            throw new InvalidOperationException(
-                "The local calendar connector is disabled. Enable Nebula:Integrations:Calendar:Enabled.");
-        }
+    public Task<NebulaCalendarAccessState> GetAccessAsync(
+        string userId,
+        CancellationToken cancellationToken = default) =>
+        accessStore.GetAsync(userId, cancellationToken);
 
+    public Task RevokeAsync(
+        string userId,
+        string? reason = null,
+        CancellationToken cancellationToken = default) =>
+        accessStore.RevokeAsync(userId, reason, cancellationToken);
+
+    public Task RestoreAsync(
+        string userId,
+        CancellationToken cancellationToken = default) =>
+        accessStore.RestoreAsync(userId, cancellationToken);
+
+    private async Task EnsureCanReadAsync(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        await EnsureNotRevokedAsync(userId, cancellationToken);
         if (!options.CanRead)
         {
             throw new UnauthorizedAccessException(
@@ -130,18 +147,37 @@ public sealed class LocalCalendarConnector(
         }
     }
 
-    private void EnsureCanWrite()
+    private async Task EnsureCanWriteAsync(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        await EnsureNotRevokedAsync(userId, cancellationToken);
+        if (!options.CanWrite)
+        {
+            throw new UnauthorizedAccessException(
+                $"The local calendar connector is missing the '{NebulaCalendarOptions.WriteScope}' scope.");
+        }
+    }
+
+    private void EnsureEnabled()
     {
         if (!options.Enabled)
         {
             throw new InvalidOperationException(
                 "The local calendar connector is disabled. Enable Nebula:Integrations:Calendar:Enabled.");
         }
+    }
 
-        if (!options.CanWrite)
+    private async Task EnsureNotRevokedAsync(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        var access = await accessStore.GetAsync(userId, cancellationToken);
+        if (access.Revoked)
         {
             throw new UnauthorizedAccessException(
-                $"The local calendar connector is missing the '{NebulaCalendarOptions.WriteScope}' scope.");
+                "O acesso ao calendario local foi revogado. Restaure-o em /capabilities.");
         }
     }
 

@@ -137,10 +137,16 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
                 $"No container runtime found for preference '{settings.SandboxRuntime}'. " +
                 "Install Docker or Podman, or configure Nebula:Sandbox:Runtime.");
 
-        var quotaExceeded = SandboxDiskQuota.Check(options);
+        var quotaPaths = options.Mounts
+            .Select(mount => mount.Source)
+            .Where(source => !string.IsNullOrWhiteSpace(source))
+            .ToArray();
+        var quotaExceeded = DiskQuotaMonitor.Check(
+            quotaPaths,
+            options.MaxDiskMb);
         if (quotaExceeded is not null)
         {
-            return SandboxDiskQuota.CreateFailure(
+            return CreateQuotaFailure(
                 command,
                 workingDirectory,
                 runtime,
@@ -160,26 +166,25 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
             workingDirectory,
             [$"Executed inside an isolated {runtime.Name} container."]);
 
-        var result = await executor.RunCommandDetailedAsync(
-            runtimeCommand,
+        ShellCommandResult? result = null;
+        var runtimeQuotaExceeded = await DiskQuotaMonitor.RunAsync(
+            async token => result = await executor.RunCommandDetailedAsync(
+                runtimeCommand,
+                token),
+            quotaPaths,
+            options.MaxDiskMb,
             cancellationToken);
-        var postRunQuotaExceeded = SandboxDiskQuota.Check(options);
-        if (postRunQuotaExceeded is null)
+        if (runtimeQuotaExceeded is not null)
         {
-            return result;
+            return CreateQuotaFailure(
+                command,
+                workingDirectory,
+                runtime,
+                runtimeQuotaExceeded,
+                result);
         }
 
-        return new ShellCommandResult
-        {
-            Command = result.Command,
-            WorkingDirectory = result.WorkingDirectory,
-            StandardOutput = result.StandardOutput,
-            StandardError = string.IsNullOrWhiteSpace(result.StandardError)
-                ? postRunQuotaExceeded
-                : $"{result.StandardError.TrimEnd()}{Environment.NewLine}{postRunQuotaExceeded}",
-            ExitCode = -1,
-            Timestamp = result.Timestamp
-        };
+        return result!;
     }
 
     private string BuildRuntimeArguments(
@@ -576,83 +581,24 @@ public sealed class DockerCommandSandbox : IComputerAwareCommandSandbox
         return translated;
     }
 
-    private static class SandboxDiskQuota
-    {
-        public static string? Check(SandboxExecutionOptions options)
+    private static ShellCommandResult CreateQuotaFailure(
+        ResolvedCommand command,
+        string workingDirectory,
+        SandboxRuntimeInfo runtime,
+        string message,
+        ShellCommandResult? partial = null) =>
+        new()
         {
-            if (options.MaxDiskMb <= 0)
-            {
-                return null;
-            }
-
-            var limitBytes = options.MaxDiskMb * 1024L * 1024L;
-            var totalBytes = options.Mounts
-                .Select(mount => mount.Source)
-                .Where(source => !string.IsNullOrWhiteSpace(source))
-                .Distinct(StringComparer.Ordinal)
-                .Sum(Measure);
-
-            return totalBytes <= limitBytes
-                ? null
-                : $"Sandbox disk quota exceeded: used {totalBytes / (1024L * 1024L)} MB of {options.MaxDiskMb} MB.";
-        }
-
-        public static ShellCommandResult CreateFailure(
-            ResolvedCommand command,
-            string workingDirectory,
-            SandboxRuntimeInfo runtime,
-            string message) =>
-            new()
-            {
-                Command = $"{command.DisplayCommand} (sandbox {runtime.Name})",
-                WorkingDirectory = workingDirectory,
-                StandardError = message,
-                ExitCode = -1,
-                Timestamp = DateTimeOffset.UtcNow
-            };
-
-        private static long Measure(string path)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    return new FileInfo(path).Length;
-                }
-
-                if (!Directory.Exists(path))
-                {
-                    return 0;
-                }
-
-                return Directory
-                    .EnumerateFiles(path, "*", SearchOption.AllDirectories)
-                    .Sum(file =>
-                    {
-                        try
-                        {
-                            return new FileInfo(file).Length;
-                        }
-                        catch (IOException)
-                        {
-                            return 0;
-                        }
-                        catch (UnauthorizedAccessException)
-                        {
-                            return 0;
-                        }
-                    });
-            }
-            catch (IOException)
-            {
-                return 0;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return 0;
-            }
-        }
-    }
+            Command = partial?.Command
+                ?? $"{command.DisplayCommand} (sandbox {runtime.Name})",
+            WorkingDirectory = partial?.WorkingDirectory ?? workingDirectory,
+            StandardOutput = partial?.StandardOutput ?? string.Empty,
+            StandardError = partial is null || string.IsNullOrWhiteSpace(partial.StandardError)
+                ? message
+                : $"{partial.StandardError.TrimEnd()}{Environment.NewLine}{message}",
+            ExitCode = -1,
+            Timestamp = partial?.Timestamp ?? DateTimeOffset.UtcNow
+        };
 
     private static string ExtractShellBody(
         ShellKind shellKind,

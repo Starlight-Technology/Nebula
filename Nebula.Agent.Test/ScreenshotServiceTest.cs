@@ -79,6 +79,39 @@ public sealed class ScreenshotServiceTest
             File.Exists(Path.Combine(workspace.Path, "project", "home.png")));
     }
 
+    [Fact]
+    public async Task baseline_manifest_must_redact_secret_url_parts()
+    {
+        using var workspace = new TempTestWorkspace();
+        var service = CreateService();
+        var image = CreatePng(SKColors.CornflowerBlue);
+        const string secret = "super-secret-token-value";
+        var request = new ScreenshotCaptureRequest(
+            $"http://localhost:5166/?token={secret}",
+            Viewport: "1280x720");
+
+        await service.SaveBaselineAsync(
+            "project",
+            "home",
+            request,
+            image,
+            workspace.Path);
+
+        var manifest = await File.ReadAllTextAsync(
+            Path.Combine(workspace.Path, "project", "manifest.json"));
+        Assert.DoesNotContain(secret, manifest);
+        Assert.Contains("***", manifest);
+    }
+
+    [Fact]
+    public void screenshot_options_mask_secret_fields_by_default()
+    {
+        var options = new ScreenshotOptions();
+
+        Assert.Contains("input[type=password]", options.MaskSelectors);
+        Assert.Contains("[data-nebula-secret]", options.MaskSelectors);
+    }
+
     private static ScreenshotService CreateService(bool enabled = true)
     {
         return new ScreenshotService(

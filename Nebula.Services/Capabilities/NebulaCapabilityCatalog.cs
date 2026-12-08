@@ -58,6 +58,9 @@ public sealed class NebulaCoreCapabilityProvider(
             userId,
             workspace,
             cancellationToken: cancellationToken);
+        var calendarAccess = calendarConnector.Enabled
+            ? await calendarConnector.GetAccessAsync(userId, cancellationToken)
+            : new Nebula.Core.Integrations.NebulaCalendarAccessState(false);
         return
         [
             new(
@@ -92,9 +95,9 @@ public sealed class NebulaCoreCapabilityProvider(
                 "Calendario local",
                 "Conector opt-in local para eventos, sem acesso a servicos externos.",
                 NebulaCapabilityKind.Calendar,
-                calendarConnector.Enabled,
+                calendarConnector.Enabled && !calendarAccess.Revoked,
                 false,
-                calendarConnector.GrantedScopes,
+                calendarAccess.Revoked ? [] : calendarConnector.GrantedScopes,
                 "Nebula.Services.Integrations"),
             new(
                 "notification.local",

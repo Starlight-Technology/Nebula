@@ -26,9 +26,15 @@ public sealed record NebulaCalendarEventRequest(
     bool AllDay = false,
     string? Location = null);
 
+public sealed record NebulaCalendarAccessState(
+    bool Revoked,
+    DateTimeOffset? RevokedAt = null,
+    string? Reason = null);
+
 /// <summary>
 /// Opt-in local calendar connector. It has no external network access and can be
-/// revoked by disabling the connector or removing its scopes.
+/// revoked by disabling the connector, removing its scopes, or using the
+/// persisted per-user revocation state.
 /// </summary>
 public enum NebulaCalendarAction
 {
@@ -57,6 +63,19 @@ public interface ICalendarConnector
     Task DeleteAsync(
         string userId,
         Guid eventId,
+        CancellationToken cancellationToken = default);
+
+    Task<NebulaCalendarAccessState> GetAccessAsync(
+        string userId,
+        CancellationToken cancellationToken = default);
+
+    Task RevokeAsync(
+        string userId,
+        string? reason = null,
+        CancellationToken cancellationToken = default);
+
+    Task RestoreAsync(
+        string userId,
         CancellationToken cancellationToken = default);
 }
 

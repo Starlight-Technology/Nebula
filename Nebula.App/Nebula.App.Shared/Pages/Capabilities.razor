@@ -68,14 +68,33 @@
                 <p class="nebula-kicker">Integracao local</p>
                 <h3>Calendario</h3>
             </div>
-            <CoronaBadge Content="@(CalendarConnector.Enabled ? "Habilitado" : "Desabilitado")"
+            <CoronaBadge Content="@(accessState.Revoked ? "Revogado" : CalendarConnector.Enabled ? "Habilitado" : "Desabilitado")"
                          Variant="CoronaBadgeVariant.Soft"
-                         Color="@(CalendarConnector.Enabled ? CoronaColorSemantic.Success : CoronaColorSemantic.Neutral)" />
+                         Color="@(accessState.Revoked ? CoronaColorSemantic.Danger : CalendarConnector.Enabled ? CoronaColorSemantic.Success : CoronaColorSemantic.Neutral)" />
         </div>
 
         @if (!CalendarConnector.Enabled)
         {
             <p>Ative <code>Nebula:Integrations:Calendar:Enabled</code> para usar o calendario local.</p>
+        }
+        else if (accessState.Revoked)
+        {
+            <p>O acesso ao calendario local esta revogado para este usuario.</p>
+            @if (accessState.RevokedAt is not null)
+            {
+                <p><small>Revogado em @accessState.RevokedAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></p>
+            }
+            @if (!string.IsNullOrWhiteSpace(accessState.Reason))
+            {
+                <p><small>Motivo: @accessState.Reason</small></p>
+            }
+            <CoronaButton Variant="CoronaButtonVariant.Filled"
+                          Color="CoronaColorSemantic.Primary"
+                          Disabled="@busy"
+                          Loading="@busy"
+                          OnClick="RestoreAccessAsync">
+                Restaurar acesso
+            </CoronaButton>
         }
         else
         {
@@ -90,13 +109,39 @@
                 <label><input type="checkbox" @bind="allDay" /> Dia inteiro</label>
             </div>
 
-            <CoronaButton Variant="CoronaButtonVariant.Filled"
-                          Color="CoronaColorSemantic.Primary"
-                          Disabled="@busy"
-                          Loading="@busy"
-                          OnClick="CreateEventAsync">
-                Criar evento
-            </CoronaButton>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaButton Variant="CoronaButtonVariant.Filled"
+                              Color="CoronaColorSemantic.Primary"
+                              Disabled="@busy"
+                              Loading="@busy"
+                              OnClick="CreateEventAsync">
+                    Criar evento
+                </CoronaButton>
+                <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                              Color="@(confirmRevoke ? CoronaColorSemantic.Danger : CoronaColorSemantic.Neutral)"
+                              Disabled="@busy"
+                              OnClick="RevokeAccessAsync">
+                    @(confirmRevoke ? "Confirmar revogacao" : "Revogar acesso")
+                </CoronaButton>
+            </CoronaStack>
+
+            <h4>Lembretes locais (7 dias)</h4>
+            @if (reminders.Count == 0)
+            {
+                <p>Nenhum lembrete nos proximos 7 dias.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var reminder in reminders)
+                    {
+                        <li>
+                            <strong>@reminder.Title</strong>
+                            — @reminder.StartsAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                        </li>
+                    }
+                </ul>
+            }
 
             <h4>Proximos eventos</h4>
             @if (events.Count == 0)
@@ -133,6 +178,8 @@
 @code {
     private IReadOnlyList<NebulaCapability> capabilities = [];
     private IReadOnlyList<NebulaCalendarEvent> events = [];
+    private IReadOnlyList<NebulaCalendarEvent> reminders = [];
+    private NebulaCalendarAccessState accessState = new(false);
     private bool loading;
     private bool busy;
     private string? feedback;
@@ -142,6 +189,7 @@
     private DateTime startsAt = DateTime.Today.AddDays(1).AddHours(9);
     private DateTime endsAt = DateTime.Today.AddDays(1).AddHours(10);
     private bool allDay;
+    private bool confirmRevoke;
     private Guid? pendingDeleteId;
 
     protected override async Task OnInitializedAsync()
@@ -160,8 +208,18 @@
             capabilities = await CapabilityCatalog.ListAsync(
                 userId,
                 WorkspaceState.ResolvedWorkspace.Root);
-            if (CalendarConnector.Enabled &&
-                CalendarConnector.GrantedScopes.Contains(
+            if (CalendarConnector.Enabled)
+            {
+                accessState = await CalendarConnector.GetAccessAsync(userId);
+            }
+            else
+            {
+                accessState = new NebulaCalendarAccessState(false);
+            }
+
+            if (CalendarConnector.Enabled
+                && !accessState.Revoked
+                && CalendarConnector.GrantedScopes.Contains(
                     NebulaCalendarOptions.ReadScope,
                     StringComparer.OrdinalIgnoreCase))
             {
@@ -170,10 +228,15 @@
                     userId,
                     from,
                     from.AddDays(90));
+                reminders = events
+                    .Where(item => item.StartsAt <= from.AddDays(7))
+                    .Take(5)
+                    .ToArray();
             }
             else
             {
                 events = [];
+                reminders = [];
             }
         }
         catch (Exception ex)
@@ -213,6 +276,56 @@
             description = null;
             location = null;
             pendingDeleteId = null;
+            confirmRevoke = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RevokeAccessAsync()
+    {
+        if (!confirmRevoke)
+        {
+            confirmRevoke = true;
+            return;
+        }
+
+        busy = true;
+        feedback = null;
+        try
+        {
+            await CalendarConnector.RevokeAsync(
+                WorkspaceState.UserMemoryUserId,
+                "Revogado pelo operador em /capabilities.");
+            confirmRevoke = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            feedback = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RestoreAccessAsync()
+    {
+        busy = true;
+        feedback = null;
+        try
+        {
+            await CalendarConnector.RestoreAsync(
+                WorkspaceState.UserMemoryUserId);
+            confirmRevoke = false;
             await LoadAsync();
         }
         catch (Exception ex)

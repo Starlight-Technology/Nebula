@@ -107,7 +107,7 @@ public sealed class NebulaComputerProcessSupervisorTest : IDisposable
 
         Assert.Equal(NebulaComputerProcessState.QuotaExceeded, result.State);
         Assert.Equal(-1, result.ExitCode);
-        Assert.Contains("quota de disco", result.StandardError);
+        Assert.Contains("quota", result.StandardError, StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

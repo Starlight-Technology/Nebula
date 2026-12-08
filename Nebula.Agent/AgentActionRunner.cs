@@ -3690,7 +3690,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "browser response");
             var observation =
                 $"Browser {action.WebMethod.Value.ToString().ToUpperInvariant()} " +
-                $"{action.Url} returned HTTP {response.StatusCode}.";
+                $"{SecretRedaction.Apply(action.Url)} returned HTTP {response.StatusCode}.";
             if (sanitization.InjectionDetected)
             {
                 var note =
@@ -6072,6 +6072,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
 
             foreach (var url in healthyUrls)
             {
+                var displayUrl = SecretRedaction.Apply(url) ?? url;
                 foreach (var viewport in viewports)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -6096,7 +6097,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     if (!capture.Success || capture.ImageData is null)
                     {
                         logger.Log(
-                            $"[SCREENSHOT] Capture skipped for {url} ({viewport}): " +
+                            $"[SCREENSHOT] Capture skipped for {displayUrl} ({viewport}): " +
                             $"{capture.Error}");
                         continue;
                     }
@@ -6121,7 +6122,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                             classification,
                             displayName: $"screenshot baseline {name}");
                         summary.AppendLine(
-                            $"- {url} ({viewport}) — baseline criado");
+                            $"- {displayUrl} ({viewport}) — baseline criado");
                         continue;
                     }
 
@@ -6132,7 +6133,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     if (diff.Error is not null)
                     {
                         logger.Log(
-                            $"[SCREENSHOT] Diff failed for {url} ({viewport}): " +
+                            $"[SCREENSHOT] Diff failed for {displayUrl} ({viewport}): " +
                             $"{diff.Error}");
                         continue;
                     }
@@ -6155,7 +6156,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                             $"{diff.DifferencePercent:F1}%",
                         diffPercent: diff.DifferencePercent);
                     summary.AppendLine(
-                        $"- {url} ({viewport}) — diff " +
+                        $"- {displayUrl} ({viewport}) — diff " +
                         $"{diff.DifferencePercent:F1}%" +
                         (diff.HasChanges ? " (mudanca detectada)" : " (sem mudanca relevante)"));
                 }

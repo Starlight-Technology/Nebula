@@ -146,6 +146,91 @@ public sealed class NebulaWebRequestServiceTest
                     ContentType: "text/html")));
     }
 
+    [Fact]
+    public async Task send_rejects_request_body_above_limit()
+    {
+        var handler = new CapturingHandler(new HttpResponseMessage(HttpStatusCode.OK));
+        var service = CreateService(handler);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.SendAsync(
+                new NebulaWebRequest(
+                    NebulaWebRequestMethod.Post,
+                    "https://1.1.1.1/submit",
+                    new string('a', 256 * 1024 + 1))));
+
+        Assert.Contains("body", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task send_rejects_upload_above_limit()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            $"nebula-upload-{Guid.NewGuid():N}.bin");
+        await using (var stream = File.Create(path))
+        {
+            stream.SetLength(5 * 1024 * 1024 + 1);
+        }
+
+        try
+        {
+            var handler = new CapturingHandler(new HttpResponseMessage(HttpStatusCode.OK));
+            var service = CreateService(handler);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.SendAsync(
+                    new NebulaWebRequest(
+                        NebulaWebRequestMethod.Post,
+                        "https://1.1.1.1/upload",
+                        UploadPath: path)));
+
+            Assert.Contains("upload", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, handler.CallCount);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task send_rejects_declared_response_above_limit()
+    {
+        var content = new StringContent(new string('a', 2 * 1024 * 1024 + 1));
+        var handler = new CapturingHandler(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        var service = CreateService(handler);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.SendAsync(
+                new NebulaWebRequest(
+                    NebulaWebRequestMethod.Post,
+                    "https://1.1.1.1/submit")));
+
+        Assert.Contains("response", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task send_rejects_streamed_response_above_limit()
+    {
+        var handler = new CapturingHandler(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new OversizedTextContent(2 * 1024 * 1024 + 1)
+            });
+        var service = CreateService(handler);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.SendAsync(
+                new NebulaWebRequest(
+                    NebulaWebRequestMethod.Post,
+                    "https://1.1.1.1/submit")));
+
+        Assert.Contains("response", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static NebulaWebRequestService CreateService(HttpMessageHandler handler)
     {
         var client = new HttpClient(handler)
@@ -162,6 +247,29 @@ public sealed class NebulaWebRequestServiceTest
     {
         public Task WaitAsync(Uri uri, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class OversizedTextContent(int length) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            System.Net.TransportContext? context)
+        {
+            var chunk = new byte[8192];
+            var remaining = length;
+            while (remaining > 0)
+            {
+                var count = Math.Min(chunk.Length, remaining);
+                await stream.WriteAsync(chunk.AsMemory(0, count));
+                remaining -= count;
+            }
+        }
+
+        protected override bool TryComputeLength(out long lengthValue)
+        {
+            lengthValue = 0;
+            return false;
+        }
     }
 
     private sealed class CapturingHandler(HttpResponseMessage response) : HttpMessageHandler

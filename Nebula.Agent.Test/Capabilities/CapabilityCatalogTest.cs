@@ -74,6 +74,58 @@ public sealed class CapabilityCatalogTest : IDisposable
     }
 
     [Fact]
+    public async Task calendar_revocation_blocks_access_and_restores_for_the_user()
+    {
+        var computerService = CreateComputerService();
+        var connector = new LocalCalendarConnector(
+            computerService,
+            new NebulaCalendarOptions(
+                true,
+                [NebulaCalendarOptions.ReadScope, NebulaCalendarOptions.WriteScope]));
+        var created = await connector.CreateAsync(
+            "user-1",
+            new NebulaCalendarEventRequest(
+                "Planning",
+                DateTimeOffset.UtcNow.AddHours(1),
+                DateTimeOffset.UtcNow.AddHours(2)));
+
+        await connector.RevokeAsync("user-1", "operator request");
+
+        var access = await connector.GetAccessAsync("user-1");
+        Assert.True(access.Revoked);
+        Assert.NotNull(access.RevokedAt);
+        Assert.Equal("operator request", access.Reason);
+        Assert.False((await connector.GetAccessAsync("user-2")).Revoked);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            connector.ListAsync(
+                "user-1",
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow.AddDays(1)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            connector.CreateAsync(
+                "user-1",
+                new NebulaCalendarEventRequest(
+                    "Blocked",
+                    DateTimeOffset.UtcNow.AddHours(1),
+                    DateTimeOffset.UtcNow.AddHours(2))));
+
+        var reloaded = new LocalCalendarConnector(
+            computerService,
+            new NebulaCalendarOptions(
+                true,
+                [NebulaCalendarOptions.ReadScope, NebulaCalendarOptions.WriteScope]));
+        Assert.True((await reloaded.GetAccessAsync("user-1")).Revoked);
+
+        await reloaded.RestoreAsync("user-1");
+        var listed = await reloaded.ListAsync(
+            "user-1",
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddDays(1));
+        var restored = Assert.Single(listed);
+        Assert.Equal(created.Id, restored.Id);
+    }
+
+    [Fact]
     public async Task capability_catalog_combines_core_and_agent_tools_without_secrets()
     {
         var computerService = CreateComputerService();

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
 using Nebula.Core.Agent;
 using Nebula.Core.Configuration;
+using Nebula.Core.Safety;
 using Nebula.Runner;
 using SkiaSharp;
 using System.Security.Cryptography;
@@ -24,9 +25,10 @@ public sealed class ScreenshotService(
 
     public async Task<ScreenshotResult> CaptureAsync(ScreenshotCaptureRequest request, CancellationToken cancellationToken = default)
     {
+        var redactedUrl = RedactUrl(request.Url);
         if (!_options.Enabled || !runtimeSettings.ScreenshotEnabled)
         {
-            return new ScreenshotResult(false, null, null, "Screenshot capture is disabled", request.Url, request.Viewport, DateTimeOffset.UtcNow);
+            return new ScreenshotResult(false, null, null, "Screenshot capture is disabled", redactedUrl, request.Viewport, DateTimeOffset.UtcNow);
         }
 
         await _captureSemaphore.WaitAsync(cancellationToken);
@@ -35,7 +37,7 @@ public sealed class ScreenshotService(
             await EnsureBrowserAsync(cancellationToken);
             if (_browser == null)
             {
-                return new ScreenshotResult(false, null, null, "Browser not available", request.Url, request.Viewport, DateTimeOffset.UtcNow);
+                return new ScreenshotResult(false, null, null, "Browser not available", redactedUrl, request.Viewport, DateTimeOffset.UtcNow);
             }
 
             var page = await _browser!.NewPageAsync(new BrowserNewPageOptions
@@ -55,7 +57,7 @@ public sealed class ScreenshotService(
 
                 if (response == null || !response.Ok)
                 {
-                    return new ScreenshotResult(false, null, null, $"Failed to navigate: {response?.Status}", request.Url, request.Viewport, DateTimeOffset.UtcNow);
+                    return new ScreenshotResult(false, null, null, $"Failed to navigate: {response?.Status}", redactedUrl, request.Viewport, DateTimeOffset.UtcNow);
                 }
 
                 if (request.DelayMs > 0)
@@ -71,30 +73,44 @@ public sealed class ScreenshotService(
                     }
                     catch
                     {
-                        logger.Log($"[SCREENSHOT] Selector '{request.Selector}' not found on {request.Url}");
+                        logger.Log($"[SCREENSHOT] Selector '{request.Selector}' not found on {redactedUrl}");
                     }
                 }
 
+                var masks = CreateMasks(page);
                 byte[] screenshotBytes;
                 if (request.FullPage)
                 {
-                    screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = true });
+                    screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions
+                    {
+                        FullPage = true,
+                        Mask = masks
+                    });
                 }
                 else if (!string.IsNullOrWhiteSpace(request.Selector))
                 {
-                    var element = await page.QuerySelectorAsync(request.Selector);
-                    if (element != null)
+                    var locator = page.Locator(request.Selector);
+                    if (await locator.CountAsync() > 0)
                     {
-                        screenshotBytes = await element.ScreenshotAsync();
+                        screenshotBytes = await locator.ScreenshotAsync(
+                            new LocatorScreenshotOptions { Mask = masks });
                     }
                     else
                     {
-                        screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = true });
+                        screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions
+                        {
+                            FullPage = true,
+                            Mask = masks
+                        });
                     }
                 }
                 else
                 {
-                    screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions { FullPage = false });
+                    screenshotBytes = await page.ScreenshotAsync(new PageScreenshotOptions
+                    {
+                        FullPage = false,
+                        Mask = masks
+                    });
                 }
 
                 var hash = ComputeHash(screenshotBytes);
@@ -112,7 +128,7 @@ public sealed class ScreenshotService(
                         cancellationToken);
                 }
 
-                return new ScreenshotResult(true, screenshotBytes, hash, null, request.Url, request.Viewport, DateTimeOffset.UtcNow);
+                return new ScreenshotResult(true, screenshotBytes, hash, null, redactedUrl, request.Viewport, DateTimeOffset.UtcNow);
             }
             finally
             {
@@ -125,8 +141,8 @@ public sealed class ScreenshotService(
         }
         catch (Exception ex)
         {
-            logger.Log($"[SCREENSHOT] Capture failed for {request.Url}: {ex.Message}");
-            return new ScreenshotResult(false, null, null, ex.Message, request.Url, request.Viewport, DateTimeOffset.UtcNow);
+            logger.Log($"[SCREENSHOT] Capture failed for {redactedUrl}: {ex.Message}");
+            return new ScreenshotResult(false, null, null, ex.Message, redactedUrl, request.Viewport, DateTimeOffset.UtcNow);
         }
         finally
         {
@@ -273,7 +289,7 @@ public sealed class ScreenshotService(
                 new Dictionary<string, ScreenshotManifestEntry>());
         manifest.Screenshots[name] = new ScreenshotManifestEntry(
             hash,
-            request.Url,
+            RedactUrl(request.Url),
             request.Viewport,
             DateTimeOffset.UtcNow);
 
@@ -328,7 +344,8 @@ public sealed class ScreenshotService(
         try
         {
             var json = await File.ReadAllTextAsync(manifestPath, cancellationToken);
-            return JsonSerializer.Deserialize<ScreenshotManifest>(json);
+            var manifest = JsonSerializer.Deserialize<ScreenshotManifest>(json);
+            return manifest is null ? null : Sanitize(manifest);
         }
         catch
         {
@@ -347,9 +364,27 @@ public sealed class ScreenshotService(
 
         var manifestPath = Path.Combine(projectDir, "manifest.json");
         var json = JsonSerializer.Serialize(
-            manifest,
+            Sanitize(manifest),
             new JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(manifestPath, json, cancellationToken);
+    }
+
+    private IReadOnlyList<ILocator> CreateMasks(IPage page) =>
+        _options.MaskSelectors
+            .Where(selector => !string.IsNullOrWhiteSpace(selector))
+            .Select(selector => page.Locator(selector))
+            .ToArray();
+
+    private static string RedactUrl(string? url) =>
+        SecretRedaction.Apply(url) ?? string.Empty;
+
+    private static ScreenshotManifest Sanitize(ScreenshotManifest manifest)
+    {
+        var screenshots = manifest.Screenshots.ToDictionary(
+            entry => entry.Key,
+            entry => entry.Value with { Url = RedactUrl(entry.Value.Url) },
+            StringComparer.Ordinal);
+        return manifest with { Screenshots = screenshots };
     }
 
     private async Task EnsureBrowserAsync(CancellationToken cancellationToken)

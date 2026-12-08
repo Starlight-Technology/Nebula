@@ -80,4 +80,6 @@ public sealed class ScreenshotOptions
     public int MaxConcurrentCaptures { get; set; } = 2;
     public int CaptureDelayMs { get; set; } = 1000;
     public List<string> Viewports { get; set; } = new() { "1920x1080", "1366x768", "375x667" };
+    public List<string> MaskSelectors { get; set; } =
+        new() { "input[type=password]", "[data-nebula-secret]" };
 }
