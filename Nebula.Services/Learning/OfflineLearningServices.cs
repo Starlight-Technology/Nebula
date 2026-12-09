@@ -1074,6 +1074,20 @@ public static class KnowledgeHash
             SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
+    public static string CreateOpenQuestion(
+        string userId,
+        string workspace,
+        string question)
+    {
+        var normalized = string.Join(
+            '|',
+            Normalize(userId),
+            Normalize(workspace),
+            Normalize(question));
+        return Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+    }
+
     public static string Slug(string value)
     {
         var normalized = Regex.Replace(

@@ -13,9 +13,11 @@ using Nebula.Core.Agent;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
 using Nebula.Core.Interactions;
+using Nebula.Core.Learning;
 using Nebula.Core.Operations;
 using Nebula.Core.Safety;
 using Nebula.Llama.Client;
+using Nebula.Services.Learning;
 
 namespace Nebula.App.Test;
 
@@ -421,11 +423,11 @@ public sealed class HomePageTests : HomePageTestContext
         RegisterPageServices(new FakeManager(), new FakeLlamaClient());
 
         var component = Render<Nebula.App.Shared.Pages.Settings>();
-component.WaitForAssertion(() =>
-        {
-            Assert.Contains("Preferencias do Nebula", component.Markup);
-            Assert.Contains("Modelo de aprendizado", component.Markup);
-        });
+        component.WaitForAssertion(() =>
+                {
+                    Assert.Contains("Preferencias do Nebula", component.Markup);
+                    Assert.Contains("Modelo de aprendizado", component.Markup);
+                });
 
         component.Find("input[value='BingHtml']").Change("BingHtml");
         component.Find("input[type='checkbox']").Change(true);
@@ -449,6 +451,50 @@ component.WaitForAssertion(() =>
                 JSInterop.Invocations,
                 invocation => invocation.Identifier == "localStorage.setItem");
             Assert.Contains("Configuracao salva e aplicada", component.Markup);
+        });
+    }
+
+    [Fact]
+    public async Task settings_must_manage_open_questions_with_explicit_authorization()
+    {
+        RegisterPageServices(new FakeManager(), new FakeLlamaClient());
+
+        var component = Render<Nebula.App.Shared.Pages.Settings>();
+        component.WaitForAssertion(() =>
+            Assert.Contains("Perguntas abertas e curiosidade", component.Markup));
+
+        var state = Services.GetRequiredService<NebulaWorkspaceState>();
+        var service = Services.GetRequiredService<NebulaOpenQuestionService>();
+        await service.CreateAsync(
+            state.UserMemoryUserId,
+            state.ResolvedWorkspace.Root,
+            "Quais dependencias mudaram?",
+            "Sugestao do worker para manter o projeto saudavel.",
+            "Listar dependencias e changelog.",
+            origin: NebulaOpenQuestionOrigin.SystemSuggestion);
+
+        component.FindAll("button")
+            .Single(button => button.TextContent.Contains(
+                "Recarregar perguntas",
+                StringComparison.OrdinalIgnoreCase))
+            .Click();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Quais dependencias mudaram?", component.Markup);
+            Assert.Contains("somente sugestao", component.Markup);
+        });
+
+        component.FindAll("button")
+            .Single(button => button.TextContent.Contains(
+                "Autorizar pesquisa",
+                StringComparison.OrdinalIgnoreCase))
+            .Click();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Pesquisa autorizada explicitamente", component.Markup);
+            Assert.Contains("pesquisa autorizada", component.Markup);
         });
     }
 
@@ -702,8 +748,8 @@ component.WaitForAssertion(() =>
                 StringComparison.OrdinalIgnoreCase));
     }
 
-private static void AssertReasoningBeforeResponse(
-        IRenderedComponent<Chat> component)
+    private static void AssertReasoningBeforeResponse(
+            IRenderedComponent<Chat> component)
     {
         var responseStack = component.Find(".nebula-response-stack");
         Assert.True(responseStack.Children.Length >= 2);

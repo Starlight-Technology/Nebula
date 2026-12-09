@@ -342,6 +342,8 @@ builder.Services.AddScoped<NebulaOperatorDataService>();
 builder.Services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 builder.Services.AddNebulaAutonomyPersistence();
 builder.Services.AddScoped<NebulaObjectiveService>();
+builder.Services.AddScoped<INebulaOpenQuestionStore, PostgresNebulaOpenQuestionStore>();
+builder.Services.AddScoped<NebulaOpenQuestionService>();
 builder.Services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
 builder.Services.AddScoped<INebulaEpisodeCorrectionStore, PostgresNebulaEpisodeCorrectionStore>();
 builder.Services.AddScoped<NebulaEpisodeMemoryService>();

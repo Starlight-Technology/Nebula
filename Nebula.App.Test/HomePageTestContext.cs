@@ -14,9 +14,11 @@ using Nebula.App.Shared.State;
 using Nebula.Core.Configuration;
 using Nebula.Core.Execution;
 using Nebula.Core.Identity;
+using Nebula.Core.Learning;
 using Nebula.Core.Memory;
 using Nebula.Llama.Client;
 using Nebula.Services.Identity;
+using Nebula.Services.Learning;
 using Nebula.Services.Memory;
 
 namespace Nebula.App.Test;
@@ -59,6 +61,8 @@ public abstract class HomePageTestContext : BunitContext
         Services.AddSingleton<IUserMemoryStore, InMemoryUserMemoryStore>();
         Services.AddSingleton<NebulaIdentityService>();
         Services.AddSingleton<NebulaOperatorDataService>();
+        Services.AddSingleton<INebulaOpenQuestionStore, InMemoryNebulaOpenQuestionStore>();
+        Services.AddSingleton<NebulaOpenQuestionService>();
         Services.AddSingleton<NebulaSemanticMemoryService>();
         Services.AddSingleton<NebulaProceduralMemoryService>();
         Services.AddSingleton<NebulaEpisodeConsolidationService>();

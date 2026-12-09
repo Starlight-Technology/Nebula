@@ -1,8 +1,10 @@
 @page "/settings"
 @using Nebula.Agent.Application
 @using Nebula.Core.Identity
+@using Nebula.Core.Learning
 @using Nebula.Core.Memory
 @using Nebula.Services.Identity
+@using Nebula.Services.Learning
 @implements IDisposable
 @inject NebulaWorkspaceState WorkspaceState
 @inject NavigationManager NavigationManager
@@ -13,6 +15,7 @@
 @inject NebulaProceduralMemoryService ProceduralMemoryService
 @inject NebulaEpisodeConsolidationService EpisodeConsolidationService
 @inject NebulaAutobiographicalMemoryService AutobiographicalMemoryService
+@inject NebulaOpenQuestionService OpenQuestionService
 @inject Microsoft.JSInterop.IJSRuntime JSRuntime
 
 <CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
@@ -509,6 +512,183 @@
                             </label>
                         }
                     </div>
+                </section>
+            </CoronaCard>
+
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Perguntas abertas e curiosidade</h3>
+                        <p>Uma pergunta aberta precisa de motivacao, criterio de encerramento e custo estimado. Curiosidade nao autoriza pesquisa nem execucao: apenas perguntas aprovadas explicitamente pelo operador ficam elegiveis.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Pergunta</span>
+                            <textarea @bind="openQuestionText" rows="2" maxlength="1000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Motivacao</span>
+                            <textarea @bind="openQuestionMotivation" rows="2" maxlength="2000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Criterio para encerrar</span>
+                            <textarea @bind="openQuestionClosingCriterion" rows="2" maxlength="2000"></textarea>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Prioridade (0-100)</span>
+                            <input type="number" min="0" max="100" @bind="openQuestionPriority" />
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Custo estimado</span>
+                            <input type="number" min="0" @bind="openQuestionEstimatedCost" />
+                        </label>
+                    </div>
+
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Disabled="@isManagingOpenQuestions"
+                                      OnClick="CreateOpenQuestionAsync">
+                            Adicionar pergunta
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Disabled="@isManagingOpenQuestions"
+                                      OnClick="LoadOpenQuestionsAsync">
+                            Recarregar perguntas
+                        </CoronaButton>
+                    </CoronaStack>
+
+                    @if (!string.IsNullOrWhiteSpace(openQuestionFeedback))
+                    {
+                        <small class="nebula-feedback">@openQuestionFeedback</small>
+                    }
+
+                    <p class="nebula-info-panel__title">Backlog do workspace (@openQuestions.Count)</p>
+                    @if (openQuestions.Count == 0)
+                    {
+                        <p class="nebula-muted">Nenhuma pergunta registrada neste workspace.</p>
+                    }
+                    else
+                    {
+                        @foreach (var question in openQuestions)
+                        {
+                            <div class="nebula-info-panel" @key="question.Id">
+                                <p class="nebula-info-panel__title">@question.Question</p>
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".35rem">
+                                    <CoronaBadge Content="@GetOpenQuestionStatusLabel(question.Status)"
+                                                 Variant="CoronaBadgeVariant.Soft"
+                                                 Color="@GetOpenQuestionStatusColor(question.Status)" />
+                                    <CoronaBadge Content="@($"prioridade {question.Priority}")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="CoronaColorSemantic.Neutral" />
+                                    <CoronaBadge Content="@($"custo {question.EstimatedCost}")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="CoronaColorSemantic.Neutral" />
+                                    <CoronaBadge Content="@(question.ResearchAuthorized ? "pesquisa autorizada" : "somente sugestao")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="@(question.ResearchAuthorized ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                                </CoronaStack>
+                                <p>Motivacao: @question.Motivation</p>
+                                <p>Criterio de encerramento: @question.ClosingCriterion</p>
+                                @if (!string.IsNullOrWhiteSpace(question.AnswerSummary))
+                                {
+                                    <p><strong>Resposta:</strong> @question.AnswerSummary</p>
+                                }
+                                @if (question.RelatedObjectiveId is { } objectiveId)
+                                {
+                                    <small>Objetivo relacionado: @objectiveId</small>
+                                }
+
+                                <div class="nebula-settings-grid">
+                                    <label class="nebula-settings-field nebula-settings-field--wide">
+                                        <span>Resposta (fecha a pergunta)</span>
+                                        <textarea value="@GetOpenQuestionAnswer(question.Id)"
+                                                  @onchange="args => SetOpenQuestionAnswer(question.Id, args.Value?.ToString())"
+                                                  rows="2"
+                                                  maxlength="4000"></textarea>
+                                    </label>
+                                </div>
+
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                    @if (!question.ResearchAuthorized)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Warning"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => AuthorizeOpenQuestionAsync(question.Id)">
+                                            Autorizar pesquisa
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status == NebulaOpenQuestionStatus.Open)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Researching)">
+                                            Em investigacao
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status is NebulaOpenQuestionStatus.Open or NebulaOpenQuestionStatus.Researching)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Primary"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => AnswerOpenQuestionAsync(question.Id)">
+                                            Responder
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status != NebulaOpenQuestionStatus.Abandoned)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Abandoned)">
+                                            Abandonar
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status is NebulaOpenQuestionStatus.Abandoned or NebulaOpenQuestionStatus.Answered)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Open)">
+                                            Reabrir
+                                        </CoronaButton>
+                                    }
+                                    @if (pendingOpenQuestionDeleteId == question.Id)
+                                    {
+                                        <CoronaButton Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Danger"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => DeleteOpenQuestionAsync(question.Id)">
+                                            Confirmar remocao
+                                        </CoronaButton>
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="CancelOpenQuestionDelete">
+                                            Cancelar
+                                        </CoronaButton>
+                                    }
+                                    else
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Danger"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => RequestOpenQuestionDelete(question.Id)">
+                                            Remover
+                                        </CoronaButton>
+                                    }
+                                </CoronaStack>
+                            </div>
+                        }
+                    }
                 </section>
             </CoronaCard>
 
@@ -1120,6 +1300,7 @@
         await WorkspaceState.EnsureRuntimeAsync();
         await WorkspaceState.RefreshGitStatusAsync();
         await LoadOperatorDataAsync();
+        await LoadOpenQuestionsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1164,6 +1345,16 @@
     private string operatorJson = string.Empty;
     private string operatorDataFeedback = string.Empty;
     private bool isManagingOperatorData;
+    private IReadOnlyList<NebulaOpenQuestion> openQuestions = [];
+    private Dictionary<Guid, string> openQuestionAnswers = [];
+    private string openQuestionText = string.Empty;
+    private string openQuestionMotivation = string.Empty;
+    private string openQuestionClosingCriterion = string.Empty;
+    private int openQuestionPriority = 50;
+    private int openQuestionEstimatedCost = 1;
+    private string openQuestionFeedback = string.Empty;
+    private Guid? pendingOpenQuestionDeleteId;
+    private bool isManagingOpenQuestions;
 
     private string OperatorUserId => WorkspaceState.UserMemoryUserId;
 
@@ -1220,6 +1411,189 @@
             operatorDataFeedback = $"Nao foi possivel carregar identidade e presenca: {exception.Message}";
         }
     }
+
+    private async Task LoadOpenQuestionsAsync()
+    {
+        try
+        {
+            openQuestions = await OpenQuestionService.GetRecentAsync(
+                OperatorUserId,
+                WorkspaceState.ResolvedWorkspace.Root,
+                100);
+            openQuestionAnswers = openQuestions.ToDictionary(
+                question => question.Id,
+                question => question.AnswerSummary ?? string.Empty);
+            pendingOpenQuestionDeleteId = null;
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel carregar perguntas abertas: {exception.Message}";
+        }
+    }
+
+    private async Task CreateOpenQuestionAsync()
+    {
+        isManagingOpenQuestions = true;
+        openQuestionFeedback = string.Empty;
+        try
+        {
+            await OpenQuestionService.CreateAsync(
+                OperatorUserId,
+                WorkspaceState.ResolvedWorkspace.Root,
+                openQuestionText,
+                openQuestionMotivation,
+                openQuestionClosingCriterion,
+                openQuestionPriority,
+                openQuestionEstimatedCost);
+            openQuestionText = string.Empty;
+            openQuestionMotivation = string.Empty;
+            openQuestionClosingCriterion = string.Empty;
+            openQuestionPriority = 50;
+            openQuestionEstimatedCost = 1;
+            openQuestionFeedback = "Pergunta registrada e autorizada pelo operador. Ela permanece apenas no backlog ate uma acao explicita.";
+            await LoadOpenQuestionsAsync();
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel registrar a pergunta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOpenQuestions = false;
+        }
+    }
+
+    private async Task AuthorizeOpenQuestionAsync(Guid questionId)
+    {
+        isManagingOpenQuestions = true;
+        openQuestionFeedback = string.Empty;
+        try
+        {
+            await OpenQuestionService.AuthorizeResearchAsync(
+                OperatorUserId,
+                questionId,
+                OperatorUserId);
+            openQuestionFeedback = "Pesquisa autorizada explicitamente para esta pergunta.";
+            await LoadOpenQuestionsAsync();
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel autorizar a pergunta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOpenQuestions = false;
+        }
+    }
+
+    private async Task ChangeOpenQuestionStatusAsync(
+        Guid questionId,
+        NebulaOpenQuestionStatus status)
+    {
+        isManagingOpenQuestions = true;
+        openQuestionFeedback = string.Empty;
+        try
+        {
+            await OpenQuestionService.ChangeStatusAsync(
+                OperatorUserId,
+                questionId,
+                status);
+            openQuestionFeedback = "Estado da pergunta atualizado.";
+            await LoadOpenQuestionsAsync();
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel alterar a pergunta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOpenQuestions = false;
+        }
+    }
+
+    private async Task AnswerOpenQuestionAsync(Guid questionId)
+    {
+        isManagingOpenQuestions = true;
+        openQuestionFeedback = string.Empty;
+        try
+        {
+            var answer = GetOpenQuestionAnswer(questionId);
+            await OpenQuestionService.ChangeStatusAsync(
+                OperatorUserId,
+                questionId,
+                NebulaOpenQuestionStatus.Answered,
+                answer);
+            openQuestionFeedback = "Pergunta encerrada com resposta registrada.";
+            await LoadOpenQuestionsAsync();
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel responder a pergunta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOpenQuestions = false;
+        }
+    }
+
+    private void RequestOpenQuestionDelete(Guid questionId)
+    {
+        pendingOpenQuestionDeleteId = questionId;
+        openQuestionFeedback = "Confirme a remocao da pergunta.";
+    }
+
+    private void CancelOpenQuestionDelete()
+    {
+        pendingOpenQuestionDeleteId = null;
+        openQuestionFeedback = string.Empty;
+    }
+
+    private async Task DeleteOpenQuestionAsync(Guid questionId)
+    {
+        isManagingOpenQuestions = true;
+        openQuestionFeedback = string.Empty;
+        try
+        {
+            await OpenQuestionService.DeleteAsync(OperatorUserId, questionId);
+            pendingOpenQuestionDeleteId = null;
+            openQuestionFeedback = "Pergunta removida.";
+            await LoadOpenQuestionsAsync();
+        }
+        catch (Exception exception)
+        {
+            openQuestionFeedback = $"Nao foi possivel remover a pergunta: {exception.Message}";
+        }
+        finally
+        {
+            isManagingOpenQuestions = false;
+        }
+    }
+
+    private string GetOpenQuestionAnswer(Guid questionId) =>
+        openQuestionAnswers.TryGetValue(questionId, out var answer) ? answer : string.Empty;
+
+    private void SetOpenQuestionAnswer(Guid questionId, string? answer) =>
+        openQuestionAnswers[questionId] = answer ?? string.Empty;
+
+    private static string GetOpenQuestionStatusLabel(NebulaOpenQuestionStatus status) =>
+        status switch
+        {
+            NebulaOpenQuestionStatus.Open => "aberta",
+            NebulaOpenQuestionStatus.Researching => "em investigacao",
+            NebulaOpenQuestionStatus.Answered => "respondida",
+            NebulaOpenQuestionStatus.Abandoned => "abandonada",
+            _ => status.ToString()
+        };
+
+    private static CoronaColorSemantic GetOpenQuestionStatusColor(
+        NebulaOpenQuestionStatus status) =>
+        status switch
+        {
+            NebulaOpenQuestionStatus.Researching => CoronaColorSemantic.Primary,
+            NebulaOpenQuestionStatus.Answered => CoronaColorSemantic.Success,
+            NebulaOpenQuestionStatus.Abandoned => CoronaColorSemantic.Warning,
+            _ => CoronaColorSemantic.Neutral
+        };
 
     private async Task ReviewSemanticMemoryAsync(Guid factId, bool confirm)
     {

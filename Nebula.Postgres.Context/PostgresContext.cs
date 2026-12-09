@@ -40,6 +40,7 @@ public class PostgresContext : DbContext
     public DbSet<NebulaAutonomyNotificationEntity> NebulaAutonomyNotifications { get; set; } = null!;
     public DbSet<NebulaWatchSubscriptionEntity> NebulaWatchSubscriptions { get; set; } = null!;
     public DbSet<NebulaWatchEventEntity> NebulaWatchEvents { get; set; } = null!;
+    public DbSet<NebulaOpenQuestionEntity> NebulaOpenQuestions { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -586,6 +587,32 @@ public class PostgresContext : DbContext
             b.HasIndex(x => new { x.UserId, x.Sensitivity });
             b.HasIndex(x => x.SourceEpisodeId);
             b.HasIndex(x => x.LastValidatedAt);
+        });
+
+        modelBuilder.Entity<NebulaOpenQuestionEntity>(b =>
+        {
+            b.ToTable("nebula_open_questions");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048).HasDefaultValue("");
+            b.Property(x => x.Question).IsRequired().HasColumnType("text");
+            b.Property(x => x.Motivation).IsRequired().HasColumnType("text");
+            b.Property(x => x.ClosingCriterion).IsRequired().HasColumnType("text");
+            b.Property(x => x.Origin).IsRequired();
+            b.Property(x => x.Status).IsRequired();
+            b.Property(x => x.Priority).IsRequired().HasDefaultValue(50);
+            b.Property(x => x.EstimatedCost).IsRequired().HasDefaultValue(0);
+            b.Property(x => x.ResearchAuthorized).IsRequired().HasDefaultValue(false);
+            b.Property(x => x.AuthorizedBy).HasMaxLength(128);
+            b.Property(x => x.AnswerSummary).HasColumnType("text");
+            b.Property(x => x.QuestionHash).IsRequired().HasMaxLength(64);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.Property(x => x.UpdatedAt).IsRequired();
+            b.Property(x => x.Version).IsConcurrencyToken().HasDefaultValueSql("gen_random_uuid()");
+            b.HasIndex(x => new { x.UserId, x.QuestionHash }).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.Workspace, x.Status, x.Priority });
+            b.HasIndex(x => new { x.UserId, x.Status, x.UpdatedAt });
+            b.HasIndex(x => x.RelatedObjectiveId);
         });
 
         modelBuilder.Entity<NebulaProceduralMemoryEntity>(b =>

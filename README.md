@@ -355,6 +355,19 @@ O agente pode usar a ferramenta `calendar` para `List`, `Create` e `Delete`.
 `Create` e `Delete` sempre exigem aprovacao manual `Once`; a ferramenta nunca usa
 auto-aprovacao, allowlist, conversa ou categoria.
 
+## Perguntas abertas e curiosidade
+
+A tela `/settings` mantém um backlog de perguntas abertas por workspace. Cada pergunta exige
+motivação, critério de encerramento, prioridade e custo estimado. Perguntas criadas pelo
+operador ficam autorizadas; sugestões do sistema aparecem como "somente sugestão" até o
+operador clicar em "Autorizar pesquisa". A pergunta em si não executa nada.
+
+As perguntas são persistidas em `nebula_open_questions` (migration
+`add_nebula_open_questions`), deduplicadas por usuário/workspace/pergunta, e podem ser
+respondidas, abandonadas, reabertas ou removidas com confirmação. O worker autônomo ainda
+não consome esse backlog; a integração de pesquisa autônoma fica para a próxima fatia da
+Fase 18.
+
 ## Pesquisa e aprendizado gratuito
 
 O Learning Engine usa `WebResearch:Provider=Free` por padrão. Esse modo consulta primeiro

@@ -381,6 +381,8 @@ services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSup
 services.AddScoped<NebulaOperatorDataService>();
 services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 services.AddScoped<NebulaObjectiveService>();
+services.AddScoped<INebulaOpenQuestionStore, PostgresNebulaOpenQuestionStore>();
+services.AddScoped<NebulaOpenQuestionService>();
 services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
 services.AddScoped<INebulaEpisodeCorrectionStore, PostgresNebulaEpisodeCorrectionStore>();
 services.AddScoped<NebulaEpisodeMemoryService>();

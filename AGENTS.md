@@ -1,11 +1,12 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-07 (Phase 15 Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer,
+Last verified: 2026-12-09 (Phase 18 open-question backlog slice after Phase 15
+Habitat digital, Phase 16 autonomy worker, and Phase 17 virtual-computer,
 credential vault, local calendar/capability foundation, browser write/upload tool,
 `/capabilities` UI, calendar revocation/local reminders and monitored disk quotas:
-909 Agent tests, 39 Autonomy tests, 44 App tests, 24 Web tests, 16 Habitat tests;
+916 Agent tests, 39 Autonomy tests, 45 App tests, 24 Web tests, 16 Habitat tests;
 full solution and Android MAUI builds) on the current working tree. PostgreSQL 15
-credential migration/store integration was exercised via Podman.
+credential and open-question migration/store integration was exercised via Podman.
 
 This guide is for coding agents working in the Nebula repository. It is based on
 the current code, project files, docs, tests, Docker files, and local validation
@@ -101,6 +102,7 @@ Use these categories when describing Nebula:
 | RAG no Chat mode | Implemented | `ConversationContextService.AugmentWithKnowledgeAsync` injeta conhecimento armazenado (`IKnowledgeQueryService.AnswerAsync`) no `ModelPrompt` do Chat como bloco `[knowledge]` (max 3000 chars, truncado), somente em `InteractionMode.Chat`; log `[CHAT] Injected ...`; falha nao fatal volta ao prompt original. |
 | LLM como extractor no path padrao | Implemented | `IKnowledgeExtractor` nos 3 roots e registrado como `LlamaKnowledgeExtractor` (via DI factory) com `fallbackExtractor: new KnowledgeExtractor()` deterministico; se o LLM falhar (offline, JSON invalido) cai no fallback determinístico. |
 | User memory | Implemented | `UserMemoryKind` (Language/Style/DetailLevel/AutonomyTolerance) em `Nebula.Core/Memory/UserMemory.cs`, `IUserMemoryStore`/`PostgresUserMemoryStore` (tabela `user_memory`, unique `{userId, kind, key}`, migração `add_user_memory`) e `InMemoryUserMemoryStore`; `UserMemoryService` (`Nebula.Agent/Application/UserMemoryService.cs`) com get/set por `userId`; `NebulaRuntimeSettings.UserId` define o usuário atual (snapshot em ambos os sentidos); Chat injeta seção `[user_preferences]` via `ConversationContextService.AugmentWithUserPreferencesAsync` (somente Chat; sem preferências não injeta) e o Agent ganha bloco no decision prompt via `BuildUserPreferencesAsync` (defaults resumidos; omite se vazio); UI: seção "Preferencias do usuario" em `Settings.razor` com selects salvos via `NebulaWorkspaceState.SaveUserPreferencesAsync`. |
+| Open questions / curiosity backlog | Implemented foundation; autonomy integration pending | `NebulaOpenQuestion`/`INebulaOpenQuestionStore` in `Nebula.Core/Learning` carry question, motivation, closing criterion, origin, status, priority, estimated cost, optional objective link and explicit research authorization; `NebulaOpenQuestionService` normalizes and deduplicates by `user|workspace|question`, requires an answer summary to close, validates objective ownership and keeps system suggestions unauthorized until an operator authorizes them. `InMemoryNebulaOpenQuestionStore` and `PostgresNebulaOpenQuestionStore` back the service; migration `add_nebula_open_questions` creates `nebula_open_questions` with unique `{UserId, QuestionHash}` and concurrency token. `Settings.razor` exposes the workspace backlog, creation, authorization, status changes, answers and two-click removal. No autonomous researcher consumes the backlog yet. |
 | Busca semantica local (knowledge + projeto) | Implemented | `IKnowledgeSearchService`/`KnowledgeSearchService` (`Nebula.Services/Learning/KnowledgeSearchService.cs`): busca deterministic por overlap de tokens sobre `IKnowledgeStore` (ranking por tokens, tags, fonte, mapeado para o score de confiança relacionado) e sobre arquivos do workspace (`SearchProjectAsync`: ignore de `bin/obj/node_modules/.git`, hierarquia de diretório, limites de arquivos/tamanho, snippets); `IKnowledgeQueryService.AnswerForAutomationAsync` continua sendo o caminho de injeção automatica no planner (`AgentActionRunner.QueryRelevantKnowledgeAsync`); o runner usa o search para enriquecer observações (`AugmentFailureWithKnowledgeAsync`). |
 | Indexacao de documentacao do projeto | Implemented | `IProjectDocumentationIndexer`/`ProjectDocumentationIndexer` (`Nebula.Services/Learning/ProjectDocumentationIndexer.cs`): escaneia README + `*.md` do workspace (máx. 15 arquivos / 100 KB, pula bin/obj/node_modules/.git), extrai preambulo, seções, code blocks e comandos inline e persiste `KnowledgeItem` determinísticos (Kind Concept/CodeSnippet/Command, tags `project-docs`, hash idempotente via `KnowledgeHash.Create` + `FindByHashAsync`, itens SourceOnly, `SourceUrl file://`); hook `TryIndexProjectDocumentationAsync` roda no início de cada run do agente (`RunCoreAsync`, depois do `ActionRequestValidator`) e há botão "Indexar documentacao" na UI do result (usa `IKnowledgeRepository`, registrado nos 3 roots). |
 | Aprendizado pos-tarefa via sintese LLM | Implemented | `IPostTaskLearningService`/`PostTaskLearningService` (`Nebula.Agent/Application/PostTaskLearningService.cs`): apos `session.Complete` no `RunCoreAsync`, hook `TryLearnFromPostTaskAsync` monta `PostTaskRunSnapshot` (comandos bem-sucedidos + artefatos criados), sintetiza resumo com o LLM (`LlamaKnowledgeExtractor`-style, com fallback deterministico) e persiste `KnowledgeItem` Kind `Procedure` (tags `task-summary,post-task,auto-learned`) via `IKnowledgeStore.SaveAsync`; hook nao-fatal (try/catch). |
@@ -1325,6 +1327,21 @@ Validation result on 2026-11-14 (toolbox `dotnet-dev`, .NET SDK 10.0.111):
 - `Nebula.App.Web.Test`: 24 passed, 0 failed.
 - `dotnet build Nebula.slnx --no-restore -m:1` with the Java/Android properties
   succeeded with 0 errors (2 pre-existing NU1903 warnings).
+
+Validation result on 2026-12-09 (Phase 18 open-question backlog slice):
+
+- `Nebula.Agent.Test`: 916 passed, 0 failed (adds open-question service tests and
+  the opt-in PostgreSQL 15 migration/store integration test).
+- `Nebula.Autonomy.Test`: 39 passed, 0 failed.
+- `Nebula.App.Test`: 45 passed, 0 failed (adds Settings open-question visibility
+  and explicit-authorization coverage).
+- `Nebula.App.Web.Test`: 24 passed, 0 failed.
+- `Nebula.Habitat.Test`: 16 passed, 0 failed.
+- `dotnet build Nebula.slnx --no-restore -m:1` with Java/Android properties
+  succeeded with 0 errors (2 pre-existing NU1903 warnings).
+- The open-question migration/store integration test passed against PostgreSQL 15
+  via Podman. The backlog manager is wired to Settings but is not yet consumed by
+  the autonomy worker or an autonomous researcher.
 
 Validation result on 2026-12-07 (Phase 17 closure: quotas, calendar revocation/reminders, screenshot redaction):
 

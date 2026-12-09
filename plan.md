@@ -10,7 +10,7 @@ Objetivo: transformar o Nebula de um assistente local-first e agente de desenvol
 - `[~]` Parcial: existe codigo/servico/UI, mas falta wiring, teste, enforcement ou prova E2E.
 - `[ ]` Planejado ou nao encontrado no codigo atual.
 
-Ultima reconciliacao documental: 2026-12-07. As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; a Fase 17 foi fechada no escopo atual com cofre de credenciais, calendario local com UI/revogacao/lembretes locais, ferramenta `browser` de escrita/upload com aprovacao explicita, pagina `/capabilities`, mounts/limites do computador no sidecar e monitor continuo de quota que cancela execucoes acima do limite. Os status abaixo refletem os fluxos e verificacoes registrados nesta data.
+Ultima reconciliacao documental: 2026-12-09 (Fase 18 iniciada com o backlog de perguntas abertas). As Fases 13, 14 e 16 (identidade, memoria episodica/semantica/procedimental e worker autonomo com objetivos, leases, agenda, watch, notificacoes e budgets) foram validadas com testes no Toolbox e PostgreSQL 15 real via Podman; a Fase 17 foi fechada no escopo atual com cofre de credenciais, calendario local com UI/revogacao/lembretes locais, ferramenta `browser` de escrita/upload com aprovacao explicita, pagina `/capabilities`, mounts/limites do computador no sidecar e monitor continuo de quota que cancela execucoes acima do limite. Os status abaixo refletem os fluxos e verificacoes registrados nesta data.
 
 ## Principios
 
@@ -238,7 +238,7 @@ Ultima reconciliacao documental: 2026-12-07. As Fases 13, 14 e 16 (identidade, m
 
 > Objetivo: tornar o aprendizado continuo util, rastreavel e economico. "Curiosidade" deve ser um mecanismo de descoberta com limites, nao uma desculpa para navegar sem objetivo.
 
-- [ ] Criar um gerenciador de curiosidades/perguntas abertas: cada item deve ter motivacao, relacao com objetivos/interesses autorizados, custo, prioridade e criterio para encerrar.
+- [~] Criar um gerenciador de curiosidades/perguntas abertas: `NebulaOpenQuestion`/`INebulaOpenQuestionStore` guardam pergunta, motivacao, criterio de encerramento, origem, status, prioridade, custo estimado, objetivo relacionado opcional e autorizacao explicita; `NebulaOpenQuestionService` normaliza e deduplica por `user|workspace|question`, exige resumo para responder e valida o dono do objetivo. Persistencia em `nebula_open_questions` (migration `add_nebula_open_questions`) e UI em Settings para criar, autorizar, mudar status, responder e remover. Ainda falta o worker/autonomia consumir o backlog e gerar sugestoes automaticamente.
 - [ ] Permitir pesquisas exploratorias em ciclos curtos, priorizando documentacao primaria, fontes confiaveis e conteudo recente quando relevante.
 - [ ] Separar observacao, hipotese, inferencia e fato confirmado em todas as memorias e respostas.
 - [ ] Registrar experimentos com hipotese, variaveis, ambiente, procedimento, resultado, reproducibilidade e conclusao; nunca transformar uma tentativa isolada em regra geral.
