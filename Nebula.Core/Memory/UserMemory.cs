@@ -5,7 +5,8 @@ public enum UserMemoryKind
     Language,
     Style,
     DetailLevel,
-    AutonomyTolerance
+    AutonomyTolerance,
+    Feedback
 }
 
 public sealed record UserMemoryEntry(

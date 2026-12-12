@@ -97,6 +97,8 @@ public sealed class NebulaAutonomySettingsEntity
 
     public string ActivityWindowsJson { get; set; } = "[]";
 
+    public string MutedNotificationKindsJson { get; set; } = "[]";
+
     public int BudgetMaxDurationSeconds { get; set; }
 
     public int BudgetMaxSteps { get; set; }

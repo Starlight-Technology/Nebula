@@ -1,0 +1,189 @@
+@page "/perception"
+@using Microsoft.AspNetCore.Components.Forms
+@using Nebula.Core.Perception
+@inject INebulaPerceptionService PerceptionService
+@inject NebulaWorkspaceState WorkspaceState
+
+<CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
+    <section class="nebula-screen-header">
+        <div>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaBadge Content="Percepcao" Variant="CoronaBadgeVariant.Soft" />
+                <CoronaBadge Content="local-first" Variant="CoronaBadgeVariant.Outlined" Color="CoronaColorSemantic.Primary" />
+            </CoronaStack>
+            <h2>Imagens, capturas e documentos</h2>
+            <p>Leitura local de metadados e texto. Sem OCR ou modelo visual, a imagem nao e interpretada.</p>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="nebula-error-panel" role="alert">
+            <p class="nebula-error-panel__title">Percepcao</p>
+            <p>@error</p>
+        </div>
+    }
+
+    <div class="nebula-chat-layout">
+        <main>
+            <CoronaCard Class="nebula-status-card">
+                <div class="nebula-status-card__header">
+                    <div>
+                        <p class="nebula-kicker">Entrada</p>
+                        <h3>Analisar arquivo</h3>
+                    </div>
+                </div>
+                <CoronaStack Direction="CoronaStackDirection.Column" Spacing=".75rem">
+                    <label class="nebula-settings-field">
+                        <span>Pergunta opcional para relacionar arquivos do projeto</span>
+                        <input @bind="question" placeholder="Onde esta o componente mostrado?" />
+                    </label>
+                    <InputFile OnChange="AnalyzeAsync"
+                               accept=".png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,.pdf,.txt,.md,.json,.csv,.log,.xml,.html,.htm,.doc,.docx,.rtf,.odt" />
+                    <p><small>Limite: 10 MB. O arquivo e copiado para uma area temporaria autorizada e removido apos a analise.</small></p>
+                </CoronaStack>
+            </CoronaCard>
+
+            @if (result is not null)
+            {
+                <CoronaCard Class="nebula-status-card">
+                    <div class="nebula-status-card__header">
+                        <div>
+                            <p class="nebula-kicker">@result.Kind</p>
+                            <h3>@result.Summary</h3>
+                        </div>
+                        <CoronaBadge Content="@result.Provider"
+                                     Variant="CoronaBadgeVariant.Outlined"
+                                     Color="@(result.Success ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                    </div>
+                    <p><small>@result.Path · @FormatBytes(result.SizeBytes)</small></p>
+                    @foreach (var observation in result.Observations)
+                    {
+                        <p>@observation</p>
+                    }
+                </CoronaCard>
+
+                @if (!string.IsNullOrWhiteSpace(result.ExtractedText))
+                {
+                    <CoronaCard Class="nebula-status-card">
+                        <div class="nebula-status-card__header">
+                            <div>
+                                <p class="nebula-kicker">Texto local</p>
+                                <h3>@result.ExtractedText.Length caractere(s)</h3>
+                            </div>
+                        </div>
+                        <pre class="nebula-terminal" style="white-space: pre-wrap;">@result.ExtractedText</pre>
+                    </CoronaCard>
+                }
+
+                @if (result.RelatedFiles.Count > 0)
+                {
+                    <CoronaCard Class="nebula-status-card">
+                        <div class="nebula-status-card__header">
+                            <div>
+                                <p class="nebula-kicker">Conexoes</p>
+                                <h3>Arquivos relacionados</h3>
+                            </div>
+                        </div>
+                        @foreach (var related in result.RelatedFiles)
+                        {
+                            <p><strong>@related.Path</strong> <small>@related.Score.ToString("0.00")</small></p>
+                            <p><small>@related.Snippet</small></p>
+                        }
+                    </CoronaCard>
+                }
+            }
+        </main>
+
+        <aside class="nebula-side-rail" aria-label="Limites da percepcao">
+            <CoronaCard Class="nebula-status-card">
+                <p class="nebula-kicker">Limites</p>
+                <h3>Transparencia</h3>
+                <p>Imagens usam OCR local quando o comando configurado esta disponivel.</p>
+                <p>Sem OCR, apenas nome, tipo, tamanho e dimensoes sao lidos.</p>
+                <p>PDFs sao tratados como texto. Paginas e diagramas nao sao interpretados visualmente.</p>
+                <p><small>Workspace: @WorkspaceState.ResolvedWorkspace.Root</small></p>
+            </CoronaCard>
+        </aside>
+    </div>
+</CoronaContainer>
+
+@code {
+    private const int MaxUploadBytes = 10 * 1024 * 1024;
+    private string? question;
+    private string? error;
+    private NebulaPerceptionResult? result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await WorkspaceState.EnsureRuntimeAsync();
+    }
+
+    private async Task AnalyzeAsync(InputFileChangeEventArgs args)
+    {
+        error = null;
+        result = null;
+        var file = args.File;
+        if (file.Size > MaxUploadBytes)
+        {
+            error = "Arquivo excede o limite de 10 MB.";
+            return;
+        }
+
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "nebula-perception",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var fileName = Path.GetFileName(file.Name);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            fileName = "upload";
+        }
+
+        var path = Path.Combine(root, fileName);
+        try
+        {
+            await using (var input = file.OpenReadStream(MaxUploadBytes))
+            await using (var output = File.Create(path))
+            {
+                await input.CopyToAsync(output);
+            }
+
+            result = await PerceptionService.AnalyzeAsync(new NebulaPerceptionRequest(
+                path,
+                question,
+                WorkspaceState.ResolvedWorkspace.Root));
+            if (!result.Success)
+            {
+                error = result.Error ?? "Nao foi possivel analisar o arquivo.";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        return bytes < 1024 * 1024
+            ? $"{bytes / 1024.0:F1} KB"
+            : $"{bytes / (1024.0 * 1024.0):F1} MB";
+    }
+}

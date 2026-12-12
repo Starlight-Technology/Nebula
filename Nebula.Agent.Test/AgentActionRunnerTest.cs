@@ -13,6 +13,7 @@ using Nebula.Core.Integrations;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
+using Nebula.Core.Perception;
 using Nebula.Core.Projects;
 using Nebula.Core.Safety;
 using Nebula.Core.Web;
@@ -5232,6 +5233,89 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task run_async_perceive_tool_reads_a_local_document()
+    {
+        using var workspace = new TempTestWorkspace();
+        var path = Path.Combine(workspace.Path, "notes.md");
+        await File.WriteAllTextAsync(path, "Chat panel notes.");
+        var service = new RecordingPerceptionService(new NebulaPerceptionResult(
+            true,
+            path,
+            new FileInfo(path).Length,
+            NebulaPerceptionKind.Document,
+            "local-document",
+            "Documento lido.",
+            "texto de percepcao",
+            ["Texto extraido: 19 caractere(s)."],
+            []));
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will inspect the local document.",
+                "Inspect notes",
+                OperationKind.FileRead,
+                targetPath: path,
+                tool: "perceive",
+                query: "where is the chat panel?"),
+            CompleteDecision("Done", "Document inspected.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            useTestPolicyEngines: true,
+            perceptionService: service).RunAsync(
+            CreateRequest("Inspect the document.", workspace.Path),
+            progress: null);
+
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.Run == "perceive");
+        Assert.Equal(0, command.ExitCode);
+        Assert.Contains("texto de percepcao", command.StandardOutput);
+        Assert.True(service.Called);
+        Assert.Equal("where is the chat panel?", service.LastRequest?.Question);
+    }
+
+    [Fact]
+    public async Task run_async_self_improve_tool_only_proposes_without_writes()
+    {
+        using var workspace = new TempTestWorkspace();
+        var service = new RecordingSelfImprovementService();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will propose a self-improvement.",
+                "Improve parser",
+                OperationKind.PlannedPatch,
+                content: "Reduce duplication in the parser.",
+                targetPath: workspace.Path,
+                plannedFiles: [new PlannedPatchFile("src/Parser.cs", "class Parser {}")],
+                tool: "self_improve"),
+            CompleteDecision("Done", "Proposal created.")
+        ]);
+
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            useTestPolicyEngines: true,
+            selfImprovementService: service).RunAsync(
+            CreateRequest("Propose a self-improvement.", workspace.Path),
+            progress: null);
+
+        var command = Assert.Single(
+            result.Commands,
+            execution => execution.OperationKind == OperationKind.PlannedPatch);
+        Assert.Contains("nebula/self-improvement/improve-parser", command.Notes);
+        Assert.NotNull(service.LastRequest);
+        Assert.True(service.LastRequest!.DryRun);
+        Assert.False(service.LastRequest.RunTests);
+    }
+
+    [Fact]
     public async Task run_async_shell_output_wraps_injected_command_output_as_untrusted_data()
     {
         using var workspace = new TempTestWorkspace();
@@ -5537,7 +5621,9 @@ public sealed class AgentActionRunnerTest
         IWebSearchOrchestrator? webSearchOrchestrator = null,
         WebResearchOptions? webResearchOptions = null,
         INebulaWebRequestService? webRequestService = null,
-        ICalendarConnector? calendarConnector = null)
+        ICalendarConnector? calendarConnector = null,
+        INebulaSelfImprovementService? selfImprovementService = null,
+        INebulaPerceptionService? perceptionService = null)
     {
         return new AgentActionRunner(
             llamaClientMock.Object,
@@ -5575,7 +5661,9 @@ public sealed class AgentActionRunnerTest
             webSearchOrchestrator: webSearchOrchestrator,
             webResearchOptions: webResearchOptions,
             webRequestService: webRequestService,
-            calendarConnector: calendarConnector);
+            calendarConnector: calendarConnector,
+            selfImprovementService: selfImprovementService,
+            perceptionService: perceptionService);
     }
 
     private static NebulaComputer CreateComputer()
@@ -6088,5 +6176,43 @@ internal sealed class TempTestWorkspace : IDisposable
         {
             // best effort cleanup
         }
+    }
+}
+
+internal sealed class RecordingSelfImprovementService : INebulaSelfImprovementService
+{
+    public NebulaSelfImprovementRequest? LastRequest { get; private set; }
+
+    public Task<NebulaSelfImprovementResult> ProposeAsync(
+        NebulaSelfImprovementRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        LastRequest = request;
+        return Task.FromResult(new NebulaSelfImprovementResult(
+            true,
+            NebulaSelfImprovementStatus.Proposed,
+            "nebula/self-improvement/improve-parser",
+            "main",
+            request.Files.Select(file => file.RelativePath).ToList(),
+            null,
+            [],
+            null));
+    }
+}
+
+internal sealed class RecordingPerceptionService(NebulaPerceptionResult result)
+    : INebulaPerceptionService
+{
+    public bool Called { get; private set; }
+
+    public NebulaPerceptionRequest? LastRequest { get; private set; }
+
+    public Task<NebulaPerceptionResult> AnalyzeAsync(
+        NebulaPerceptionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        Called = true;
+        LastRequest = request;
+        return Task.FromResult(result);
     }
 }

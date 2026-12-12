@@ -185,7 +185,8 @@ public sealed record NebulaAutonomySettings(
     IReadOnlyList<NebulaActivityWindow> ActivityWindows,
     NebulaBudget DefaultBudget,
     bool WatchEnabled,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<NebulaNotificationKind>? MutedNotificationKinds = null)
 {
     public const int MaxDailyJobs = 1_000;
     public const int DefaultDailyMaxJobs = 20;
@@ -212,7 +213,8 @@ public sealed record NebulaAutonomySettings(
             ActivityWindows: [],
             DefaultBudget: NebulaBudget.ForProfile(profile),
             WatchEnabled: false,
-            UpdatedAt: now ?? DateTimeOffset.UtcNow);
+            UpdatedAt: now ?? DateTimeOffset.UtcNow,
+            MutedNotificationKinds: []);
 
     public static NebulaInitiativeLevel GetDefaultInitiativeLevel(AutonomyProfile profile) => profile switch
     {
@@ -241,7 +243,11 @@ public sealed record NebulaAutonomySettings(
                 .Where(window => window is not null && window.IsValid(out _))
                 .ToList() ?? [],
             DefaultBudget = budget,
-            UpdatedAt = UpdatedAt == default ? DateTimeOffset.UtcNow : UpdatedAt
+            UpdatedAt = UpdatedAt == default ? DateTimeOffset.UtcNow : UpdatedAt,
+            MutedNotificationKinds = (MutedNotificationKinds ?? [])
+                .Where(kind => Enum.IsDefined(kind))
+                .Distinct()
+                .ToList()
         };
     }
 
@@ -289,6 +295,12 @@ public sealed record NebulaAutonomySettings(
         if (ActivityWindows is null || ActivityWindows.Any(window => window is null || !window.IsValid(out _)))
         {
             error = "Activity windows must be valid.";
+            return false;
+        }
+
+        if (MutedNotificationKinds is not null && MutedNotificationKinds.Any(kind => !Enum.IsDefined(kind)))
+        {
+            error = "Muted notification kinds must be valid.";
             return false;
         }
 
@@ -342,6 +354,19 @@ public sealed record NebulaAutonomySettings(
         return start <= end
             ? time >= start && time < end
             : time >= start || time < end;
+    }
+
+    public bool ShouldNotify(
+        NebulaNotificationKind kind,
+        NebulaNotificationSeverity severity,
+        DateTimeOffset now)
+    {
+        if (MutedNotificationKinds?.Contains(kind) == true)
+        {
+            return false;
+        }
+
+        return severity == NebulaNotificationSeverity.Critical || !IsQuietHours(now);
     }
 }
 

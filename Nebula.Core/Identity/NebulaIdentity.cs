@@ -1,4 +1,5 @@
 using Nebula.Core.Autonomy;
+using Nebula.Core.Learning;
 
 namespace Nebula.Core.Identity;
 
@@ -316,19 +317,20 @@ public sealed record NebulaObjective(
         }
 
         if (Origin == NebulaObjectiveOrigin.SystemSuggestion
+            && Status == NebulaObjectiveStatus.Ready
+            && ApprovedAt is null)
+        {
+            error = "A system suggestion cannot become ready without explicit operator approval.";
+            return false;
+        }
+
+        if (Origin == NebulaObjectiveOrigin.SystemSuggestion
+            && ApprovedAt is null
             && Status is not NebulaObjectiveStatus.Proposed
                 and not NebulaObjectiveStatus.Ready
                 and not NebulaObjectiveStatus.Cancelled)
         {
             error = "A system suggestion must remain proposed until the user delegates it.";
-            return false;
-        }
-
-        if (Origin == NebulaObjectiveOrigin.SystemSuggestion
-            && Status == NebulaObjectiveStatus.Ready
-            && ApprovedAt is null)
-        {
-            error = "A system suggestion cannot become ready without explicit operator approval.";
             return false;
         }
 
@@ -573,7 +575,8 @@ public enum NebulaSemanticMemoryKind
 {
     Observed,
     Synthesized,
-    Inferred
+    Inferred,
+    Hypothesis
 }
 
 /// <summary>Marks memories that must never be recalled automatically (credentials, personal data).</summary>
@@ -600,6 +603,18 @@ public sealed record NebulaSemanticMemoryFact(
     NebulaMemorySensitivity Sensitivity = NebulaMemorySensitivity.Normal,
     IReadOnlyList<Guid>? SourceEpisodeIds = null)
 {
+    public NebulaClaimKind EpistemicKind => Status switch
+    {
+        NebulaSemanticMemoryStatus.Confirmed => NebulaClaimKind.ConfirmedFact,
+        _ => Kind switch
+        {
+            NebulaSemanticMemoryKind.Synthesized or NebulaSemanticMemoryKind.Inferred =>
+                NebulaClaimKind.Inference,
+            NebulaSemanticMemoryKind.Hypothesis => NebulaClaimKind.Hypothesis,
+            _ => NebulaClaimKind.Observation
+        }
+    };
+
     /// <summary>Full provenance, always containing at least the representative source episode.</summary>
     public IReadOnlyList<Guid> EffectiveSourceEpisodeIds =>
         SourceEpisodeIds is { Count: > 0 } ids ? ids : [SourceEpisodeId];

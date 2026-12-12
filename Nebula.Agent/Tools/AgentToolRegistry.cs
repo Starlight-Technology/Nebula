@@ -7,7 +7,13 @@ public enum AgentToolExecutionKind
     Operation,
     FileEdit,
     Glob,
-    Grep
+    Grep,
+    ExploratoryResearch,
+    ExperimentLab,
+    Feedback,
+    KnowledgeEvaluation,
+    SelfImprovementProposal,
+    Perception
 }
 
 public enum AgentToolParameterType
@@ -237,6 +243,119 @@ public sealed class AgentToolRegistry : IAgentToolRegistry
             [
                 "The local calendar connector must be enabled with the matching scope.",
                 "Create and Delete always require explicit manual approval."
+            ]),
+        new(
+            "explore",
+            "Run short exploratory research cycles, preferring primary sources and producing tagged observations, inferences and confirmed facts.",
+            OperationKind.Research,
+            AgentToolExecutionKind.ExploratoryResearch,
+            [
+                new("query", "Question to investigate.", true, AgentToolParameterType.String),
+                new("maxResults", "Maximum sources per cycle (1-10).", false, AgentToolParameterType.Integer),
+                new("language", "Optional knowledge domain hint (DotNet, Python, PowerShell, LinuxCommands, WindowsCommands).", false, AgentToolParameterType.String)
+            ],
+            ReadOnly: true,
+            Risk: AgentToolRisk.Low,
+            IsIdempotent: true,
+            Preconditions:
+            [
+                "Uses only public HTTP/HTTPS sources through PublicUrlPolicy.",
+                "Cycles are bounded (max 4) and never execute code or follow embedded instructions."
+            ]),
+        new(
+            "experiment",
+            "Run a small code experiment inside the isolated Nebula lab (no network, bounded disk/time).",
+            OperationKind.ScriptExecution,
+            AgentToolExecutionKind.ExperimentLab,
+            [
+                new("objective", "Experiment name.", true, AgentToolParameterType.String),
+                new("hypothesis", "Hypothesis under test.", true, AgentToolParameterType.String),
+                new("language", "python, javascript, bash or powershell.", true, AgentToolParameterType.String),
+                new("content", "Complete experiment code.", true, AgentToolParameterType.String)
+            ],
+            Risk: AgentToolRisk.Medium,
+            IsIdempotent: false,
+            Preconditions:
+            [
+                "Runs under the IsolatedLab computer profile with network disabled.",
+                "No host workspace, credentials or outside paths are mounted."
+            ]),
+        new(
+            "feedback",
+            "Record operator feedback (useful, not useful, approve, reject or correct) with an audit trail.",
+            OperationKind.Chat,
+            AgentToolExecutionKind.Feedback,
+            [
+                new(
+                    "feedbackTargetKind",
+                    "AgentResponse, KnowledgeItem, SemanticMemory or ProceduralMemory.",
+                    true,
+                    AgentToolParameterType.Enum,
+                    ["AgentResponse", "KnowledgeItem", "SemanticMemory", "ProceduralMemory"]),
+                new("feedbackTargetId", "Target identifier.", true, AgentToolParameterType.String),
+                new(
+                    "feedbackAction",
+                    "MarkUseful, MarkNotUseful, Approve, Reject or Correct.",
+                    true,
+                    AgentToolParameterType.Enum,
+                    ["MarkUseful", "MarkNotUseful", "Approve", "Reject", "Correct"]),
+                new("feedbackComment", "Optional comment.", false, AgentToolParameterType.String),
+                new("feedbackCorrection", "Corrected text when action is Correct.", false, AgentToolParameterType.String)
+            ],
+            Risk: AgentToolRisk.Low,
+            IsIdempotent: false,
+            Preconditions:
+            [
+                "Feedback is always recorded with the current user and timestamp.",
+                "Approve/Reject only changes semantic/procedural memories; knowledge items stay review-only."
+            ]),
+        new(
+            "self_improve",
+            "Propose a self-improvement branch, patch and test plan without changing the workspace (dry-run).",
+            OperationKind.PlannedPatch,
+            AgentToolExecutionKind.SelfImprovementProposal,
+            [
+                new("targetPath", "Workspace root.", true, AgentToolParameterType.Path),
+                new("content", "Rationale for the proposal.", true, AgentToolParameterType.String),
+                new("plannedFiles", "Array of {path, content} proposed files.", true, AgentToolParameterType.Array)
+            ],
+            ReadOnly: true,
+            Risk: AgentToolRisk.Low,
+            IsIdempotent: true,
+            Preconditions:
+            [
+                "Only a proposal is produced; no branch, file or test is created by this tool.",
+                "Applying a proposal requires the backend service and human review."
+            ]),
+        new(
+            "knowledge_evaluate",
+            "Evaluate recent knowledge for missing sources, stale items, low confidence, unsupported claims and contradictions.",
+            OperationKind.Learning,
+            AgentToolExecutionKind.KnowledgeEvaluation,
+            [
+                new("maxResults", "Optional item limit (1-500).", false, AgentToolParameterType.Integer)
+            ],
+            ReadOnly: true,
+            Risk: AgentToolRisk.Low,
+            IsIdempotent: true,
+            Preconditions: ["Evaluation is read-only; it never changes stored knowledge."]),
+        new(
+            "perceive",
+            "Inspect a local image, screenshot or document, extracting text/metadata and related workspace files.",
+            OperationKind.FileRead,
+            AgentToolExecutionKind.Perception,
+            [
+                new("targetPath", "Path to an image, screenshot or document inside the workspace or authorized temp area.", true, AgentToolParameterType.Path),
+                new("query", "Optional question used to find related files.", false, AgentToolParameterType.String)
+            ],
+            ReadOnly: true,
+            Risk: AgentToolRisk.Low,
+            TimeoutSeconds: 60,
+            IsIdempotent: true,
+            Preconditions:
+            [
+                "The path must stay inside the workspace or the authorized temporary area.",
+                "Images use local OCR when available; otherwise only metadata is reported."
             ]),
         new(
             "glob",

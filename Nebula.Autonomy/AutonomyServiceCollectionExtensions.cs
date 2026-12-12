@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nebula.Core.Autonomy;
 using Nebula.Llama.Client.Telemetry;
@@ -19,6 +20,7 @@ public static class AutonomyServiceCollectionExtensions
         services.AddScoped<IAutonomySupervisor, AutonomySupervisor>();
         services.AddScoped<AutonomyJobRunner>();
         services.AddScoped<AutonomyWatchService>();
+        services.AddScoped<OpenQuestionAutonomyService>();
         services.AddHostedService<AutonomyWorker>();
         return services;
     }
@@ -30,7 +32,11 @@ public static class AutonomyServiceCollectionExtensions
         services.AddScoped<AutonomyControlService>();
         services.AddScoped<IAutonomyJobStore, PostgresAutonomyJobStore>();
         services.AddScoped<IAutonomySettingsStore, PostgresAutonomySettingsStore>();
-        services.AddScoped<IAutonomyNotificationStore, PostgresAutonomyNotificationStore>();
+        services.AddScoped<PostgresAutonomyNotificationStore>();
+        services.AddScoped<IAutonomyNotificationStore>(provider => new FilteredAutonomyNotificationStore(
+            provider.GetRequiredService<PostgresAutonomyNotificationStore>(),
+            provider.GetRequiredService<IAutonomySettingsStore>(),
+            provider.GetRequiredService<ILogger<FilteredAutonomyNotificationStore>>()));
         services.AddScoped<IWatchSubscriptionStore, PostgresWatchSubscriptionStore>();
         return services;
     }

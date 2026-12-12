@@ -4,6 +4,11 @@ public interface IGitService
 {
     Task<GitStatusResult> GetStatusAsync(string workingDirectory, CancellationToken cancellationToken = default);
     Task<GitBranchResult> GetBranchesAsync(string workingDirectory, CancellationToken cancellationToken = default);
+    Task<GitBranchCreateResult> CreateBranchAsync(
+        string workingDirectory,
+        string branchName,
+        bool checkout = true,
+        CancellationToken cancellationToken = default);
     Task<GitCommitResult> CommitAsync(string workingDirectory, string message, bool amend = false, CancellationToken cancellationToken = default);
     Task<GitCommitResult> CommitAllAsync(string workingDirectory, string message, CancellationToken cancellationToken = default);
     Task<GitRevertResult> RevertAsync(string workingDirectory, string commitHash, CancellationToken cancellationToken = default);
@@ -52,6 +57,12 @@ public sealed record GitBranchResult(
     bool Success,
     string? CurrentBranch,
     IReadOnlyList<string> AllBranches,
+    string? Error);
+
+public sealed record GitBranchCreateResult(
+    bool Success,
+    string? BranchName,
+    string? PreviousBranch,
     string? Error);
 
 public sealed record GitCommitResult(

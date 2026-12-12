@@ -32,6 +32,21 @@ public sealed class NebulaObjectiveServiceTest
     }
 
     [Fact]
+    public async Task Approved_system_suggestion_can_enter_running_state()
+    {
+        var store = new InMemoryNebulaObjectiveStore();
+        var service = new NebulaObjectiveService(store);
+        var objective = await service.CreateIfAbsentAsync(CreateSuggestion());
+        var approved = await service.ApproveSuggestionAsync(objective.Id, "operator");
+
+        var running = await service.UpdateAsync(
+            approved with { Status = NebulaObjectiveStatus.Running });
+
+        Assert.Equal(NebulaObjectiveStatus.Running, running.Status);
+        Assert.NotNull(running.ApprovedAt);
+    }
+
+    [Fact]
     public async Task Dependencies_must_exist_and_be_completed_to_run()
     {
         var store = new InMemoryNebulaObjectiveStore();

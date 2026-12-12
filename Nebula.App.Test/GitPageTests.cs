@@ -318,6 +318,16 @@ public sealed class GitPageTests : HomePageTestContext
         {
             return Task.FromResult(Status.CurrentBranch);
         }
+
+        public Task<GitBranchCreateResult> CreateBranchAsync(
+            string workingDirectory,
+            string branchName,
+            bool checkout = true,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(
+                new GitBranchCreateResult(true, branchName, Status.CurrentBranch, null));
+        }
     }
 
     private sealed class FakeShellExecutor : IShellExecutor

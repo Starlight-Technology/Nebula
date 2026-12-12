@@ -16,6 +16,7 @@ using Nebula.Core.Interactions;
 using Nebula.Core.Learning;
 using Nebula.Core.Operations;
 using Nebula.Core.Safety;
+using Nebula.Core.Voice;
 using Nebula.Llama.Client;
 using Nebula.Services.Learning;
 
@@ -77,6 +78,38 @@ public sealed class HomePageTests : HomePageTestContext
             Assert.DoesNotContain("Preparando resposta de conversa", component.Markup);
             AssertReasoningBeforeResponse(component);
         });
+    }
+
+    [Fact]
+    public void voice_button_plays_synthesized_audio()
+    {
+        var manager = new FakeManager
+        {
+            ManageConversationAsyncHandler = (_, _, _) => Task.FromResult(new ConversationTurn
+            {
+                Prompt = "Ola",
+                Mode = InteractionMode.Chat,
+                ModelName = "qwen3:8b",
+                Classification = InteractionMode.Chat.ToString(),
+                Response = "Resposta falada"
+            })
+        };
+        var voice = new FakeVoiceInteractionService();
+
+        RegisterPageServices(manager, new FakeLlamaClient());
+        Services.AddSingleton<IVoiceInteractionService>(voice);
+        JSInterop.SetupModule("./_content/Nebula.App.Shared/nebula-runtime.js")
+            .SetupVoid("playAudio", "AQID", "audio/wav");
+
+        var component = Render<Chat>();
+
+        component.Find("textarea").Input("Ola");
+        FindButton(component, "Enviar").Click();
+
+        component.WaitForAssertion(() => Assert.Contains("Resposta falada", component.Markup));
+        FindButton(component, "Ouvir").Click();
+
+        component.WaitForAssertion(() => Assert.Equal(["Resposta falada"], voice.SpokenTexts));
     }
 
     [Fact]
@@ -1159,5 +1192,56 @@ public sealed class HomePageTests : HomePageTestContext
                 Message = "Mock pull concluido."
             });
         }
+    }
+}
+
+public sealed class FakeVoiceInteractionService : IVoiceInteractionService
+{
+    public List<string> SpokenTexts { get; } = [];
+
+    public VoiceSessionState State { get; private set; } = VoiceSessionState.Idle;
+
+    public VoiceCapabilities GetCapabilities()
+    {
+        return new VoiceCapabilities(
+            true,
+            false,
+            true,
+            false,
+            null,
+            "fake",
+            null);
+    }
+
+    public Task<VoiceInputResult> AcceptInputAsync(
+        VoiceInputRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new VoiceInputResult(
+            true,
+            request.FallbackText ?? string.Empty,
+            VoiceInputSource.Text,
+            true,
+            null));
+    }
+
+    public Task<VoiceOutputResult> SpeakAsync(
+        VoiceOutputRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        SpokenTexts.Add(request.Text);
+        State = VoiceSessionState.Speaking;
+        return Task.FromResult(new VoiceOutputResult(
+            true,
+            true,
+            false,
+            null,
+            new byte[] { 1, 2, 3 },
+            "audio/wav"));
+    }
+
+    public void Interrupt()
+    {
+        State = VoiceSessionState.Cancelled;
     }
 }

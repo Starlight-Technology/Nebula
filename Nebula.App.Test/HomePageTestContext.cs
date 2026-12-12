@@ -16,9 +16,11 @@ using Nebula.Core.Execution;
 using Nebula.Core.Identity;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
+using Nebula.Core.Voice;
 using Nebula.Llama.Client;
 using Nebula.Services.Identity;
 using Nebula.Services.Learning;
+using Nebula.Services.Voice;
 using Nebula.Services.Memory;
 
 namespace Nebula.App.Test;
@@ -67,6 +69,11 @@ public abstract class HomePageTestContext : BunitContext
         Services.AddSingleton<NebulaProceduralMemoryService>();
         Services.AddSingleton<NebulaEpisodeConsolidationService>();
         Services.AddSingleton<NebulaAutobiographicalMemoryService>();
+        Services.AddSingleton<IVoiceInteractionService>(
+            new VoiceInteractionService(
+                new NebulaVoiceOptions { Enabled = false },
+                [],
+                []));
 
         var module = JSInterop.SetupModule("./_content/Nebula.App.Shared/nebula-runtime.js");
         module

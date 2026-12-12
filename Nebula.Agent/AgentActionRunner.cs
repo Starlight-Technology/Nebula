@@ -22,6 +22,7 @@ using Nebula.Core.Interactions;
 using Nebula.Core.Learning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
+using Nebula.Core.Perception;
 using Nebula.Core.Projects;
 using Nebula.Core.Safety;
 using Nebula.Core.Web;
@@ -172,6 +173,20 @@ public sealed class AgentActionRunner : IAgentActionRunner
                         ["url"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["query"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["maxResults"] = new JsonObject { ["type"] = new JsonArray("integer", "null") },
+                        ["hypothesis"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["feedbackTargetKind"] = new JsonObject
+                        {
+                            ["type"] = new JsonArray("string", "null"),
+                            ["enum"] = new JsonArray("AgentResponse", "KnowledgeItem", "SemanticMemory", "ProceduralMemory")
+                        },
+                        ["feedbackTargetId"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["feedbackAction"] = new JsonObject
+                        {
+                            ["type"] = new JsonArray("string", "null"),
+                            ["enum"] = new JsonArray("MarkUseful", "MarkNotUseful", "Approve", "Reject", "Correct")
+                        },
+                        ["feedbackComment"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
+                        ["feedbackCorrection"] = new JsonObject { ["type"] = new JsonArray("string", "null") },
                         ["webMethod"] = new JsonObject
                         {
                             ["type"] = new JsonArray("string", "null"),
@@ -315,6 +330,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
     private readonly WebResearchOptions webResearchOptions;
     private readonly INebulaWebRequestService? webRequestService;
     private readonly ICalendarConnector? calendarConnector;
+    private readonly IExploratoryResearchService? exploratoryResearchService;
+    private readonly INebulaExperimentLabService? experimentLabService;
+    private readonly INebulaFeedbackService? feedbackService;
+    private readonly INebulaKnowledgeEvaluator? knowledgeEvaluator;
+    private readonly INebulaSelfImprovementService? selfImprovementService;
+    private readonly INebulaPerceptionService? perceptionService;
     private readonly int defaultMaxRetriesPerStep;
     private readonly int defaultMaxSteps;
     private static readonly IWorkspaceStackDetector StackDetector =
@@ -381,7 +402,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
         IWebSearchOrchestrator? webSearchOrchestrator = null,
         WebResearchOptions? webResearchOptions = null,
         INebulaWebRequestService? webRequestService = null,
-        ICalendarConnector? calendarConnector = null)
+        ICalendarConnector? calendarConnector = null,
+        IExploratoryResearchService? exploratoryResearchService = null,
+        INebulaExperimentLabService? experimentLabService = null,
+        INebulaFeedbackService? feedbackService = null,
+        INebulaKnowledgeEvaluator? knowledgeEvaluator = null,
+        INebulaSelfImprovementService? selfImprovementService = null,
+        INebulaPerceptionService? perceptionService = null)
     {
         this.llamaClient = llamaClient;
         this.executor = executor;
@@ -465,6 +492,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
         this.webResearchOptions = webResearchOptions ?? new WebResearchOptions();
         this.webRequestService = webRequestService;
         this.calendarConnector = calendarConnector;
+        this.exploratoryResearchService = exploratoryResearchService;
+        this.experimentLabService = experimentLabService;
+        this.feedbackService = feedbackService;
+        this.knowledgeEvaluator = knowledgeEvaluator;
+        this.selfImprovementService = selfImprovementService;
+        this.perceptionService = perceptionService;
         defaultMaxRetriesPerStep = Math.Max(0, maxRetries);
         defaultMaxSteps = Math.Max(1, maxSteps);
     }
@@ -1425,6 +1458,42 @@ public sealed class AgentActionRunner : IAgentActionRunner
                         cancellationToken),
                 AgentToolExecutionKind.Grep =>
                     ExecuteGrepTool(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.ExploratoryResearch =>
+                    await ExecuteExploratoryResearchAsync(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.ExperimentLab =>
+                    await ExecuteExperimentLabAsync(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.Feedback =>
+                    await ExecuteFeedbackAsync(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.KnowledgeEvaluation =>
+                    await ExecuteKnowledgeEvaluationAsync(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.SelfImprovementProposal =>
+                    await ExecuteSelfImprovementProposalAsync(
+                        session,
+                        action,
+                        step,
+                        cancellationToken),
+                AgentToolExecutionKind.Perception =>
+                    await ExecutePerceptionAsync(
                         session,
                         action,
                         step,
@@ -4268,6 +4337,489 @@ public sealed class AgentActionRunner : IAgentActionRunner
             OperationKind.FileWrite,
             cancellationToken,
             validateContent: false);
+    }
+
+    private async Task<ActionAttemptResult> ExecuteExploratoryResearchAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.Research);
+        execution.Run = $"explore \"{action.Query}\"";
+        execution.OriginalCommand = action.Command;
+        if (exploratoryResearchService is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Exploratory research is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(action.Query))
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "explore requires a query.");
+        }
+
+        session.EmitActionStarted(execution);
+        var domain = Enum.TryParse<KnowledgeDomain>(action.Language, ignoreCase: true, out var parsed)
+            ? parsed
+            : KnowledgeDomain.General;
+        var result = await exploratoryResearchService.ExploreAsync(
+            new ExploratoryResearchRequest(
+                action.Query!,
+                domain,
+                MaxCycles: 2,
+                MaxSourcesPerCycle: ClampToolResultLimit(action.MaxResults, 5),
+                PreferRecentSources: true,
+                Workspace: session.WorkspaceRoot.Root),
+            cancellationToken);
+        var output = BuildExploratoryOutput(result);
+
+        execution.Executed = true;
+        execution.ExitCode = result.Success ? 0 : 1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = output;
+        execution.Output = output;
+        execution.Error = result.Success ? null : result.Summary;
+        execution.Notes = result.StopReason;
+        session.Commands.Add(execution);
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.Research,
+                Content: output,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: output,
+                Success: result.Success));
+        session.RecordEvidence(evidence);
+
+        var untrusted = ExternalContentPolicy.WrapForPrompt(
+            output,
+            "exploratory research");
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, output, output);
+        session.RecordObservation(execution.Run, untrusted);
+        return result.Success
+            ? ActionAttemptResult.Completed(untrusted)
+            : ActionAttemptResult.Retry(untrusted);
+    }
+
+    private async Task<ActionAttemptResult> ExecuteExperimentLabAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.ScriptExecution);
+        execution.Run = $"experiment \"{action.Objective}\"";
+        execution.OriginalCommand = action.Command;
+        if (experimentLabService is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Experiment lab is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(action.Objective)
+            || string.IsNullOrWhiteSpace(action.Hypothesis)
+            || string.IsNullOrWhiteSpace(action.Language)
+            || string.IsNullOrWhiteSpace(action.Content))
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "experiment requires objective, hypothesis, language and content.");
+        }
+
+        session.EmitActionStarted(execution);
+        var result = await experimentLabService.RunAsync(
+            runtimeSettings.UserId,
+            new NebulaExperimentLabRequest(
+                action.Objective!,
+                action.Hypothesis!,
+                action.Language!,
+                action.Content!,
+                TimeoutSeconds: action.ToolTimeoutSeconds is > 0
+                    ? action.ToolTimeoutSeconds.Value
+                    : 30),
+            cancellationToken);
+        var output = result.Summary + Environment.NewLine
+            + string.Join(Environment.NewLine, result.Evidence.Select(item => $"- {item}"));
+
+        execution.Executed = true;
+        execution.Sandboxed = true;
+        execution.ExitCode = result.Success ? 0 : -1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = output;
+        execution.Output = output;
+        execution.Error = result.Success ? null : result.Summary;
+        execution.Notes = $"isolated lab: {result.ArtifactDirectory}";
+        session.Commands.Add(execution);
+        if (!string.IsNullOrWhiteSpace(result.ArtifactDirectory))
+        {
+            session.RecordArtifact(
+                result.ArtifactDirectory,
+                result.Experiment.EvidenceHash,
+                new CommandClassification(
+                    result.ArtifactDirectory,
+                    CommandIntent.SafeWriteLocal,
+                    1,
+                    "experiment-lab",
+                    ["isolated lab artifact"]),
+                displayName: "experiment");
+        }
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.ScriptExecution,
+                FilePath: result.ArtifactDirectory,
+                Content: output,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: output,
+                Success: result.Success));
+        session.RecordEvidence(evidence);
+
+        var observation = ExternalContentPolicy.WrapForPrompt(output, "experiment output");
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, output, output);
+        session.RecordObservation(execution.Run, observation);
+        return result.Success
+            ? ActionAttemptResult.Completed(observation)
+            : ActionAttemptResult.Retry(observation);
+    }
+
+    private async Task<ActionAttemptResult> ExecuteSelfImprovementProposalAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.PlannedPatch);
+        execution.Run = $"self-improve proposal \"{action.Objective}\"";
+        if (selfImprovementService is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Self-improvement service is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(action.Objective)
+            || string.IsNullOrWhiteSpace(action.Content)
+            || action.PlannedFiles is not { Count: > 0 })
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "self_improve requires objective, content (rationale) and plannedFiles.");
+        }
+
+        var workspace = ResolveOperationPath(
+            action.TargetPath,
+            session.WorkspaceRoot.Root);
+        if (string.IsNullOrWhiteSpace(workspace))
+        {
+            workspace = session.WorkspaceRoot.Root;
+        }
+
+        session.EmitActionStarted(execution);
+        var result = await selfImprovementService.ProposeAsync(
+            new NebulaSelfImprovementRequest(
+                workspace,
+                action.Objective!,
+                action.Content!,
+                action.PlannedFiles!,
+                DryRun: true,
+                RunTests: false),
+            cancellationToken);
+        var output = result.Error ?? result.Status.ToString();
+        execution.Executed = true;
+        execution.ExitCode = result.Success ? 0 : -1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = output;
+        execution.Output = output;
+        execution.Error = result.Success ? null : output;
+        execution.Notes = result.BranchName is null
+            ? "self-improvement dry-run"
+            : $"self-improvement branch proposal: {result.BranchName}";
+        session.Commands.Add(execution);
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.PlannedPatch,
+                Content: output,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: output,
+                Success: result.Success));
+        session.RecordEvidence(evidence);
+
+        var observation = ExternalContentPolicy.WrapForPrompt(output, "self-improvement proposal");
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, output, output);
+        session.RecordObservation(execution.Run, observation);
+        return result.Success
+            ? ActionAttemptResult.Completed(observation)
+            : ActionAttemptResult.Retry(observation);
+    }
+
+    private async Task<ActionAttemptResult> ExecuteFeedbackAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.Chat);
+        execution.Run = "feedback";
+        execution.OriginalCommand = action.Command;
+        if (feedbackService is null)
+        {
+            return FailToolExecution(session, execution, "Feedback service is not configured.");
+        }
+
+        if (action.FeedbackTargetKind is null
+            || action.FeedbackAction is null
+            || action.FeedbackTargetId is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "feedback requires target kind, target id and action.");
+        }
+
+        session.EmitActionStarted(execution);
+        var result = await feedbackService.RecordAsync(
+            runtimeSettings.UserId,
+            action.FeedbackTargetKind.Value,
+            action.FeedbackTargetId.Value,
+            action.FeedbackAction.Value,
+            action.FeedbackComment,
+            action.FeedbackCorrection,
+            cancellationToken);
+        execution.Executed = true;
+        execution.ExitCode = result.Success ? 0 : -1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = result.Message;
+        execution.Output = result.Message;
+        execution.Error = result.Success ? null : result.Message;
+        session.Commands.Add(execution);
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.Chat,
+                Content: result.Message,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: result.Message,
+                Success: result.Success));
+        session.RecordEvidence(evidence);
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, result.Message, result.Message);
+        session.RecordObservation(execution.Run, result.Message);
+        return result.Success
+            ? ActionAttemptResult.Completed(result.Message)
+            : ActionAttemptResult.Retry(result.Message);
+    }
+
+    private async Task<ActionAttemptResult> ExecuteKnowledgeEvaluationAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.Learning);
+        execution.Run = "knowledge_evaluate";
+        execution.OriginalCommand = action.Command;
+        if (knowledgeEvaluator is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Knowledge evaluator is not configured.");
+        }
+
+        session.EmitActionStarted(execution);
+        var report = await knowledgeEvaluator.EvaluateRecentAsync(
+            ClampToolResultLimit(action.MaxResults, 100),
+            cancellationToken);
+        var output = new StringBuilder(report.BuildSummary());
+        foreach (var issue in report.Issues.Take(20))
+        {
+            output.AppendLine();
+            output.Append($"- [{issue.Severity}] {issue.Kind}: {issue.Title}: {issue.Message}");
+        }
+
+        var text = output.ToString();
+        execution.Executed = true;
+        execution.ExitCode = report.IsHealthy ? 0 : 1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = text;
+        execution.Output = text;
+        execution.Error = report.IsHealthy ? null : report.BuildSummary();
+        execution.Notes = $"{report.Issues.Count} issue(s)";
+        session.Commands.Add(execution);
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.Learning,
+                Content: text,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: text,
+                Success: report.IsHealthy));
+        session.RecordEvidence(evidence);
+        var observation = ExternalContentPolicy.WrapForPrompt(text, "knowledge evaluation");
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, text, text);
+        session.RecordObservation(execution.Run, observation);
+        return report.IsHealthy
+            ? ActionAttemptResult.Completed(observation)
+            : ActionAttemptResult.Retry(observation);
+    }
+
+    private async Task<ActionAttemptResult> ExecutePerceptionAsync(
+        AgentActionSession session,
+        AgentToolAction action,
+        AgentStep step,
+        CancellationToken cancellationToken)
+    {
+        var execution = session.CreateExecution(action, step, OperationKind.FileRead);
+        execution.Run = "perceive";
+        execution.OriginalCommand = action.Command;
+        if (perceptionService is null)
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Perception service is not configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(action.TargetPath))
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "perceive requires targetPath.");
+        }
+
+        var workingDirectory = string.IsNullOrWhiteSpace(action.WorkingDirectory)
+            ? session.WorkspaceRoot.Root
+            : ResolveOperationPath(action.WorkingDirectory, session.WorkspaceRoot.Root);
+        var targetPath = ResolveOperationPath(action.TargetPath, workingDirectory);
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            return FailToolExecution(
+                session,
+                execution,
+                "Invalid targetPath for perceive.");
+        }
+
+        session.EmitActionStarted(execution);
+        var result = await perceptionService.AnalyzeAsync(
+            new NebulaPerceptionRequest(
+                targetPath,
+                action.Query,
+                session.WorkspaceRoot.Root),
+            cancellationToken);
+        var text = BuildPerceptionOutput(result);
+        execution.TargetPath = result.Path;
+        execution.Executed = true;
+        execution.ExitCode = result.Success ? 0 : 1;
+        execution.ExecutedAt = DateTimeOffset.UtcNow;
+        execution.StandardOutput = text;
+        execution.Output = text;
+        execution.Error = result.Error;
+        execution.Notes = result.Summary;
+        session.Commands.Add(execution);
+
+        var evidence = evidenceCollector.Collect(
+            new ExecutionEvidenceInput(
+                session.Request.ConversationId,
+                execution.StepId,
+                OperationKind.FileRead,
+                Content: text,
+                Executed: true,
+                ExitCode: execution.ExitCode,
+                StdOut: text,
+                Success: result.Success));
+        session.RecordEvidence(evidence);
+        var observation = ExternalContentPolicy.WrapForPrompt(
+            text,
+            $"perception {result.Kind}");
+        session.EmitActionCompleted(execution);
+        session.EmitToolObservation(execution, text, text);
+        session.RecordObservation(execution.Run, observation);
+        return result.Success
+            ? ActionAttemptResult.Completed(observation)
+            : ActionAttemptResult.Retry(observation);
+    }
+
+    private static string BuildPerceptionOutput(NebulaPerceptionResult result)
+    {
+        var builder = new StringBuilder(result.Summary);
+        if (!string.IsNullOrWhiteSpace(result.ExtractedText))
+        {
+            builder.AppendLine();
+            builder.AppendLine("Texto extraido:");
+            builder.AppendLine(result.ExtractedText);
+        }
+
+        foreach (var observation in result.Observations)
+        {
+            builder.AppendLine();
+            builder.Append($"- {observation}");
+        }
+
+        foreach (var related in result.RelatedFiles)
+        {
+            builder.AppendLine();
+            builder.Append($"- arquivo relacionado: {related.Path} ({related.Score:0.00})");
+            if (!string.IsNullOrWhiteSpace(related.Snippet))
+            {
+                builder.Append($": {related.Snippet}");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string BuildExploratoryOutput(ExploratoryResearchResult result)
+    {
+        var builder = new StringBuilder(result.Summary);
+        foreach (var claim in result.Claims)
+        {
+            builder.AppendLine();
+            builder.Append($"- [{claim.Kind}] ({claim.Confidence:0.00}) {claim.Statement}");
+            if (!string.IsNullOrWhiteSpace(claim.SourceUrl))
+            {
+                builder.Append($" ({claim.SourceUrl})");
+            }
+        }
+
+        foreach (var warning in result.Warnings)
+        {
+            builder.AppendLine();
+            builder.Append($"- warning: {warning}");
+        }
+
+        return builder.ToString();
     }
 
     private ActionAttemptResult ExecuteGlobTool(

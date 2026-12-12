@@ -10,6 +10,22 @@ public sealed class KnowledgeExperiment
 
     public VerificationKind VerificationKind { get; set; }
 
+    public string? Hypothesis { get; set; }
+
+    public string? Variables { get; set; }
+
+    public string? Environment { get; set; }
+
+    public string? Procedure { get; set; }
+
+    public string? Result { get; set; }
+
+    public string? Reproducibility { get; set; }
+
+    public string? Conclusion { get; set; }
+
+    public bool Isolated { get; set; }
+
     public string? CommandExecuted { get; set; }
 
     public string? TestCode { get; set; }

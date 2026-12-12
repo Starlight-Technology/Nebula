@@ -255,6 +255,48 @@ aparece como indisponivel e nunca simula trabalho.
   passa pelo pipeline normal do agente (policy, aprovacao, auditoria).
 - Preferencias locais em `nebula.habitat.v1` (nome do avatar, modo compacto e
   ciclo dia/noite); respeita `prefers-reduced-motion` e `prefers-contrast`.
+- "Ouvir atividade" usa a camada de voz local; o avatar so mostra "Falando..."
+  enquanto o audio real esta em reproducao.
+
+## Voz
+
+A camada de voz usa contratos de STT/TTS, selecao local-first, cancelamento,
+interrupcao e fallback textual. O TTS local via `espeak-ng` e o STT local via
+`whisper-cli` (ou `whisper`/`main` no PATH) sao registrados quando disponiveis.
+O Chat mostra "Ouvir"/"Parar" para respostas e captura o microfone em WAV 16 kHz
+mono, transcrevendo para o campo de texto sem enviar automaticamente. O Habitat
+mostra "Ouvir atividade" e expressa o estado de fala apenas enquanto o audio real
+esta tocando. Sem motor STT/TTS, o texto continua sendo o fallback.
+
+```bash
+NEBULA_VOICE_ENABLED=false
+NEBULA_VOICE_LANGUAGE=pt-BR
+NEBULA_VOICE_ALLOW_EXTERNAL_CALLS=false
+NEBULA_VOICE_AUTO_SPEAK=false
+NEBULA_VOICE_MAX_UTTERANCE_SECONDS=60
+NEBULA_VOICE_TTS_COMMAND=espeak-ng
+NEBULA_VOICE_STT_COMMAND=whisper-cli
+# NEBULA_VOICE_STT_MODEL=/caminho/para/ggml-model.bin
+NEBULA_VOICE_PROVIDER_TIMEOUT_SECONDS=30
+```
+
+O STT espera um modelo Whisper.cpp local. Para instalar o TTS no Linux use
+`espeak-ng`; o STT nao e baixado automaticamente.
+
+## Percepcao local
+
+A pagina `/perception` e a ferramenta `perceive` analisam imagens e documentos
+dentro do workspace ou de pastas temporarias controladas. Imagens usam OCR local
+via `tesseract` quando disponivel; sem OCR o resultado informa apenas metadados
+reais (tamanho/dimensoes) e nao inventa descricoes. Documentos usam o extrator de
+texto local e arquivos relacionados vem da busca local do projeto. O conteudo
+extraido e tratado como externo nao confiavel.
+
+```bash
+NEBULA_PERCEPTION_OCR_COMMAND=tesseract
+NEBULA_PERCEPTION_OCR_LANGUAGE=por+eng
+NEBULA_PERCEPTION_TIMEOUT_SECONDS=30
+```
 
 ## Autonomia (worker persistente)
 
@@ -276,7 +318,8 @@ docker compose --profile autonomy up -d
 
 O worker usa a mesma fila de execucao do agente (`AgentRunBackgroundService`), com
 leases e heartbeats no PostgreSQL, recuperacao de jobs abandonados, agenda com
-quiet hours/janelas de atividade, objetivos com prioridade e dependencias,
+quiet hours/janelas de atividade configuraveis em `/autonomy`, objetivos com
+prioridade e dependencias,
 sugestoes que exigem aprovacao explicita, notificacoes agrupadas e watch mode para
 arquivos/repositorios/HTTP. Orcamentos limitam duracao, passos, tool calls, tokens
 do Ollama, bytes do stream de geracao e trafego HTTP de pesquisa/watch; o sidecar
@@ -364,9 +407,40 @@ operador clicar em "Autorizar pesquisa". A pergunta em si não executa nada.
 
 As perguntas são persistidas em `nebula_open_questions` (migration
 `add_nebula_open_questions`), deduplicadas por usuário/workspace/pergunta, e podem ser
-respondidas, abandonadas, reabertas ou removidas com confirmação. O worker autônomo ainda
-não consome esse backlog; a integração de pesquisa autônoma fica para a próxima fatia da
-Fase 18.
+respondidas, abandonadas, reabertas ou removidas com confirmação. O worker autônomo
+(`OpenQuestionAutonomyService`) transforma cada pergunta aberta e explicitamente
+autorizada, ainda sem objetivo vinculado, em uma sugestão `Proposed` idempotente,
+registra a notificação e grava o vínculo `RelatedObjectiveId`. A sugestão continua
+exigindo aprovação explícita do operador antes de qualquer pesquisa ser executada.
+Depois da aprovação, a pergunta vira `Researching`; quando o run conclui com resposta,
+ela vira `Answered` com o resumo do run; falha ou cancelamento reabre a pergunta e
+permite uma nova sugestão.
+
+## Cognicao, experimentos e feedback
+
+A Fase 18 adiciona ferramentas verificaveis ao agente:
+
+- `explore` faz pesquisa exploratoria curta sobre fontes primarias e devolve
+  observacoes, hipoteses, inferencias e fatos confirmados com URL, trecho e data.
+- `experiment` executa um script no perfil `IsolatedLab` do computador, com quota
+  de disco, timeout, sem credenciais e rede desabilitada por padrao, e registra
+  hipotese, variaveis, ambiente, procedimento, resultado e reproducibilidade.
+- `knowledge_evaluate` sinaliza conhecimento sem fonte, obsoleto (>90 dias), de
+  baixa confianca ou com contradicoes, sem alterar os dados automaticamente.
+- `feedback` registra correcao, aprovacao, rejeicao ou "nao util" em
+  `nebula_feedback`, atualiza preferencias e memorias relacionadas e mantem a
+  trilha de auditoria.
+- `self_improve` produz apenas uma proposta dry-run (branch sugerida, arquivos e
+  justificativa); nao cria branch, nao grava arquivos e nao roda testes.
+
+`NebulaSelfImprovementService` propoe melhorias em branch
+`nebula/self-improvement/*`, aplica patch planejado e roda testes, mas nunca faz
+commit, merge, push ou deploy automatico; a promocao exige revisao humana. O
+tool `self_improve` exposto ao agente e somente dry-run e nao altera o
+workspace.
+`NebulaPromptBenchmarkService` e `NebulaPromptVersionRegistry` avaliam versoes de
+prompt e permitem rollback em `.nebula/prompts`. `FineTuningPolicy` bloqueia
+fine-tuning sem dataset curado, benchmark de regressao e aprovacao.
 
 ## Pesquisa e aprendizado gratuito
 

@@ -63,6 +63,7 @@ public sealed class PostgresAutonomySettingsStore(PostgresContext context) : IAu
         entity.QuietHoursEnd = settings.QuietHoursEnd;
         entity.TimeZoneId = settings.TimeZoneId;
         entity.ActivityWindowsJson = JsonSerializer.Serialize(settings.ActivityWindows, JsonOptions);
+        entity.MutedNotificationKindsJson = JsonSerializer.Serialize(settings.MutedNotificationKinds ?? [], JsonOptions);
         entity.BudgetMaxDurationSeconds = settings.DefaultBudget.MaxDurationSeconds;
         entity.BudgetMaxSteps = settings.DefaultBudget.MaxSteps;
         entity.BudgetMaxToolCalls = settings.DefaultBudget.MaxToolCalls;
@@ -113,7 +114,30 @@ public sealed class PostgresAutonomySettingsStore(PostgresContext context) : IAu
             entity.BudgetMaxNetworkBytes,
             entity.BudgetMaxConcurrentJobs),
         entity.WatchEnabled,
-        entity.UpdatedAt);
+        entity.UpdatedAt,
+        ParseNotificationKinds(entity.MutedNotificationKindsJson));
+
+    private static IReadOnlyList<NebulaNotificationKind> ParseNotificationKinds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            var kinds = JsonSerializer.Deserialize<List<int>>(json, JsonOptions) ?? [];
+            return kinds
+                .Where(kind => Enum.IsDefined(typeof(NebulaNotificationKind), kind))
+                .Select(kind => (NebulaNotificationKind)kind)
+                .Distinct()
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     private static IReadOnlyList<NebulaActivityWindow> ParseWindows(string? json)
     {

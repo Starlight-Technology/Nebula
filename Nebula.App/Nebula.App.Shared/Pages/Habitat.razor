@@ -1,10 +1,12 @@
 @page "/habitat"
 @using Nebula.Habitat
+@using Nebula.Core.Voice
 @inject HabitatSnapshotService SnapshotService
 @inject HabitatInteractionService InteractionService
 @inject NebulaWorkspaceState WorkspaceState
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject IVoiceInteractionService VoiceService
 @implements IDisposable
 
 <CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell nebula-habitat">
@@ -32,6 +34,15 @@
                           OnClick="() => compactMode = !compactMode">
                 @(compactMode ? "Modo normal" : "Modo compacto")
             </CoronaButton>
+            @if (voiceCapabilities?.TextToSpeechAvailable == true && snapshot is not null)
+            {
+                <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                              Color="@(isSpeaking ? CoronaColorSemantic.Warning : CoronaColorSemantic.Primary)"
+                              Icon="volume-high"
+                              OnClick="SpeakActivityAsync">
+                    @(isSpeaking ? "Parar fala" : "Ouvir atividade")
+                </CoronaButton>
+            }
             <CoronaButton Variant="CoronaButtonVariant.Outlined"
                           Color="CoronaColorSemantic.Primary"
                           Disabled="@isLoading"
@@ -79,11 +90,11 @@
                             @if (isActive)
                             {
                                 <div class="nebula-habitat-avatar"
-                                     data-state="@snapshot.Activity.AvatarState"
+                                     data-state="@(isSpeaking ? "Speaking" : snapshot.Activity.AvatarState.ToString())"
                                      title="@snapshot.Activity.Reason">
                                     <div class="nebula-habitat-avatar__body"></div>
                                     <div class="nebula-habitat-avatar__bubble">
-                                        @snapshot.Activity.ActivityLabel
+                                        @(isSpeaking ? "Falando..." : snapshot.Activity.ActivityLabel)
                                     </div>
                                 </div>
                             }
@@ -255,6 +266,8 @@
     private bool isLoading = true;
     private bool compactMode;
     private bool? forceNight;
+    private bool isSpeaking;
+    private VoiceCapabilities? voiceCapabilities;
     private string avatarName = "Nebula";
     private CancellationTokenSource? pollingSource;
     private Task? pollingTask;
@@ -265,6 +278,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        voiceCapabilities = VoiceService.GetCapabilities();
         await LoadPreferencesAsync();
         await RefreshAsync();
         StartPolling();
@@ -324,6 +338,62 @@
         catch (Exception ex)
         {
             feedback = $"Falha ao ler o habitat: {ex.Message}";
+        }
+    }
+
+    private async Task SpeakActivityAsync()
+    {
+        if (isSpeaking)
+        {
+            isSpeaking = false;
+            try
+            {
+                await JS.InvokeVoidAsync("stopAudio");
+            }
+            catch (Exception)
+            {
+            }
+
+            StateHasChanged();
+            return;
+        }
+
+        if (snapshot is null)
+        {
+            return;
+        }
+
+        var text = string.IsNullOrWhiteSpace(snapshot.Activity.Reason)
+            ? snapshot.Activity.ActivityLabel
+            : snapshot.Activity.Reason;
+        var result = await VoiceService.SpeakAsync(new VoiceOutputRequest(text));
+        if (!result.Spoken || result.Audio.IsEmpty)
+        {
+            feedback = result.Message ?? "TTS indisponivel; use o texto.";
+            StateHasChanged();
+            return;
+        }
+
+        isSpeaking = true;
+        StateHasChanged();
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./_content/Nebula.App.Shared/nebula-runtime.js");
+            await module.InvokeAsync<int>(
+                "playAudioAndWait",
+                Convert.ToBase64String(result.Audio.Span),
+                result.ContentType ?? "audio/wav");
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Nao foi possivel reproduzir a fala: {ex.Message}";
+        }
+        finally
+        {
+            isSpeaking = false;
+            StateHasChanged();
         }
     }
 
@@ -410,7 +480,7 @@
         }
     }
 
-    private string GetStateLabel() => snapshot?.Activity.AvatarState switch
+    private string GetStateLabel() => isSpeaking ? "falando" : snapshot?.Activity.AvatarState switch
     {
         HabitatAvatarState.Working => "trabalhando",
         HabitatAvatarState.Researching => "pesquisando",

@@ -41,6 +41,7 @@ public class PostgresContext : DbContext
     public DbSet<NebulaWatchSubscriptionEntity> NebulaWatchSubscriptions { get; set; } = null!;
     public DbSet<NebulaWatchEventEntity> NebulaWatchEvents { get; set; } = null!;
     public DbSet<NebulaOpenQuestionEntity> NebulaOpenQuestions { get; set; } = null!;
+    public DbSet<NebulaFeedbackEntity> NebulaFeedback { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -469,6 +470,7 @@ public class PostgresContext : DbContext
             b.Property(x => x.Workspace).IsRequired().HasMaxLength(2048);
             b.Property(x => x.TimeZoneId).IsRequired().HasMaxLength(128).HasDefaultValue("UTC");
             b.Property(x => x.ActivityWindowsJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("[]");
+            b.Property(x => x.MutedNotificationKindsJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("[]");
             b.Property(x => x.UpdatedAt).IsRequired().HasDefaultValueSql("now()");
             b.HasIndex(x => new { x.UserId, x.Workspace }).IsUnique();
         });
@@ -613,6 +615,22 @@ public class PostgresContext : DbContext
             b.HasIndex(x => new { x.UserId, x.Workspace, x.Status, x.Priority });
             b.HasIndex(x => new { x.UserId, x.Status, x.UpdatedAt });
             b.HasIndex(x => x.RelatedObjectiveId);
+        });
+
+        modelBuilder.Entity<NebulaFeedbackEntity>(b =>
+        {
+            b.ToTable("nebula_feedback");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.UserId).IsRequired().HasMaxLength(128);
+            b.Property(x => x.TargetKind).IsRequired();
+            b.Property(x => x.TargetId).IsRequired();
+            b.Property(x => x.Action).IsRequired();
+            b.Property(x => x.Comment).HasMaxLength(1000);
+            b.Property(x => x.Correction).HasMaxLength(4000);
+            b.Property(x => x.CreatedAt).IsRequired();
+            b.Property(x => x.AppliedEffect).HasMaxLength(512);
+            b.HasIndex(x => new { x.UserId, x.CreatedAt });
+            b.HasIndex(x => new { x.UserId, x.TargetKind, x.TargetId });
         });
 
         modelBuilder.Entity<NebulaProceduralMemoryEntity>(b =>

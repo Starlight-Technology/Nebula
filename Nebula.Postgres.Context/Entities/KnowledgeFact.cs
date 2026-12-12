@@ -1,3 +1,5 @@
+using Nebula.Core.Learning;
+
 namespace Nebula.Postgres.Context.Entities;
 
 public sealed class KnowledgeFact
@@ -11,6 +13,8 @@ public sealed class KnowledgeFact
     public double Confidence { get; set; }
 
     public string SourceUrl { get; set; } = string.Empty;
+
+    public NebulaClaimKind ClaimKind { get; set; } = NebulaClaimKind.Observation;
 
     public KnowledgeItem? KnowledgeItem { get; set; }
 }

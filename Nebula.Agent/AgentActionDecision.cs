@@ -209,6 +209,18 @@ public sealed class AgentToolAction
 
     public Guid? CalendarEventId { get; set; }
 
+    public string? Hypothesis { get; set; }
+
+    public Nebula.Core.Learning.NebulaFeedbackTargetKind? FeedbackTargetKind { get; set; }
+
+    public Nebula.Core.Learning.NebulaFeedbackAction? FeedbackAction { get; set; }
+
+    public Guid? FeedbackTargetId { get; set; }
+
+    public string? FeedbackComment { get; set; }
+
+    public string? FeedbackCorrection { get; set; }
+
     public string? TemplateId { get; set; }
 
     public IReadOnlyList<PlannedPatchFile>? PlannedFiles { get; set; }

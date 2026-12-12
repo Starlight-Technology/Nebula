@@ -48,7 +48,8 @@ public sealed class PostgresAutonomyStoreIntegrationTest
             now) with
         {
             Enabled = true,
-            Paused = false
+            Paused = false,
+            MutedNotificationKinds = [NebulaNotificationKind.Info]
         };
         var notification = new NebulaAutonomyNotification(
             Guid.NewGuid(),
@@ -125,9 +126,9 @@ public sealed class PostgresAutonomyStoreIntegrationTest
             Assert.NotNull(restoredJob);
             Assert.Equal(150, restoredJob!.Usage.TotalTokens);
             Assert.Equal(2048, restoredJob.Usage.NetworkBytes);
-            Assert.Equal(settings.InitiativeLevel, (await settingsStore.GetAsync(
-                settings.UserId,
-                settings.Workspace))!.InitiativeLevel);
+            var restoredSettings = await settingsStore.GetAsync(settings.UserId, settings.Workspace);
+            Assert.Equal(settings.InitiativeLevel, restoredSettings!.InitiativeLevel);
+            Assert.Contains(NebulaNotificationKind.Info, restoredSettings.MutedNotificationKinds!);
             var restoredNotification = Assert.Single(await notificationStore.GetRecentAsync(settings.UserId));
             Assert.Equal(notification.Id, restoredNotification.Id);
             var restoredWatch = await watchStore.GetAsync(watch.Id);

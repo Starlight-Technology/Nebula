@@ -357,10 +357,16 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<string>("CommandExecuted")
                         .HasColumnType("text");
 
+                    b.Property<string>("Conclusion")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Environment")
+                        .HasColumnType("text");
 
                     b.Property<string>("EnvironmentFingerprint")
                         .HasColumnType("text");
@@ -378,13 +384,28 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<string>("FailureReason")
                         .HasColumnType("text");
 
+                    b.Property<string>("Hypothesis")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Isolated")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("KnowledgeItemId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("OriginalExperimentId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Procedure")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reproducibility")
+                        .HasColumnType("text");
+
                     b.Property<string>("ResolvedCommand")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Result")
                         .HasColumnType("text");
 
                     b.Property<int>("RetryCount")
@@ -404,6 +425,9 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<string>("TestCode")
                         .HasColumnType("text");
 
+                    b.Property<string>("Variables")
+                        .HasColumnType("text");
+
                     b.Property<string>("VerificationKind")
                         .IsRequired()
                         .HasColumnType("text");
@@ -420,6 +444,9 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<int>("ClaimKind")
+                        .HasColumnType("integer");
 
                     b.Property<double>("Confidence")
                         .HasColumnType("double precision");
@@ -920,6 +947,12 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<int>("MaxConcurrentJobs")
                         .HasColumnType("integer");
 
+                    b.Property<string>("MutedNotificationKindsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
+
                     b.Property<bool>("Paused")
                         .HasColumnType("boolean");
 
@@ -1178,6 +1211,50 @@ namespace Nebula.Postgres.Context.Migrations
                     b.HasIndex("UserId", "Workspace", "OccurredAt");
 
                     b.ToTable("nebula_episodes", (string)null);
+                });
+
+            modelBuilder.Entity("Nebula.Postgres.Context.Entities.NebulaFeedbackEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AppliedEffect")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Correction")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("TargetKind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "TargetKind", "TargetId");
+
+                    b.ToTable("nebula_feedback", (string)null);
                 });
 
             modelBuilder.Entity("Nebula.Postgres.Context.Entities.NebulaObjectiveEntity", b =>

@@ -78,6 +78,57 @@ public sealed class AgentToolRegistryTest
     }
 
     [Fact]
+    public void phase18_tools_expose_read_only_and_isolated_contracts()
+    {
+        var explore = registry.Find("explore");
+        var experiment = registry.Find("experiment");
+        var feedback = registry.Find("feedback");
+        var evaluate = registry.Find("knowledge_evaluate");
+        var selfImprove = registry.Find("self_improve");
+
+        Assert.NotNull(explore);
+        Assert.True(explore.ReadOnly);
+        Assert.Equal(AgentToolExecutionKind.ExploratoryResearch, explore.ExecutionKind);
+
+        Assert.NotNull(experiment);
+        Assert.False(experiment.ReadOnly);
+        Assert.Equal(AgentToolExecutionKind.ExperimentLab, experiment.ExecutionKind);
+
+        Assert.NotNull(feedback);
+        Assert.Equal(AgentToolExecutionKind.Feedback, feedback.ExecutionKind);
+        Assert.NotEmpty(feedback.EffectivePreconditions);
+
+        Assert.NotNull(evaluate);
+        Assert.True(evaluate.ReadOnly);
+        Assert.Equal(
+            AgentToolExecutionKind.KnowledgeEvaluation,
+            evaluate.ExecutionKind);
+
+        Assert.NotNull(selfImprove);
+        Assert.True(selfImprove.ReadOnly);
+        Assert.Equal(
+            AgentToolExecutionKind.SelfImprovementProposal,
+            selfImprove.ExecutionKind);
+    }
+
+    [Fact]
+    public void perceive_is_a_read_only_local_tool()
+    {
+        var perceive = registry.Find("perceive");
+
+        Assert.NotNull(perceive);
+        Assert.True(perceive.ReadOnly);
+        Assert.Equal(OperationKind.FileRead, perceive.OperationKind);
+        Assert.Equal(AgentToolExecutionKind.Perception, perceive.ExecutionKind);
+        Assert.Equal(AgentToolRisk.Low, perceive.Risk);
+        Assert.True(perceive.IsIdempotent);
+        Assert.NotNull(perceive.TimeoutSeconds > 0 ? perceive : null);
+        Assert.Contains(
+            perceive.Parameters,
+            parameter => parameter.Name == "targetPath" && parameter.Required);
+    }
+
+    [Fact]
     public void parameters_expose_types_and_enum_values()
     {
         var grep = registry.Find("grep");

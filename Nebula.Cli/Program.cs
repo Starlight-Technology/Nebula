@@ -24,6 +24,7 @@ using Nebula.Core.Learning;
 using Nebula.Core.MachineLearning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
+using Nebula.Core.Perception;
 using Nebula.Core.Configuration;
 using Nebula.Core.Capabilities;
 using Nebula.Core.Computer;
@@ -50,6 +51,8 @@ using Nebula.Services.Learning;
 using Nebula.Services.Operations;
 using Nebula.Services.Projects;
 using Nebula.Services.Identity;
+using Nebula.Services.Perception;
+using Nebula.Services.Voice;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -268,6 +271,11 @@ services.AddScoped<IOperationPolicyEngine>(provider =>
 services.AddWebResearch(
     configuration,
     message => Console.WriteLine(message));
+services.AddScoped<IExploratoryResearchService, NebulaExploratoryResearchService>();
+services.AddScoped<INebulaKnowledgeEvaluator, NebulaKnowledgeEvaluator>();
+services.AddScoped<IPromptBenchmarkRunner, LlamaPromptBenchmarkRunner>();
+services.AddScoped<IPromptBenchmarkService, NebulaPromptBenchmarkService>();
+services.AddScoped<IPromptVersionRegistry, NebulaPromptVersionRegistry>();
 services.AddSingleton<IKnowledgeClassifier>(provider =>
     new KnowledgeClassificationPipeline(
         configuration["KNOWLEDGE_CLASSIFIER_MODEL"],
@@ -378,11 +386,15 @@ services.AddScoped<INebulaCapabilityProvider, NebulaAgentCapabilityProvider>();
 services.AddScoped<INebulaCapabilityCatalog, NebulaCapabilityCatalog>();
 services.AddSingleton<INebulaComputerService, NebulaComputerService>();
 services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+services.AddScoped<INebulaExperimentLabService, NebulaExperimentLabService>();
+services.AddScoped<INebulaSelfImprovementService, NebulaSelfImprovementService>();
 services.AddScoped<NebulaOperatorDataService>();
 services.AddScoped<INebulaObjectiveStore, PostgresNebulaObjectiveStore>();
 services.AddScoped<NebulaObjectiveService>();
 services.AddScoped<INebulaOpenQuestionStore, PostgresNebulaOpenQuestionStore>();
 services.AddScoped<NebulaOpenQuestionService>();
+services.AddScoped<INebulaFeedbackStore, PostgresNebulaFeedbackStore>();
+services.AddScoped<INebulaFeedbackService, NebulaFeedbackService>();
 services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
 services.AddScoped<INebulaEpisodeCorrectionStore, PostgresNebulaEpisodeCorrectionStore>();
 services.AddScoped<NebulaEpisodeMemoryService>();
@@ -422,6 +434,8 @@ services.AddScoped<Nebula.Core.Agent.IMigrationService, Nebula.Agent.Infrastruct
 services.AddScoped<Nebula.Core.Agent.IScreenshotService, Nebula.Agent.Infrastructure.ScreenshotService>();
 services.AddHttpClient();
 services.AddNebulaNetworkUsageTracking();
+services.AddNebulaVoice(configuration);
+services.AddNebulaPerception(configuration);
 services.AddScoped<ICommandApprovalService, CommandApprovalService>();
 services.AddAgentRunProcessing();
 
@@ -488,7 +502,13 @@ services.AddScoped<IAgentActionRunner>(provider => new AgentActionRunner(
     webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
     webResearchOptions: provider.GetService<WebResearchOptions>(),
     webRequestService: provider.GetService<INebulaWebRequestService>(),
-    calendarConnector: provider.GetService<ICalendarConnector>()));
+    calendarConnector: provider.GetService<ICalendarConnector>(),
+    exploratoryResearchService: provider.GetService<IExploratoryResearchService>(),
+    experimentLabService: provider.GetService<INebulaExperimentLabService>(),
+    feedbackService: provider.GetService<INebulaFeedbackService>(),
+    knowledgeEvaluator: provider.GetService<INebulaKnowledgeEvaluator>(),
+    selfImprovementService: provider.GetService<INebulaSelfImprovementService>(),
+    perceptionService: provider.GetService<INebulaPerceptionService>()));
 
 if (autonomyWorkerMode)
 {

@@ -41,6 +41,27 @@ public sealed class AutonomyScheduleTest
     }
 
     [Fact]
+    public void Notification_preferences_mute_kinds_and_quiet_hours_but_keep_critical()
+    {
+        var settings = NebulaAutonomySettings.CreateDefault(
+            "user",
+            "/tmp",
+            AutonomyProfile.Standard) with
+        {
+            TimeZoneId = "UTC",
+            QuietHoursStart = new TimeOnly(22, 0),
+            QuietHoursEnd = new TimeOnly(6, 0),
+            MutedNotificationKinds = [NebulaNotificationKind.Completed]
+        };
+        var quiet = new DateTimeOffset(2026, 12, 1, 23, 0, 0, TimeSpan.Zero);
+        var day = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.False(settings.ShouldNotify(NebulaNotificationKind.Completed, NebulaNotificationSeverity.Success, day));
+        Assert.False(settings.ShouldNotify(NebulaNotificationKind.Info, NebulaNotificationSeverity.Info, quiet));
+        Assert.True(settings.ShouldNotify(NebulaNotificationKind.Failed, NebulaNotificationSeverity.Critical, quiet));
+    }
+
+    [Fact]
     public void Settings_are_normalized_and_validated()
     {
         var settings = (NebulaAutonomySettings.CreateDefault(

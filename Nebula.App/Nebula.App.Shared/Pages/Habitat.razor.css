@@ -121,6 +121,20 @@
     animation-duration: 1s;
 }
 
+.nebula-habitat-avatar[data-state="Speaking"] .nebula-habitat-avatar__body {
+    animation: nebula-habitat-speak .45s ease-in-out infinite alternate;
+    box-shadow: 0 0 16px rgba(47, 111, 237, .8);
+}
+
+@keyframes nebula-habitat-speak {
+    from {
+        transform: scale(.94);
+    }
+    to {
+        transform: scale(1.08);
+    }
+}
+
 .nebula-habitat-avatar[data-state="Offline"] .nebula-habitat-avatar__body,
 .nebula-habitat-avatar[data-state="Unknown"] .nebula-habitat-avatar__body {
     background: #8a93a1;

@@ -115,6 +115,57 @@ public sealed class GitService(
         }
     }
 
+    public async Task<GitBranchCreateResult> CreateBranchAsync(
+        string workingDirectory,
+        string branchName,
+        bool checkout = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(workingDirectory) || !Directory.Exists(workingDirectory))
+        {
+            return new GitBranchCreateResult(false, null, null,
+                "Working directory does not exist.");
+        }
+
+        var normalized = (branchName ?? string.Empty).Trim();
+        if (normalized.Length is 0 or > 120
+            || normalized.Contains("..", StringComparison.Ordinal)
+            || normalized.Contains(' ', StringComparison.Ordinal)
+            || normalized.Any(char.IsControl)
+            || normalized.Any(character => !(char.IsLetterOrDigit(character)
+                || character is '-' or '_' or '.' or '/')))
+        {
+            return new GitBranchCreateResult(false, null, null,
+                "Invalid branch name.");
+        }
+
+        var previous = await GetCurrentBranchAsync(workingDirectory, cancellationToken);
+        if (string.IsNullOrWhiteSpace(previous))
+        {
+            return new GitBranchCreateResult(false, null, null,
+                "Not a git repository.");
+        }
+
+        var existing = await RunAsync(
+            $"git show-ref --verify --quiet refs/heads/{normalized}",
+            workingDirectory,
+            cancellationToken);
+        if (existing.Success)
+        {
+            return new GitBranchCreateResult(false, normalized, previous,
+                $"Branch '{normalized}' already exists.");
+        }
+
+        var command = checkout
+            ? $"git checkout -b {normalized}"
+            : $"git branch {normalized}";
+        var result = await RunAsync(command, workingDirectory, cancellationToken);
+        return result.Success
+            ? new GitBranchCreateResult(true, normalized, previous, null)
+            : new GitBranchCreateResult(false, normalized, previous,
+                result.StandardError ?? "Could not create branch.");
+    }
+
     public async Task<GitCommitResult> CommitAsync(string workingDirectory, string message, bool amend = false, CancellationToken cancellationToken = default)
     {
         var protectionCheck = await CheckBranchProtection(workingDirectory, cancellationToken);

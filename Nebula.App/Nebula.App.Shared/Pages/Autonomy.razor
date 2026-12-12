@@ -117,6 +117,18 @@
                         <span>Max passos por job</span>
                         <input type="number" min="0" @bind="maxSteps" />
                     </label>
+                    <label class="nebula-settings-field">
+                        <span>Inicio do silencio</span>
+                        <input type="time" @bind="quietHoursStart" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Fim do silencio</span>
+                        <input type="time" @bind="quietHoursEnd" />
+                    </label>
+                    <label class="nebula-settings-field">
+                        <span>Fuso horario</span>
+                        <input @bind="timeZoneId" maxlength="128" placeholder="UTC" />
+                    </label>
                 </div>
 
                 <CoronaButton Variant="CoronaButtonVariant.Filled"
@@ -270,9 +282,23 @@
         <CoronaCard Class="nebula-settings-card">
             <section class="nebula-tab-panel">
                 <div class="nebula-section-title">
-                    <h3>Notificacoes (@notifications.Count)</h3>
-                    <p>Agrupadas por chave para evitar spam; o worker grava apenas eventos relevantes.</p>
+                    <h3>Notificacoes (@FilteredNotifications.Count de @notifications.Count)</h3>
+                    <p>Agrupadas por chave para evitar spam; o worker grava apenas eventos relevantes. Os filtros abaixo tambem sao aplicados pelo worker.</p>
                 </div>
+                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".75rem">
+                    @foreach (var kind in Enum.GetValues<NebulaNotificationKind>())
+                    {
+                        <label class="nebula-settings-option">
+                            <input type="checkbox"
+                                   checked="@(!mutedNotificationKinds.Contains(kind))"
+                                   @onchange="args => ToggleNotificationKindAsync(kind, args)" />
+                            <span>
+                                <strong>@kind</strong>
+                                <small>@(mutedNotificationKinds.Contains(kind) ? "oculta" : "visivel")</small>
+                            </span>
+                        </label>
+                    }
+                </CoronaStack>
                 @if (notifications.Count == 0)
                 {
                     <p>Nenhuma notificacao.</p>
@@ -281,7 +307,7 @@
                 {
                     <CoronaButton Size="CoronaComponentSize.Small" Variant="CoronaButtonVariant.Outlined" OnClick="MarkAllReadAsync">Marcar todas como lidas</CoronaButton>
                 }
-                @foreach (var notification in notifications)
+                @foreach (var notification in FilteredNotifications)
                 {
                     <div class="nebula-list-row @(notification.ReadAt is null ? null : "is-muted")">
                         <div>
@@ -380,6 +406,7 @@
     private List<NebulaObjective> suggestions = [];
     private List<NebulaAutonomyJob> jobs = [];
     private List<NebulaAutonomyNotification> notifications = [];
+    private readonly HashSet<NebulaNotificationKind> mutedNotificationKinds = [];
     private List<NebulaWatchSubscription> watchSubscriptions = [];
     private readonly Dictionary<Guid, NebulaObjectiveStatus> objectiveStatusDrafts = [];
     private bool isLoading;
@@ -394,6 +421,9 @@
     private long maxTokens;
     private long maxNetworkBytes;
     private int maxSteps;
+    private TimeOnly? quietHoursStart;
+    private TimeOnly? quietHoursEnd;
+    private string timeZoneId = "UTC";
 
     private string newTitle = string.Empty;
     private string newCriteria = string.Empty;
@@ -405,6 +435,9 @@
     private string? watchFilter;
     private bool watchRecursive = true;
     private int watchDebounceSeconds = 30;
+
+    private IReadOnlyList<NebulaAutonomyNotification> FilteredNotifications =>
+        notifications.Where(notification => !mutedNotificationKinds.Contains(notification.Kind)).ToList();
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -448,6 +481,14 @@
         maxTokens = value.DefaultBudget.MaxTokens;
         maxNetworkBytes = value.DefaultBudget.MaxNetworkBytes;
         maxSteps = value.DefaultBudget.MaxSteps;
+        quietHoursStart = value.QuietHoursStart;
+        quietHoursEnd = value.QuietHoursEnd;
+        timeZoneId = string.IsNullOrWhiteSpace(value.TimeZoneId) ? "UTC" : value.TimeZoneId;
+        mutedNotificationKinds.Clear();
+        foreach (var kind in value.MutedNotificationKinds ?? [])
+        {
+            mutedNotificationKinds.Add(kind);
+        }
     }
 
     private async Task SaveSettingsAsync()
@@ -467,6 +508,9 @@
                 MaxConcurrentJobs = maxConcurrentJobs,
                 CooldownSeconds = cooldownSeconds,
                 MaxAttempts = maxAttempts,
+                QuietHoursStart = quietHoursStart,
+                QuietHoursEnd = quietHoursEnd,
+                TimeZoneId = string.IsNullOrWhiteSpace(timeZoneId) ? "UTC" : timeZoneId.Trim(),
                 DefaultBudget = settings.DefaultBudget with
                 {
                     MaxTokens = maxTokens,
@@ -485,6 +529,34 @@
         finally
         {
             isSaving = false;
+        }
+    }
+
+    private async Task ToggleNotificationKindAsync(NebulaNotificationKind kind, ChangeEventArgs args)
+    {
+        if (settings is null)
+        {
+            return;
+        }
+
+        if (args.Value is true)
+        {
+            mutedNotificationKinds.Remove(kind);
+        }
+        else
+        {
+            mutedNotificationKinds.Add(kind);
+        }
+
+        try
+        {
+            settings = await AutonomyControl.SaveSettingsAsync(
+                settings with { MutedNotificationKinds = mutedNotificationKinds.ToList() });
+            feedback = "Preferencias de notificacao salvas.";
+        }
+        catch (Exception ex)
+        {
+            feedback = $"Falha ao salvar notificacoes: {ex.Message}";
         }
     }
 

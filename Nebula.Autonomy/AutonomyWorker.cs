@@ -97,6 +97,10 @@ public sealed class AutonomyWorker(
         var watchService = services.GetRequiredService<AutonomyWatchService>();
         await watchService.ScanAsync(settings, cancellationToken);
 
+        var openQuestionService = services.GetRequiredService<OpenQuestionAutonomyService>();
+        await openQuestionService.ScanAsync(settings, cancellationToken);
+        await openQuestionService.SyncAsync(settings, cancellationToken);
+
         var active = await jobStore.CountActiveAsync(settings.UserId, cancellationToken);
         if (active >= settings.MaxConcurrentJobs)
         {

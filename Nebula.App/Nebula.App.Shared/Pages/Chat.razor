@@ -3,10 +3,12 @@
 @inject NebulaWorkspaceState WorkspaceState
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
+@inject IVoiceInteractionService VoiceService
 @using Nebula.Agent.Data
 @using Nebula.Core.Interactions
 @using Nebula.Core.Operations
 @using Nebula.Core.Safety
+@using Nebula.Core.Voice
 @using Nebula.App.Shared.Components
 
 <div @onkeydown="HandleKeyDown">
@@ -61,6 +63,14 @@
             </CoronaButton>
         </CoronaStack>
     </section>
+
+    @if (!string.IsNullOrWhiteSpace(voiceNotice))
+    {
+        <div class="nebula-error-panel" role="status">
+            <p class="nebula-error-panel__title">Voz</p>
+            <p>@voiceNotice</p>
+        </div>
+    }
 
     <div class="nebula-chat-layout">
         <aside class="nebula-history-rail" aria-label="Historico de conversas">
@@ -276,6 +286,16 @@
                                         <section class="nebula-panel-section">
                                             <div class="nebula-panel-section__header">
                                                 <CoronaBadge Content="Resposta" Variant="CoronaBadgeVariant.Soft" />
+                                                @if (voiceCapabilities?.TextToSpeechAvailable == true)
+                                                {
+                                                    <CoronaButton Variant="CoronaButtonVariant.Text"
+                                                                  Size="CoronaComponentSize.Small"
+                                                                  Color="CoronaColorSemantic.Neutral"
+                                                                  Icon="@CoronaIcons.Play"
+                                                                  OnClick="() => SpeakAsync(turn.Result.Response)">
+                                                        @(isSpeaking ? "Parar" : "Ouvir")
+                                                    </CoronaButton>
+                                                }
                                             </div>
 
                                             <div class="nebula-rich-text">@turn.Result.Response</div>
@@ -465,6 +485,19 @@ Skipped="@command.Skipped"
                                     Nova conversa
                                 </CoronaButton>
 
+                                @if (voiceCapabilities?.SpeechToTextAvailable == true || isVoiceRecording || isVoiceProcessing)
+                                {
+                                    <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                  Size="CoronaComponentSize.Large"
+                                                  Color="@(isVoiceRecording ? CoronaColorSemantic.Warning : CoronaColorSemantic.Primary)"
+                                                  Icon="microphone"
+                                                  Loading="@isVoiceProcessing"
+                                                  Disabled="@(WorkspaceState.IsSending || isVoiceProcessing)"
+                                                  OnClick="ToggleVoiceCaptureAsync">
+                                        @(isVoiceRecording ? "Parar" : isVoiceProcessing ? "Transcrevendo" : "Falar")
+                                    </CoronaButton>
+                                }
+
                                 @if (WorkspaceState.IsSending)
                                 {
                                     <CoronaButton Variant="CoronaButtonVariant.Outlined"
@@ -591,10 +624,18 @@ Skipped="@command.Skipped"
     private ElementReference scrollAnchor;
     private IJSObjectReference? runtimeModule;
     private bool autoScrollRequested;
+    private VoiceCapabilities? voiceCapabilities;
+    private string? voiceNotice;
+    private DotNetObjectReference<Chat>? voiceDotNetRef;
+    private MemoryStream? voiceAudioBuffer;
+    private bool isVoiceRecording;
+    private bool isVoiceProcessing;
+    private bool isSpeaking;
 
     protected override void OnInitialized()
     {
         WorkspaceState.Changed += HandleWorkspaceChanged;
+        voiceCapabilities = VoiceService.GetCapabilities();
     }
 
     protected override async Task OnInitializedAsync()
@@ -627,6 +668,189 @@ Skipped="@command.Skipped"
         catch (InvalidOperationException)
         {
             // JavaScript interop is unavailable during prerendering or disposal.
+        }
+    }
+
+    private async Task ToggleVoiceCaptureAsync()
+    {
+        if (isVoiceProcessing)
+        {
+            return;
+        }
+
+        if (isVoiceRecording)
+        {
+            isVoiceRecording = false;
+            isVoiceProcessing = true;
+            StateHasChanged();
+            try
+            {
+                var module = await EnsureRuntimeModuleAsync();
+                await module.InvokeVoidAsync("stopVoiceCapture");
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+            {
+                ResetVoiceCapture();
+                voiceNotice = "Nao foi possivel encerrar a captura de audio.";
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        voiceNotice = null;
+        voiceAudioBuffer?.Dispose();
+        voiceAudioBuffer = new MemoryStream();
+        voiceDotNetRef ??= DotNetObjectReference.Create(this);
+        try
+        {
+            var module = await EnsureRuntimeModuleAsync();
+            isVoiceRecording = await module.InvokeAsync<bool>(
+                "startVoiceCapture",
+                voiceDotNetRef,
+                60);
+            if (!isVoiceRecording)
+            {
+                ResetVoiceCapture();
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+        {
+            ResetVoiceCapture();
+            voiceNotice = "Nao foi possivel iniciar a captura de audio neste ambiente.";
+        }
+
+        StateHasChanged();
+    }
+
+    private void ResetVoiceCapture()
+    {
+        isVoiceRecording = false;
+        isVoiceProcessing = false;
+        voiceAudioBuffer?.Dispose();
+        voiceAudioBuffer = null;
+    }
+
+    [JSInvokable]
+    public Task AppendVoiceChunk(string base64)
+    {
+        if (voiceAudioBuffer is null || string.IsNullOrWhiteSpace(base64))
+        {
+            return Task.CompletedTask;
+        }
+
+        var bytes = Convert.FromBase64String(base64);
+        voiceAudioBuffer.Write(bytes, 0, bytes.Length);
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public async Task CompleteVoiceCapture()
+    {
+        isVoiceRecording = false;
+        isVoiceProcessing = true;
+        var audio = voiceAudioBuffer?.ToArray() ?? Array.Empty<byte>();
+        voiceAudioBuffer?.Dispose();
+        voiceAudioBuffer = null;
+        try
+        {
+            if (audio.Length == 0)
+            {
+                voiceNotice = "Nenhum audio capturado.";
+                return;
+            }
+
+            var result = await VoiceService.AcceptInputAsync(new VoiceInputRequest(
+                FallbackText: WorkspaceState.ComposerText,
+                Audio: audio));
+            if (!result.Success)
+            {
+                voiceNotice = result.Message ?? "Nao foi possivel transcrever o audio.";
+                return;
+            }
+
+            if (result.Source == VoiceInputSource.Speech)
+            {
+                WorkspaceState.ComposerText = result.Text;
+            }
+
+            voiceNotice = result.UsedFallback
+                ? result.Message ?? "Transcricao indisponivel; texto mantido."
+                : null;
+        }
+        catch (Exception ex)
+        {
+            voiceNotice = ex.Message;
+        }
+        finally
+        {
+            isVoiceProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public void VoiceCaptureFailed(string message)
+    {
+        ResetVoiceCapture();
+        voiceNotice = string.IsNullOrWhiteSpace(message)
+            ? "Falha na captura de voz."
+            : message;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task<IJSObjectReference> EnsureRuntimeModuleAsync()
+    {
+        runtimeModule ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import",
+            "./_content/Nebula.App.Shared/nebula-runtime.js");
+        return runtimeModule;
+    }
+
+    private async Task SpeakAsync(string text)
+    {
+        if (isSpeaking)
+        {
+            try
+            {
+                var module = await EnsureRuntimeModuleAsync();
+                await module.InvokeVoidAsync("stopAudio");
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+            {
+            }
+
+            isSpeaking = false;
+            StateHasChanged();
+            return;
+        }
+
+        try
+        {
+            var result = await VoiceService.SpeakAsync(new VoiceOutputRequest(text));
+            if (result.Spoken && !result.Audio.IsEmpty)
+            {
+                var module = await EnsureRuntimeModuleAsync();
+                isSpeaking = true;
+                StateHasChanged();
+                await module.InvokeAsync<int>(
+                    "playAudioAndWait",
+                    Convert.ToBase64String(result.Audio.Span),
+                    result.ContentType ?? "audio/wav");
+                voiceNotice = null;
+                isSpeaking = false;
+                StateHasChanged();
+                return;
+            }
+
+            voiceNotice = result.Message ?? "TTS indisponivel; use o texto.";
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+        {
+            voiceNotice = "Nao foi possivel reproduzir o audio neste ambiente.";
+            isSpeaking = false;
+            StateHasChanged();
         }
     }
 
@@ -802,6 +1026,33 @@ private HashSet<int> GetExpandedSteps(ConversationEntryViewModel turn)
     public async ValueTask DisposeAsync()
     {
         WorkspaceState.Changed -= HandleWorkspaceChanged;
+        if (isVoiceRecording)
+        {
+            try
+            {
+                if (runtimeModule is not null)
+                {
+                    await runtimeModule.InvokeVoidAsync("cancelVoiceCapture");
+                }
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+            {
+            }
+        }
+
+        if (isSpeaking && runtimeModule is not null)
+        {
+            try
+            {
+                await runtimeModule.InvokeVoidAsync("stopAudio");
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException)
+            {
+            }
+        }
+
+        voiceAudioBuffer?.Dispose();
+        voiceDotNetRef?.Dispose();
 
         if (runtimeModule is not null)
         {

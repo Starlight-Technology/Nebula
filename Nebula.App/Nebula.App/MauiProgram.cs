@@ -35,6 +35,7 @@ using Nebula.Core.Learning;
 using Nebula.Core.MachineLearning;
 using Nebula.Core.Memory;
 using Nebula.Core.Operations;
+using Nebula.Core.Perception;
 using Nebula.Core.Projects;
 using Nebula.Core.Safety;
 using Nebula.Llama.Client;
@@ -53,6 +54,8 @@ using Nebula.Services.Operations;
 using Nebula.Services.Projects;
 using Nebula.Services.Safety;
 using Nebula.Services.Identity;
+using Nebula.Services.Perception;
+using Nebula.Services.Voice;
 
 namespace Nebula.App;
 
@@ -284,6 +287,11 @@ public static class MauiProgram
         builder.Services.AddWebResearch(
             builder.Configuration,
             message => Console.WriteLine(message));
+        builder.Services.AddScoped<IExploratoryResearchService, NebulaExploratoryResearchService>();
+        builder.Services.AddScoped<INebulaKnowledgeEvaluator, NebulaKnowledgeEvaluator>();
+        builder.Services.AddScoped<IPromptBenchmarkRunner, LlamaPromptBenchmarkRunner>();
+        builder.Services.AddScoped<IPromptBenchmarkService, NebulaPromptBenchmarkService>();
+        builder.Services.AddScoped<IPromptVersionRegistry, NebulaPromptVersionRegistry>();
         builder.Services.AddSingleton<IKnowledgeClassifier>(provider =>
             new KnowledgeClassificationPipeline(
                 Environment.GetEnvironmentVariable("KNOWLEDGE_CLASSIFIER_MODEL"),
@@ -379,6 +387,8 @@ public static class MauiProgram
         builder.Services.AddScoped<IScreenshotService, ScreenshotService>();
         builder.Services.AddHttpClient();
         builder.Services.AddNebulaNetworkUsageTracking();
+builder.Services.AddNebulaVoice(builder.Configuration);
+builder.Services.AddNebulaPerception(builder.Configuration);
         builder.Services.AddScoped<IWorkspaceMemoryStore, PostgresWorkspaceMemoryStore>();
         builder.Services.AddScoped<WorkspaceMemoryService>();
         builder.Services.AddScoped<IUserMemoryStore, PostgresUserMemoryStore>();
@@ -391,6 +401,8 @@ public static class MauiProgram
         builder.Services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => builder.Configuration[key]));
         builder.Services.AddSingleton<INebulaComputerService, NebulaComputerService>();
         builder.Services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+        builder.Services.AddScoped<INebulaExperimentLabService, NebulaExperimentLabService>();
+        builder.Services.AddScoped<INebulaSelfImprovementService, NebulaSelfImprovementService>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<HabitatSnapshotService>();
         builder.Services.AddScoped<HabitatInteractionService>();
@@ -401,6 +413,8 @@ public static class MauiProgram
         builder.Services.AddScoped<NebulaObjectiveService>();
         builder.Services.AddScoped<INebulaOpenQuestionStore, PostgresNebulaOpenQuestionStore>();
         builder.Services.AddScoped<NebulaOpenQuestionService>();
+        builder.Services.AddScoped<INebulaFeedbackStore, PostgresNebulaFeedbackStore>();
+        builder.Services.AddScoped<INebulaFeedbackService, NebulaFeedbackService>();
         builder.Services.AddScoped<INebulaEpisodeStore, PostgresNebulaEpisodeStore>();
         builder.Services.AddScoped<INebulaEpisodeCorrectionStore, PostgresNebulaEpisodeCorrectionStore>();
         builder.Services.AddScoped<NebulaEpisodeMemoryService>();
@@ -519,7 +533,13 @@ public static class MauiProgram
     webSearchOrchestrator: provider.GetService<IWebSearchOrchestrator>(),
     webResearchOptions: provider.GetService<WebResearchOptions>(),
     webRequestService: provider.GetService<INebulaWebRequestService>(),
-    calendarConnector: provider.GetService<ICalendarConnector>()));
+    calendarConnector: provider.GetService<ICalendarConnector>(),
+    exploratoryResearchService: provider.GetService<IExploratoryResearchService>(),
+    experimentLabService: provider.GetService<INebulaExperimentLabService>(),
+    feedbackService: provider.GetService<INebulaFeedbackService>(),
+    knowledgeEvaluator: provider.GetService<INebulaKnowledgeEvaluator>(),
+    selfImprovementService: provider.GetService<INebulaSelfImprovementService>(),
+    perceptionService: provider.GetService<INebulaPerceptionService>()));
         builder.Services.AddScoped<IManager>(provider => new Manager(
             provider.GetRequiredService<ILlamaClient>(),
             provider.GetRequiredService<IShellExecutor>(),
