@@ -7,6 +7,24 @@ namespace Nebula.Agent.Test;
 
 public class LlamaClientTest
 {
+    [Theory]
+    [InlineData("", typeof(EndOfStreamException))]
+    [InlineData("{\"response\":\"partial\",\"done\":false}", typeof(EndOfStreamException))]
+    [InlineData("{\"response\":\"partial\"}\nprivate-invalid-data\n{\"done\":true}", typeof(InvalidDataException))]
+    [InlineData("null\n{\"done\":true}", typeof(InvalidDataException))]
+    public async Task incomplete_or_corrupt_generation_never_returns_a_final_answer(string body, Type error)
+    {
+        var handler = new StubHttpMessageHandler(request => IsPsRequest(request)
+            ? PsResponse("mock-model")
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        using var http = new HttpClient(handler);
+        var client = new LlamaClient(http, defaultModel: "mock-model");
+
+        var failure = await Assert.ThrowsAsync(error,
+            () => client.GetResponseAsync("prompt", null, CancellationToken.None));
+        Assert.DoesNotContain("private-invalid-data", failure.Message);
+    }
+
     [Fact]
     public async Task stream_preserves_standalone_whitespace_in_code_and_reasoning()
     {

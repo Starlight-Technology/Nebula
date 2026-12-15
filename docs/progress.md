@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## Gerações incompletas
+
+O cliente aceitava fim de conexão sem confirmação e descartava fragmentos inválidos. Quatro casos de LlamaClientTest verificam a rejeição de fluxo vazio, truncado, JSON inválido e null. Com PostgreSQL 15 descartável no Toolbox passaram 976 Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat. Total de 1.133 sem falhas ou casos ignorados. Build com quatro avisos CS8981 preexistentes. Banco temporário encerrado.
+
 ## Integridade do texto do Ollama
 
 Com fragmentos simulados, o teste stream_preserves_standalone_whitespace_in_code_and_reasoning reproduziu `if ready:run()` e palavras coladas. Após preservar espaços e quebras isoladas no cliente, a saída e o progresso mantêm a indentação. Agent teve 968 aprovações e quatro integrações ignoradas sem PostgreSQL.

@@ -1,5 +1,9 @@
 # Decisões de engenharia
 
+## Fluxo de geração local
+
+O marcador `done` do Ollama delimita o fim da resposta. O fechamento do transporte por si só não confirma conclusão. Rejeitar JSON inválido impede que fragmentos separados por dados perdidos sejam unidos como uma ação válida. O erro de formato omite o conteúdo recebido.
+
 ## 2026-12-15 — conclusão do plano
 
 Preservar o marcador de checkpoint durante revisões evita que a omissão do campo pelo modelo remova uma condição de conclusão. O sucesso de outra ação é insuficiente. Etapas comuns permitem replanejamento. A sessão ainda aceita a carga inicial de uma etapa concluída por código confiável. O runner normaliza estados propostos pelo modelo antes da carga.

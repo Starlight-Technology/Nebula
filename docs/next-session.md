@@ -1,14 +1,12 @@
 # Continuidade em 2026-12-15
 
-Após bd55ddc, LlamaClient.cs passou a preservar tokens de espaços e quebras. Agent passou em 968 casos, quatro integrações PostgreSQL ignoradas. Verificar também respostas interrompidas antes de consumir conteúdo parcial.
-
-Etapa após 46f5ece. Passaram 115 testes AgentActionRunnerTest. Na próxima execução local, correlacionar Planning, Decision e First dispatch pelo run e conferir o resultado persistido. Os tempos começam em RunCoreAsync, sem espera em fila.
+A CLI e o agente já têm instrumentação de latência. Correlacionar Planning, Decision e First dispatch com agent_step_records. Os tempos começam em RunCoreAsync. LlamaClientTest cobre indentação, EOF prematuro e JSON inválido com HTTP simulado. Validar em seguida com Ollama real.
 
 ## Objetivo e estado
 
-Última validação no Toolbox com PostgreSQL 15 habilitado. Build incremental de Nebula.slnx incluindo Android sem erros nem avisos. Passaram 971 testes Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.128 sem casos ignorados.
+Última validação no Toolbox com PostgreSQL 15 habilitado. Build incremental de Nebula.slnx incluindo Android sem erros e com quatro avisos CS8981 nas migrações antigas. Passaram 976 testes Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.133 sem casos ignorados.
 
-Fortalecer a continuidade das tarefas locais após falhas. Base 46e47ae em master com dois commits locais anteriores. As alterações desta sessão estão na árvore de trabalho. Não houve push, deploy nem alteração interna do submódulo Corona.
+Fortalecer a continuidade das tarefas locais após falhas. Commits locais por etapa em master a partir de 46f5ece. Consultar `git log -5 --oneline`. Não houve push, deploy nem alteração interna do submódulo Corona.
 
 O ensaio de SIGTERM durante geração com qwen2.5-coder:3b no Ollama reproduziu um run preso em Running. Em Nebula.Cli/Program.cs, o token do host passou a cancelar o turno e removemos a conversa sintética Hello. A CLI recompilada no Toolbox registrou Cancelled com FinishedAt e o modelo liberou o processamento. ProjectDocumentationIndexerTest passou nos seis cenários. A suíte final inclui os ajustes da CLI e a validação de checkpoints em AgentActionRunner.cs e Domain/AgentActionSession.cs. O teste PlansTest.unrelated_success_and_model_revision_cannot_skip_checkpoint falhou antes da correção e passou depois. Todos os contêineres temporários foram encerrados.
 

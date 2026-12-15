@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P0. Preservar indentação e rejeitar gerações Ollama interrompidas ou com fragmentos JSON inválidos.
+
 - [x] Instrumentar a latência até o primeiro despacho no runner. Medição com Ollama continua pendente.
 
 ## Prioridade operacional em 2026-12-15

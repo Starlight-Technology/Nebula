@@ -181,37 +181,47 @@ public class LlamaClient : ILlamaClient
         var reasoningText = new StringBuilder();
         long promptTokens = 0;
         long completionTokens = 0;
+        var completed = false;
 
-        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        try
         {
-            if (string.IsNullOrWhiteSpace(line))
+            while (await reader.ReadLineAsync(cancellationToken) is { } line)
             {
-                continue;
-            }
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
 
-            try
-            {
-                var chunk = JsonSerializer.Deserialize<LlamaGenerateChunk>(line, JsonOptions);
-                if (!string.IsNullOrWhiteSpace(chunk?.Error))
+                LlamaGenerateChunk chunk;
+                try
+                {
+                    chunk = JsonSerializer.Deserialize<LlamaGenerateChunk>(line, JsonOptions)
+                        ?? throw new InvalidDataException("Ollama returned a null stream chunk.");
+                }
+                catch (JsonException)
+                {
+                    throw new InvalidDataException("Ollama returned invalid JSON in the generation stream.");
+                }
+                if (!string.IsNullOrWhiteSpace(chunk.Error))
                 {
                     throw new InvalidOperationException(chunk.Error);
                 }
 
                 // Ollama can stream newlines and indentation as standalone tokens.
-                responseText.Append(chunk?.Response);
-                reasoningText.Append(chunk?.Thinking);
+                responseText.Append(chunk.Response);
+                reasoningText.Append(chunk.Thinking);
 
-                if (chunk?.PromptEvalCount is > 0)
+                if (chunk.PromptEvalCount is > 0)
                 {
                     promptTokens = chunk.PromptEvalCount.Value;
                 }
 
-                if (chunk?.EvalCount is > 0)
+                if (chunk.EvalCount is > 0)
                 {
                     completionTokens = chunk.EvalCount.Value;
                 }
 
-                if (progress is not null && (chunk?.Response is { Length: > 0 } || chunk?.Thinking is { Length: > 0 }))
+                if (progress is not null && (chunk.Response is { Length: > 0 } || chunk.Thinking is { Length: > 0 }))
                 {
                     progress.Report(new LlamaStreamUpdate
                     {
@@ -219,14 +229,24 @@ public class LlamaClient : ILlamaClient
                         Reasoning = reasoningText.ToString()
                     });
                 }
+
+                if (chunk.Done)
+                {
+                    completed = true;
+                    break;
+                }
             }
-            catch (JsonException)
+
+            if (!completed)
             {
-                // Ignora linhas invalidas do stream.
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new EndOfStreamException("Ollama generation ended before the final done flag.");
             }
         }
-
-        LlamaUsageTracking.Record(promptTokens, completionTokens, countingStream.BytesRead);
+        finally
+        {
+            LlamaUsageTracking.Record(promptTokens, completionTokens, countingStream.BytesRead);
+        }
 
         var reasoning = reasoningText.ToString().Trim();
         if (reasoning.Length == 0)
@@ -645,6 +665,9 @@ public class LlamaClient : ILlamaClient
 
     private sealed class LlamaGenerateChunk
     {
+        [JsonPropertyName("done")]
+        public bool Done { get; set; }
+
         [JsonPropertyName("response")]
         public string? Response { get; set; }
 
