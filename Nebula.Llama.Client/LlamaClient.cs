@@ -197,15 +197,9 @@ public class LlamaClient : ILlamaClient
                     throw new InvalidOperationException(chunk.Error);
                 }
 
-                if (!string.IsNullOrWhiteSpace(chunk?.Response))
-                {
-                    responseText.Append(chunk.Response);
-                }
-
-                if (!string.IsNullOrWhiteSpace(chunk?.Thinking))
-                {
-                    reasoningText.Append(chunk.Thinking);
-                }
+                // Ollama can stream newlines and indentation as standalone tokens.
+                responseText.Append(chunk?.Response);
+                reasoningText.Append(chunk?.Thinking);
 
                 if (chunk?.PromptEvalCount is > 0)
                 {
@@ -217,7 +211,7 @@ public class LlamaClient : ILlamaClient
                     completionTokens = chunk.EvalCount.Value;
                 }
 
-                if (progress is not null && (!string.IsNullOrWhiteSpace(chunk?.Response) || !string.IsNullOrWhiteSpace(chunk?.Thinking)))
+                if (progress is not null && (chunk?.Response is { Length: > 0 } || chunk?.Thinking is { Length: > 0 }))
                 {
                     progress.Report(new LlamaStreamUpdate
                     {
@@ -234,13 +228,13 @@ public class LlamaClient : ILlamaClient
 
         LlamaUsageTracking.Record(promptTokens, completionTokens, countingStream.BytesRead);
 
-        if (reasoningText.Length == 0)
+        var reasoning = reasoningText.ToString().Trim();
+        if (reasoning.Length == 0)
         {
             return responseText.ToString();
         }
 
-        var reasoning = reasoningText.ToString().Trim();
-        var responseContent = responseText.ToString().Trim();
+        var responseContent = responseText.ToString();
 
         return string.IsNullOrWhiteSpace(responseContent)
             ? $"<think>{reasoning}</think>"

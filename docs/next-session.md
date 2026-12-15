@@ -1,5 +1,7 @@
 # Continuidade em 2026-12-15
 
+Após bd55ddc, LlamaClient.cs passou a preservar tokens de espaços e quebras. Agent passou em 968 casos, quatro integrações PostgreSQL ignoradas. Verificar também respostas interrompidas antes de consumir conteúdo parcial.
+
 Etapa após 46f5ece. Passaram 115 testes AgentActionRunnerTest. Na próxima execução local, correlacionar Planning, Decision e First dispatch pelo run e conferir o resultado persistido. Os tempos começam em RunCoreAsync, sem espera em fila.
 
 ## Objetivo e estado

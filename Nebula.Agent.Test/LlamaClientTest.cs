@@ -8,6 +8,31 @@ namespace Nebula.Agent.Test;
 public class LlamaClientTest
 {
     [Fact]
+    public async Task stream_preserves_standalone_whitespace_in_code_and_reasoning()
+    {
+        var handler = new StubHttpMessageHandler(request => IsPsRequest(request)
+            ? PsResponse("mock-model")
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"thinking":"check","response":"if ready:"}
+                    {"thinking":" ","response":"\n"}
+                    {"thinking":"code","response":"    "}
+                    {"response":"run()","done":true}
+                    """)
+            });
+        using var http = new HttpClient(handler);
+        var client = new LlamaClient(http, defaultModel: "mock-model");
+        var updates = new List<LlamaStreamUpdate>();
+        var result = await client.GetResponseAsync("Python",
+            new InlineProgress<LlamaStreamUpdate>(updates.Add), CancellationToken.None);
+
+        Assert.Equal("<think>check code</think>if ready:\n    run()", result);
+        Assert.Contains(updates, update => update.Response == "if ready:\n    ");
+        Assert.Contains(updates, update => update.Reasoning == "check ");
+    }
+
+    [Fact]
     public async Task get_response_async_must_capture_thinking_and_response_from_stream_chunks()
     {
         var handler = new StubHttpMessageHandler(request =>

@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## Integridade do texto do Ollama
+
+Com fragmentos simulados, o teste stream_preserves_standalone_whitespace_in_code_and_reasoning reproduziu `if ready:run()` e palavras coladas. Após preservar espaços e quebras isoladas no cliente, a saída e o progresso mantêm a indentação. Agent teve 968 aprovações e quatro integrações ignoradas sem PostgreSQL.
+
 ## Latência até o primeiro despacho
 
 O teste revelou que o tipo proposto pode estar ausente. A medição agora registra o tipo detectado pelo executor. Passaram 115 testes AgentActionRunnerTest no Toolbox. Não houve nova medição com modelo real nesta etapa.
