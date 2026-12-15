@@ -932,6 +932,11 @@ public sealed class AgentActionRunnerTest
             CreateRequest("Listar arquivos da unidade D."),
             progress: null);
 
+        var dispatch = Assert.Single(logs, line => line.StartsWith("[AGENT] First dispatch "));
+        Assert.Matches(@"attempts=1 kind=TerminalCommand elapsedMs=\d+$", dispatch);
+        Assert.DoesNotContain("drive", dispatch);
+        Assert.Single(logs, line => line.StartsWith("[AGENT] Planning "));
+        Assert.Single(logs, line => line.StartsWith("[AGENT] Decision run="));
         var entry = Assert.Single(
             logs,
             log => log.StartsWith(

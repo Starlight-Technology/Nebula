@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -1055,6 +1056,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentActionSession session,
         CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
+        var waitingForAction = !session.IsDryRun;
+        var attempts = 0;
+        var runId = session.Request.RunId?.ToString("N") ?? "unbound";
         session.EmitValidationStarted();
         var verificationFailures = 0;
 
@@ -1079,7 +1084,25 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "The agent is deciding the next step.",
                 cancellationToken);
 
-            var decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
+            DecisionAttempt decisionAttempt;
+            if (waitingForAction)
+            {
+                attempts++;
+                var decisionStarted = Stopwatch.GetTimestamp();
+                logger.Log($"[AGENT] Planning run={runId} attempt={attempts} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
+                try
+                {
+                    decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
+                }
+                finally
+                {
+                    logger.Log($"[AGENT] Decision run={runId} attempt={attempts} durationMs={(long)Stopwatch.GetElapsedTime(decisionStarted).TotalMilliseconds} cancelled={cancellationToken.IsCancellationRequested}");
+                }
+            }
+            else
+            {
+                decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
+            }
             if (!decisionAttempt.Succeeded)
             {
                 var terminalTurn = ScheduleRetryOrFail(session, decisionAttempt.Failure!);
@@ -1182,7 +1205,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 : await ExecuteActionAsync(
                     session,
                     decision.Action!,
-                    cancellationToken);
+                    cancellationToken,
+                    waitingForAction ? (started, attempts, runId) : null);
+            waitingForAction = false;
             if (actionResult.TerminalTurn is not null)
             {
                 return await TranslateTurnResponseAsync(
@@ -1444,10 +1469,16 @@ public sealed class AgentActionRunner : IAgentActionRunner
     private async Task<ActionAttemptResult> ExecuteActionAsync(
         AgentActionSession session,
         AgentToolAction action,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        (long Started, int Attempts, string RunId)? firstDispatch = null)
     {
         var step = session.CreateStep(action);
         var operationKind = operationKindDetector.Detect(step);
+        if (firstDispatch is { } timing)
+        {
+            var elapsed = (long)Stopwatch.GetElapsedTime(timing.Started).TotalMilliseconds;
+            logger.Log($"[AGENT] First dispatch run={timing.RunId} attempts={timing.Attempts} kind={operationKind} elapsedMs={elapsed}");
+        }
         logger.Log(
             $"[AGENT] Operation detected: sessionId={step.SessionId}; stepId={step.Id}; " +
             $"operationKind={operationKind}; objective={step.Objective}");

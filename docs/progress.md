@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## Latência até o primeiro despacho
+
+O teste revelou que o tipo proposto pode estar ausente. A medição agora registra o tipo detectado pelo executor. Passaram 115 testes AgentActionRunnerTest no Toolbox. Não houve nova medição com modelo real nesta etapa.
+
 Validação final após corrigir a revisão de checkpoints no Toolbox com PostgreSQL 15 descartável. Build incremental da solução incluindo Android sem erros ou avisos. Passaram 971 Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.128 sem casos ignorados.
 
 ## Validação de checkpoints

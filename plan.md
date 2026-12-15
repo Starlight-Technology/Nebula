@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] Instrumentar a latência até o primeiro despacho no runner. Medição com Ollama continua pendente.
+
 ## Prioridade operacional em 2026-12-15
 
 - [x] P1. Exigir conclusão dos checkpoints antes de finalizar a execução e preservar o marcador em revisões.

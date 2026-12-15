@@ -1,5 +1,7 @@
 # Continuidade em 2026-12-15
 
+Etapa após 46f5ece. Passaram 115 testes AgentActionRunnerTest. Na próxima execução local, correlacionar Planning, Decision e First dispatch pelo run e conferir o resultado persistido. Os tempos começam em RunCoreAsync, sem espera em fila.
+
 ## Objetivo e estado
 
 Última validação no Toolbox com PostgreSQL 15 habilitado. Build incremental de Nebula.slnx incluindo Android sem erros nem avisos. Passaram 971 testes Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.128 sem casos ignorados.

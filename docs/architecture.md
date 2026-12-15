@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+AgentActionRunner mede com Stopwatch a preparação e as tentativas até o primeiro despacho de cada ciclo real de planejamento. First dispatch ocorre após detectar o tipo e antes da política e da execução. Não indica sucesso.
+
 Antes de aceitar conclusão fora da prévia, AgentActionRunner chama ValidateCheckpointCompletion após aplicar a revisão do plano. Checkpoints pendentes geram uma decisão inválida e usam o limite de novas tentativas existente. A correlação ainda depende do texto de Action.Objective e da descrição da etapa.
 
 A CLI interativa usa ApplicationStopping para interromper a espera por entrada, seleção de modelo, turno e aprovações. A primeira geração depende de uma solicitação do operador. O worker continua com WaitForShutdownAsync.
