@@ -59,7 +59,9 @@ Key settings:
 | `Nebula:Autonomy:PollIntervalSeconds` | `15` | Idle worker poll. |
 | `Nebula:Autonomy:LeaseDurationSeconds` | `120` | Job lease before recovery. |
 | `Nebula:Autonomy:MaxStepsPerRun` | `30` | Agent step cap. |
-| `Nebula:Autonomy:WorkerId` | host name | Lease owner identity. |
+| `Nebula:Autonomy:HeartbeatIntervalSeconds` | `20` | Upper bound on polling and queue admission time, capped at half the lease. |
+| `Nebula:Autonomy:RunPollIntervalSeconds` | `3` | Active run polling interval, bounded by the heartbeat interval. |
+| `Nebula:Autonomy:WorkerId` | generated per instance | Lease owner identity. Use a distinct value per simultaneous worker when overriding it (128 characters maximum). |
 
 Persisted settings (edited in `/autonomy`) are authoritative for enabled/paused,
 initiative level, daily limits, concurrency, cooldowns, attempts, quiet hours,

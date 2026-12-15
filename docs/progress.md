@@ -1,0 +1,80 @@
+# Progresso em 2026-12-15
+
+Validação final após corrigir a revisão de checkpoints no Toolbox com PostgreSQL 15 descartável. Build incremental da solução incluindo Android sem erros ou avisos. Passaram 971 Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.128 sem casos ignorados.
+
+## Validação de checkpoints
+
+O teste unrelated_success_and_model_revision_cannot_skip_checkpoint reproduziu a promoção indevida por revisão aplicada diretamente na sessão. A correção preserva o estado existente se a revisão tenta declarar conclusão. O runner exige conclusão dos checkpoints antes do resultado final fora da prévia.
+
+O segundo ensaio da CLI com limite externo de 100 s também persistiu Cancelled. Nenhum registro de ação foi criado nos ensaios com o modelo. A leitura e a aprovação continuam sem evidência de ponta a ponta. Os contêineres temporários da CLI, Ollama e banco de ensaio foram encerrados, preservando o volume de modelos.
+
+## Cancelamento com Ollama local
+
+Com qwen2.5-coder:3b em CPU, o prompt de decisão de 5.362 tokens ainda não havia produzido ação no limite externo de 210 s. SIGTERM iniciou a parada do host, mas a CLI perdeu o processo após mais 5 s (137), com run Running. O próximo início reconciliou esse registro como Failed. Após vincular os tokens, `timeout -k 5s 12s` retornou 124, o servidor cancelou a geração e a consulta confirmou Cancelled com FinishedAt. Os limites pertencem ao ensaio em Podman sem rede externa. A solução e as cinco suítes passaram com o novo indexador, 1.127 casos com PostgreSQL 15. O ajuste posterior da CLI teve build próprio sem avisos e ensaio real.
+
+## Recuperação de registros de desenvolvimento
+
+A varredura recursiva filtrava apenas saídas na raiz e consumia vagas com arquivos grandes. Para testar a hipótese de perda de evidências, criamos vinte documentos concorrentes e verificamos a recuperação do comando `dotnet test` de docs/progress.md em workspace temporário. Os seis testes de ProjectDocumentationIndexerTest passaram, inclusive exclusão de links Linux. É recuperação por conteúdo, sem treinamento ou confirmação automática de conhecimento.
+
+Dois processos CLI acompanharam uma continuação registrada em Running no banco de teste. Depois do vínculo, o banco descartável recusou novas conexões por 3,2 segundos e a conexão de controle marcou a continuação como Completed. Ambos registraram falha transitória no ciclo do worker, retomaram a consulta e encerraram sem exceção não tratada. Verificação SQL confirmou job e objetivo Completed, LastRunId igual ao RunId do job e uma notificação. O PostgreSQL temporário foi encerrado. A simulação usou registros de teste, sem execução de ferramentas pelo modelo.
+
+CLI e Web passaram a usar o retry com novo escopo por tentativa. No teste com acesso local ao PostgreSQL atrasado seis segundos, a CLI encerrou na primeira falha porque o EF encapsulou o erro transitório. Depois de examinar a causa interna, houve três tentativas malsucedidas seguidas de inicialização e desligamento normal. A suíte focada de retry passou em seis casos.
+
+Dois workers CLI em banco vazio revelaram migração concorrente da coluna Response após corrigir a presença. O lock por banco permitiu iniciar e encerrar os dois processos em outro banco vazio. A primeira consulta do EF ao histórico ainda registrou tabela ausente antes da criação. Com o banco migrado, dois workers reconciliaram uma continuação de teste previamente concluída. O banco mostrou objetivo e job Completed, RunId correspondente, uma notificação e zero advisory locks restantes. Não houve chamada ao modelo.
+
+O teste de identidade supunha uma linha total em nebula_state. Após o teste de processos, havia também linhas de presença legítimas por escopo. O teste passou a exigir uma única linha default e a comparar chaves e versões de todas as demais antes e depois das gravações.
+
+Após a verificação consolidada, dois processos CLI --autonomy-worker para o mesmo usuário de teste reproduziram violação 23505 de PK_nebula_state na inicialização e conflito de concorrência no desligamento. O teste de processos não executou objetivos reais.
+
+## Verificação consolidada
+
+SDK 10.0.111 no Toolbox dotnet-dev, JDK 17, Android SDK local e PostgreSQL 15 descartável via Podman. O último build incremental de Nebula.slnx registrou zero erros e zero avisos. As cinco suítes com NEBULA_TEST_POSTGRES_CONNECTION passaram sem falhas nem testes ignorados.
+
+| Suíte | Linha de base reportada | Com integrações habilitadas |
+| --- | --- | --- |
+| Agent | 944 | 968 |
+| Autonomy | 48 | 70 |
+| App | 47 | 47 |
+| Web | 24 | 24 |
+| Habitat | 16 | 16 |
+| Total | 1.079 | 1.125 |
+
+Na linha de base os testes condicionais retornavam sem exercitar o banco. Não comparar as contagens como medida de evolução do modelo. Não houve treino, importação de memória nem inferência real de Ollama nesta validação.
+
+O teste de recuperação de reservas reproduziu a promoção indevida de Running para Ready quando outro run já havia assumido o objetivo. O worker agora exige correspondência com o run expirado e preserva os estados Paused, Blocked e NeedsReview. Em caso de falha do worker, um novo escopo lê o job vigente antes de tentar registrar Failed. Cada instância recebe um WorkerId próprio por padrão.
+
+## Registro dos ciclos em ordem inversa
+
+A fila foi drenada com cancelamento em teste de desligamento. Dois novos casos de autonomia falharam antes de conferir a reserva antes do envio e limitar a espera de admissão pelo orçamento. Depois passaram 67 testes Autonomy. A validação da dependência antes da ação e o desbloqueio após sucesso passaram na suíte de 967 testes Agent.
+
+Reutilizar o mesmo pedido misturava os IDs do run e da fila. BindToRun preserva o pedido anterior ao reenviar. Passaram 13 testes do orquestrador. O worker passou a limitar a fila em 64 itens, aguardar espaço com cancelamento e verificar o token antes de chamar o executor. Os dois novos testes inicialmente falharam e depois passaram com os 11 testes do serviço.
+
+O buffer global acumulava 2.049 eventos no teste de carga curta e o descarte do publisher gerava ChannelClosedException. Agora ficam 512 eventos globais e 256 por run ou leitor, com contadores de descarte. A suíte completa passou com 958 Agent, 65 Autonomy, 47 App, 24 Web e 16 Habitat. Depois, três regressões no orquestrador mostraram status obsoleto e runs presos em Running quando a fila falhava. Os 12 testes focados passaram após consultar a persistência e salvar o desfecho da recusa.
+
+Dois testes do serviço em segundo plano falharam ao simular gravação recusada e resposta ausente. A confirmação do resultado agora precede o evento de conclusão quando há store. Os nove testes de AgentRunBackgroundService passaram.
+
+Build da solução e 1.105 testes passaram com PostgreSQL 15 habilitado (953 Agent, 65 Autonomy, 47 App, 24 Web e 16 Habitat). O objetivo acompanha o LastRunId da continuação aprovada. Uma continuação antiga não encerra um objetivo com run mais novo. A pausa libera o job mesmo sem filho. Sem conexão, o xUnit passou a registrar quatro testes Agent e quatro métodos Autonomy como ignorados em vez de sucesso.
+
+Autonomy passou em 63 testes com PostgreSQL 15. Três casos de reinício verificaram a reconciliação idempotente de objetivos Running após job concluído, falho ou cancelado. O UPDATE troca a versão e ignora outro usuário, outro run e gravações recentes.
+
+Autonomy passou em 60 testes com PostgreSQL 15. Quatro regressões reproduziram a perda de uma continuação observada primeiro como Running e a reabertura de jobs terminais sem proprietário explícito. O runner consulta o run vinculado quando não encontra novo filho. Uma segunda aprovação gera um único aviso nos ciclos sequenciais.
+
+Agent passou em 953 testes com PostgreSQL 15. Duas falhas reproduzidas e corrigidas na fronteira do modelo foram a aceitação de completed sem execução e a exceção em command nulo para leitura de arquivo. A sessão conserva o estado concluído registrado pelo executor.
+
+Agent teve uma falha intermitente em FullFlowIntegrationTest.create_folder_and_verify, sem causa isolada. Passou isolado e depois em suíte com PostgreSQL. App 47, Web 24 e Habitat 16 passaram. Seis novas regressões de plano falharam antes do ajuste. A revisão agora valida o grafo completo antes de substituir a lista, aceita dependsOn nulo e preserva etapas concluídas. Agent passou em 950 testes. Um teste adicional confirmou retry de plano cíclico sem chamar o shell.
+
+Os três casos de pausa, cancelamento do objetivo e pausa simultânea ao desligamento falharam antes da correção. O runner confere status e LastRunId durante a supervisão e preserva a decisão do operador. Autonomy passou em 58 testes com PostgreSQL 15.
+
+Build completo com o JDK 17 indicado no guia e Android SDK local passou. A auditoria NuGet identificou GHSA-g27p-qf6j-c96c e GHSA-rqwp-67g9-2w53. Após atualizar Blazor para 10.0.16 e restaurar a solução, a consulta de vulnerabilidades incluindo dependências transitivas não indicou pacotes afetados nas fontes configuradas. Permanecem avisos de compilação, inclusive XA0141 em SkiaSharp 2.88.6.
+
+O teste Worker_observes_completion_saved_by_another_context reproduziu Running após gravação de Completed por outro contexto. Com AsNoTracking nas consultas de PostgresAgentRunStore, a leitura por ID e por conversa refletiu a conclusão. Autonomy passou em 55 testes com PostgreSQL 15. O build sem propriedades Android encontrou XA0030 com JDK 25.
+
+P0 e P1. Quatro cenários falharam antes da correção de supervisão e orçamento. Com o run ainda ausente, 11 tokens para limite 10 ou 101 bytes para limite 100 interrompem a execução. Erro de leitura cancela o run e registra falha com RunId no job e estado Failed no objetivo ativo. O intervalo efetivo de consulta respeita o heartbeat. Autonomy passou em 54 testes com PostgreSQL 15.
+
+O runner passou a cancelar o token vinculado ao perder a reserva ou falhar na supervisão e consultar o estado persistido após uma escrita recusada. As regressões de perda de reserva e erro de leitura falharam antes da correção. Depois passaram os 51 testes Autonomy com PostgreSQL 15, incluindo desligamento.
+
+Base 46e47ae, master dois commits à frente, árvore limpa. SDK 10.0.111 no Toolbox. Suítes sem conexão de integração explícita passaram com Agent 944, App 47, Web 24, Autonomy 48 e Habitat 16. Testes condicionais podem retornar cedo. Apenas dotnet-dev estava ativo no Podman. Ollama, MongoDB, SearXNG e fluxo completo da aplicação ainda sem validação nesta sessão.
+
+## Experiência reutilizável sobre reservas de jobs
+
+Um heartbeat atrasado podia renovar uma reserva vencida. A hipótese de estado antigo no rastreamento do EF foi testada mantendo o contexto A aberto enquanto B recuperava a reserva. As regressões em AutonomyStoresTest e PostgresAutonomyStoreIntegrationTest falharam antes da alteração. A renovação condicional em uma instrução SQL, bloqueios de linha nas transições e rejeição de escrita em estado terminal passaram nos 49 testes Autonomy com PostgreSQL 15. Em filas com renovação periódica, verificar também se o consumidor cancela a tarefa ao receber uma recusa.

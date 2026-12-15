@@ -66,7 +66,6 @@ public sealed class AutonomyJobRunner(
             return await RequeueJobAsync(job, objective, settings, resourceVerdict.Reason, cancellationToken);
         }
 
-        var now = DateTimeOffset.UtcNow;
         var conversationId = objective.ConversationId ?? objective.Id;
         var requestId = Guid.NewGuid();
         if (promptRepository is not null)
@@ -127,11 +126,37 @@ public sealed class AutonomyJobRunner(
             }
         };
 
+        var now = DateTimeOffset.UtcNow;
+        if (!await jobStore.HeartbeatAsync(job.Id, options.WorkerId, now, options.LeaseDuration,
+                cancellationToken: cancellationToken))
+        {
+            return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+        }
+
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var duration = job.Budget.HasDurationBudget
+            ? TimeSpan.FromSeconds(job.Budget.MaxDurationSeconds)
+            : TimeSpan.MaxValue;
+        var queueLimit = duration < options.HeartbeatInterval ? duration : options.HeartbeatInterval;
+        var remaining = queueLimit - (DateTimeOffset.UtcNow - now);
+        runCancellation.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 0, uint.MaxValue - 1)));
         Guid runId;
         try
         {
+            if (remaining <= TimeSpan.Zero)
+            {
+                runCancellation.Cancel();
+            }
+            runCancellation.Token.ThrowIfCancellationRequested();
             runId = await orchestrator.RunAsync(request, runCancellation.Token);
+            runCancellation.CancelAfter(Timeout.InfiniteTimeSpan);
+        }
+        catch (OperationCanceledException) when (runCancellation.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            var reason = duration <= options.HeartbeatInterval
+                ? $"The job exceeded its duration budget of {job.Budget.MaxDurationSeconds} seconds while queued."
+                : "The agent queue did not accept the job before its next heartbeat.";
+            return await FailJobAsync(job, reason, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -139,58 +164,81 @@ public sealed class AutonomyJobRunner(
             return await RequeueOrFailAsync(job, objective, settings, exception.Message, cancellationToken);
         }
 
-        job = job with
-        {
-            RunId = runId,
-            Status = NebulaAutonomyJobStatus.Running,
-            HeartbeatAt = now,
-            LeaseExpiresAt = now + options.LeaseDuration,
-            StartedAt = job.StartedAt ?? now
-        };
-        job = await jobStore.UpdateAsync(job, options.WorkerId, cancellationToken) ?? job;
-        objective = (await objectiveStore.GetAsync(objective.Id, cancellationToken) ?? objective) with
-        {
-            Status = NebulaObjectiveStatus.Running,
-            LastRunId = runId,
-            AttemptCount = objective.AttemptCount + 1
-        };
-        objective = await objectiveStore.UpdateAsync(objective, cancellationToken) ?? objective;
-        await SavePresenceAsync(
-            NebulaPresenceStatus.Working,
-            objective.Title,
-            $"job:{job.Id:D}",
-            "An autonomy objective is being worked on.",
-            cancellationToken);
-
-        var startedAt = now;
-        AgentRun? run = null;
+        AgentRun? run;
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            job = job with
+            {
+                RunId = runId,
+                Status = NebulaAutonomyJobStatus.Running,
+                HeartbeatAt = now,
+                LeaseExpiresAt = now + options.LeaseDuration,
+                StartedAt = job.StartedAt ?? now
+            };
+            var running = await jobStore.UpdateAsync(job, options.WorkerId, cancellationToken);
+            if (running is null)
+            {
+                runCancellation.Cancel();
+                return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+            }
+
+            job = running;
+            var latest = await objectiveStore.GetAsync(objective.Id, cancellationToken);
+            if (latest?.Status != NebulaObjectiveStatus.Ready)
+            {
+                runCancellation.Cancel();
+                return await CancelInactiveJobAsync(job, cancellationToken);
+            }
+
+            objective = latest with
+            {
+                Status = NebulaObjectiveStatus.Running,
+                LastRunId = runId,
+                AttemptCount = objective.AttemptCount + 1
+            };
+            objective = await objectiveStore.UpdateAsync(objective, cancellationToken) ?? objective;
+            await SavePresenceAsync(
+                NebulaPresenceStatus.Working,
+                objective.Title,
+                $"job:{job.Id:D}",
+                "An autonomy objective is being worked on.",
+                cancellationToken);
+
+            var startedAt = now;
+            while (true)
             {
                 await Task.Delay(options.RunPollInterval, cancellationToken);
-                var observedAt = DateTimeOffset.UtcNow;
-                run = await runStore.GetRunAsync(runId, cancellationToken);
-                var usage = run is null
-                    ? job.Usage with
-                    {
-                        ElapsedMilliseconds = (long)(observedAt - startedAt).TotalMilliseconds
-                    }
-                    : new NebulaJobUsage(
-                        Interlocked.Read(ref promptTokens),
-                        Interlocked.Read(ref completionTokens),
-                        Interlocked.Read(ref networkBytes),
-                        run.Steps.Count,
-                        run.Steps.Count,
-                        (long)(observedAt - startedAt).TotalMilliseconds);
+                latest = await objectiveStore.GetAsync(objective.Id, cancellationToken);
+                if (latest?.Status != NebulaObjectiveStatus.Running || latest.LastRunId != runId)
+                {
+                    runCancellation.Cancel();
+                    return await CancelInactiveJobAsync(job, cancellationToken);
+                }
 
-                await jobStore.HeartbeatAsync(
+                objective = latest;
+                run = await runStore.GetRunAsync(runId, cancellationToken);
+                var observedAt = DateTimeOffset.UtcNow;
+                var usage = new NebulaJobUsage(
+                    Interlocked.Read(ref promptTokens),
+                    Interlocked.Read(ref completionTokens),
+                    Interlocked.Read(ref networkBytes),
+                    run?.Steps.Count ?? job.Usage.ToolCalls,
+                    run?.Steps.Count ?? job.Usage.Steps,
+                    (long)(observedAt - startedAt).TotalMilliseconds);
+
+                var renewed = await jobStore.HeartbeatAsync(
                     job.Id,
                     options.WorkerId,
                     observedAt,
                     options.LeaseDuration,
                     usage,
                     cancellationToken);
+                if (!renewed)
+                {
+                    runCancellation.Cancel();
+                    return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+                }
+
                 if (presenceService is not null)
                 {
                     await presenceService.HeartbeatAsync(
@@ -205,7 +253,7 @@ public sealed class AutonomyJobRunner(
                     Usage = usage
                 };
 
-                if (IsBudgetExceeded(job, run, observedAt - startedAt, out var budgetReason))
+                if (IsBudgetExceeded(job, observedAt - startedAt, out var budgetReason))
                 {
                     runCancellation.Cancel();
                     return await FailJobAsync(job, budgetReason, cancellationToken);
@@ -220,6 +268,14 @@ public sealed class AutonomyJobRunner(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             runCancellation.Cancel();
+            var latest = await objectiveStore.GetAsync(objective.Id, CancellationToken.None);
+            if (latest is null || (latest.Status != NebulaObjectiveStatus.Ready
+                && (latest.Status != NebulaObjectiveStatus.Running || latest.LastRunId != runId)))
+            {
+                await CancelInactiveJobAsync(job, CancellationToken.None);
+                throw;
+            }
+
             job = job with
             {
                 Status = NebulaAutonomyJobStatus.Queued,
@@ -227,23 +283,23 @@ public sealed class AutonomyJobRunner(
                 LeaseExpiresAt = null,
                 AvailableAt = DateTimeOffset.UtcNow
             };
-            await jobStore.UpdateAsync(job, options.WorkerId, CancellationToken.None);
-            objective = (await objectiveStore.GetAsync(objective.Id, CancellationToken.None) ?? objective) with
+            if (await jobStore.UpdateAsync(job, options.WorkerId, CancellationToken.None) is null)
+            {
+                throw;
+            }
+
+            objective = latest with
             {
                 Status = NebulaObjectiveStatus.Ready
             };
             await objectiveStore.UpdateAsync(objective, CancellationToken.None);
             throw;
         }
-
-        if (run is null)
+        catch (Exception exception)
         {
-            return await RequeueOrFailAsync(
-                job,
-                objective,
-                settings,
-                "The agent run record was not found.",
-                cancellationToken);
+            runCancellation.Cancel();
+            logger.LogError(exception, "Supervision failed for job {JobId} run {RunId}", job.Id, runId);
+            return await FailJobAsync(job, "Autonomy run supervision failed.", cancellationToken);
         }
 
         var current = await jobStore.GetAsync(job.Id, cancellationToken);
@@ -280,6 +336,30 @@ public sealed class AutonomyJobRunner(
         };
     }
 
+    public async Task RecoverExpiredLeasesAsync(
+        string userId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var recovered = await jobStore.RecoverExpiredLeasesAsync(userId, now, cancellationToken);
+        foreach (var job in recovered)
+        {
+            logger.LogWarning(
+                "Recovered expired autonomy lease for job {JobId} (objective {ObjectiveId})",
+                job.Id,
+                job.ObjectiveId);
+            var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
+            if (objective?.Status == NebulaObjectiveStatus.Running
+                && job.RunId is not null && objective.LastRunId == job.RunId
+                && (string.IsNullOrEmpty(objective.UserId) || objective.UserId == userId))
+            {
+                await objectiveStore.UpdateAsync(
+                    objective with { Status = NebulaObjectiveStatus.Ready },
+                    cancellationToken);
+            }
+        }
+    }
+
     public async Task ReconcileWaitingApprovalAsync(
         NebulaAutonomySettings settings,
         CancellationToken cancellationToken = default)
@@ -291,6 +371,13 @@ public sealed class AutonomyJobRunner(
             cancellationToken);
         foreach (var job in waiting)
         {
+            var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
+            if (objective is null || objective.IsTerminal || objective.Status == NebulaObjectiveStatus.Paused)
+            {
+                await CancelInactiveJobAsync(job, cancellationToken, allowLeaseTakeover: true);
+                continue;
+            }
+
             if (job.RunId is not { } parentRunId)
             {
                 continue;
@@ -303,19 +390,37 @@ public sealed class AutonomyJobRunner(
                 .FirstOrDefault();
             if (child is null)
             {
+                // A previous poll may already have linked the executing continuation.
+                child = await runStore.GetRunAsync(parentRunId, cancellationToken);
+                if (child?.ParentRunId is null || !TerminalRunStatuses.Contains(child.Status))
+                {
+                    continue;
+                }
+            }
+
+            if (objective.LastRunId is { } previous &&
+                previous != parentRunId && previous != child.Id && previous != child.ParentRunId)
+            {
+                await CancelInactiveJobAsync(job, cancellationToken, allowLeaseTakeover: true);
                 continue;
             }
 
-            var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
-            if (objective is null)
+            if (objective.LastRunId != child.Id)
             {
-                continue;
+                var linked = await objectiveStore.UpdateAsync(
+                    objective with { LastRunId = child.Id }, cancellationToken);
+                if (linked is null)
+                {
+                    continue;
+                }
+
+                objective = linked;
             }
 
             var linkedJob = job with { RunId = child.Id };
             if (child.Status == "AwaitingApproval")
             {
-                if (job.RunId == child.Id)
+                if (job.RunId == child.Id && job.LastError is not null)
                 {
                     continue;
                 }
@@ -335,7 +440,7 @@ public sealed class AutonomyJobRunner(
                 if (job.RunId != child.Id)
                 {
                     await jobStore.UpdateAsync(
-                        linkedJob with { LastError = $"Approved continuation is {child.Status}." },
+                        linkedJob with { LastError = null },
                         expectedLeaseOwner: null,
                         cancellationToken);
                 }
@@ -401,6 +506,34 @@ public sealed class AutonomyJobRunner(
             _ => await FailJobAsync(job, verdict.Reason, cancellationToken)
         };
 
+    private async Task<NebulaAutonomyJob> CancelInactiveJobAsync(
+        NebulaAutonomyJob job,
+        CancellationToken cancellationToken,
+        bool allowLeaseTakeover = false)
+    {
+        var cancelled = await jobStore.UpdateAsync(
+            job with
+            {
+                Status = NebulaAutonomyJobStatus.Cancelled,
+                LeaseOwner = null,
+                LeaseExpiresAt = null,
+                FinishedAt = DateTimeOffset.UtcNow,
+                LastError = "The objective no longer authorizes this run."
+            },
+            allowLeaseTakeover ? null : options.WorkerId,
+            cancellationToken);
+        return cancelled ?? await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+    }
+
+    private async Task<NebulaAutonomyJob> ReadAfterRejectedUpdateAsync(
+        Guid jobId,
+        CancellationToken cancellationToken)
+    {
+        logger.LogWarning("Worker {WorkerId} lost write access to job {JobId}", options.WorkerId, jobId);
+        return await jobStore.GetAsync(jobId, cancellationToken)
+            ?? throw new InvalidOperationException($"Autonomy job {jobId} no longer exists.");
+    }
+
     private async Task<NebulaAutonomyJob> CompleteJobAsync(
         NebulaAutonomyJob job,
         NebulaObjective objective,
@@ -409,7 +542,7 @@ public sealed class AutonomyJobRunner(
         bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
-        job = await jobStore.UpdateAsync(
+        var updated = await jobStore.UpdateAsync(
             job with
             {
                 Status = NebulaAutonomyJobStatus.Completed,
@@ -424,7 +557,13 @@ public sealed class AutonomyJobRunner(
                 }
             },
             allowLeaseTakeover ? null : options.WorkerId,
-            cancellationToken) ?? job;
+            cancellationToken);
+        if (updated is null)
+        {
+            return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+        }
+
+        job = updated;
         await objectiveStore.UpdateAsync(
             objective with { Status = NebulaObjectiveStatus.Completed },
             cancellationToken);
@@ -452,7 +591,7 @@ public sealed class AutonomyJobRunner(
         CancellationToken cancellationToken,
         bool allowLeaseTakeover = false)
     {
-        job = await jobStore.UpdateAsync(
+        var updated = await jobStore.UpdateAsync(
             job with
             {
                 Status = NebulaAutonomyJobStatus.WaitingApproval,
@@ -462,7 +601,13 @@ public sealed class AutonomyJobRunner(
                 LeaseExpiresAt = DateTimeOffset.UtcNow + options.LeaseDuration
             },
             allowLeaseTakeover ? null : options.WorkerId,
-            cancellationToken) ?? job;
+            cancellationToken);
+        if (updated is null)
+        {
+            return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+        }
+
+        job = updated;
         await AddNotificationAsync(
             job,
             NebulaNotificationKind.ApprovalRequired,
@@ -514,7 +659,7 @@ public sealed class AutonomyJobRunner(
         bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
-        job = await jobStore.UpdateAsync(
+        var updated = await jobStore.UpdateAsync(
             job with
             {
                 Status = NebulaAutonomyJobStatus.Queued,
@@ -526,7 +671,13 @@ public sealed class AutonomyJobRunner(
                 HeartbeatAt = now
             },
             allowLeaseTakeover ? null : options.WorkerId,
-            cancellationToken) ?? job;
+            cancellationToken);
+        if (updated is null)
+        {
+            return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+        }
+
+        job = updated;
         await objectiveStore.UpdateAsync(
             objective with { Status = NebulaObjectiveStatus.Ready },
             cancellationToken);
@@ -553,7 +704,7 @@ public sealed class AutonomyJobRunner(
         bool allowLeaseTakeover = false)
     {
         var now = DateTimeOffset.UtcNow;
-        job = await jobStore.UpdateAsync(
+        var updated = await jobStore.UpdateAsync(
             job with
             {
                 Status = NebulaAutonomyJobStatus.Failed,
@@ -563,9 +714,15 @@ public sealed class AutonomyJobRunner(
                 FinishedAt = now
             },
             allowLeaseTakeover ? null : options.WorkerId,
-            cancellationToken) ?? job;
+            cancellationToken);
+        if (updated is null)
+        {
+            return await ReadAfterRejectedUpdateAsync(job.Id, cancellationToken);
+        }
+
+        job = updated;
         var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
-        if (objective is not null)
+        if (objective is not null && !objective.IsTerminal && objective.Status != NebulaObjectiveStatus.Paused)
         {
             await objectiveStore.UpdateAsync(
                 objective with { Status = NebulaObjectiveStatus.Failed },
@@ -588,9 +745,8 @@ public sealed class AutonomyJobRunner(
         return job;
     }
 
-    private bool IsBudgetExceeded(
+    private static bool IsBudgetExceeded(
         NebulaAutonomyJob job,
-        AgentRun? run,
         TimeSpan elapsed,
         out string reason)
     {
@@ -601,13 +757,7 @@ public sealed class AutonomyJobRunner(
             return true;
         }
 
-        if (run is null)
-        {
-            reason = string.Empty;
-            return false;
-        }
-
-        if (budget.HasToolCallBudget && run.Steps.Count > budget.MaxToolCalls)
+        if (budget.HasToolCallBudget && job.Usage.ToolCalls > budget.MaxToolCalls)
         {
             reason = $"The job exceeded its tool-call budget of {budget.MaxToolCalls}.";
             return true;

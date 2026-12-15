@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Nebula.Agent.Application.Events;
 
@@ -7,18 +7,37 @@ namespace Nebula.Agent.Infrastructure.Events;
 public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDisposable
 {
     private const int MaxCompletedRunsToRetain = 128;
-    private readonly Channel<AgentRunEvent> _globalChannel = Channel.CreateUnbounded<AgentRunEvent>();
-    private readonly ConcurrentDictionary<Guid, List<Channel<AgentRunEvent>>> _runChannels = new();
-    private readonly Dictionary<Guid, List<AgentRunEvent>> _runHistory = [];
+    private const int RunCapacity = 256;
+    private readonly Channel<AgentRunEvent> _globalChannel;
+    private long _droppedGlobalEvents;
+    private long _droppedSubscriberEvents;
+    private readonly Dictionary<Guid, List<Channel<AgentRunEvent>>> _runChannels = [];
+    private readonly Dictionary<Guid, Queue<AgentRunEvent>> _runHistory = [];
+    private readonly HashSet<Guid> _finished = [];
     private readonly Queue<Guid> _completedRuns = new();
     private readonly object _lock = new();
     private bool _disposed;
+
+    public ChannelAgentRunEventPublisher()
+    {
+        _globalChannel = CreateBuffer(512, _ => Interlocked.Increment(ref _droppedGlobalEvents));
+    }
+
+    public long DroppedGlobalEvents => Interlocked.Read(ref _droppedGlobalEvents);
+    public long DroppedSubscriberEvents => Interlocked.Read(ref _droppedSubscriberEvents);
+
+    // UI progress is a rolling window. A slow observer must never block the executor.
+    private static Channel<AgentRunEvent> CreateBuffer(int capacity, Action<AgentRunEvent> onDropped) =>
+        Channel.CreateBounded<AgentRunEvent>(new BoundedChannelOptions(capacity)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest
+        }, onDropped);
 
     public void Publish(AgentRunEvent @event)
     {
         lock (_lock)
         {
-            if (_disposed)
+            if (_disposed || _finished.Contains(@event.RunId))
             {
                 return;
             }
@@ -31,7 +50,11 @@ public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDi
                 _runHistory.Add(@event.RunId, history);
             }
 
-            history.Add(@event);
+            if (history.Count == RunCapacity)
+            {
+                history.Dequeue();
+            }
+            history.Enqueue(@event);
 
             if (_runChannels.TryGetValue(@event.RunId, out var channels))
             {
@@ -43,25 +66,34 @@ public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDi
 
             if (@event is AgentRunCompletedEvent or AgentRunFailedEvent or AgentRunCancelledEvent)
             {
+                _finished.Add(@event.RunId);
+                if (_runChannels.Remove(@event.RunId, out var subscribers))
+                {
+                    foreach (var subscriber in subscribers)
+                    {
+                        subscriber.Writer.TryComplete();
+                    }
+                }
+
                 _completedRuns.Enqueue(@event.RunId);
                 while (_completedRuns.Count > MaxCompletedRunsToRetain)
                 {
-                    _runHistory.Remove(_completedRuns.Dequeue());
+                    var expired = _completedRuns.Dequeue();
+                    _runHistory.Remove(expired);
+                    _finished.Remove(expired);
                 }
             }
         }
     }
 
-    public IAsyncEnumerable<AgentRunEvent> Subscribe(Guid runId, CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<AgentRunEvent> Subscribe(
+        Guid runId,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var channel = Channel.CreateUnbounded<AgentRunEvent>();
-
+        var channel = CreateBuffer(RunCapacity, _ => Interlocked.Increment(ref _droppedSubscriberEvents));
         lock (_lock)
         {
-            _runChannels.AddOrUpdate(runId,
-                [channel],
-                (_, list) => { list.Add(channel); return list; });
-
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_runHistory.TryGetValue(runId, out var history))
             {
                 foreach (var @event in history)
@@ -69,19 +101,24 @@ public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDi
                     channel.Writer.TryWrite(@event);
                 }
             }
+
+            if (_finished.Contains(runId))
+            {
+                channel.Writer.TryComplete();
+            }
+            else
+            {
+                if (!_runChannels.TryGetValue(runId, out var subscribers))
+                {
+                    _runChannels[runId] = subscribers = [];
+                }
+                subscribers.Add(channel);
+            }
         }
 
-        return SubscribeImpl(channel.Reader.ReadAllAsync(cancellationToken), runId, channel);
-    }
-
-    private async IAsyncEnumerable<AgentRunEvent> SubscribeImpl(
-        IAsyncEnumerable<AgentRunEvent> source,
-        Guid runId,
-        Channel<AgentRunEvent> channel)
-    {
         try
         {
-            await foreach (var evt in source.ConfigureAwait(false))
+            await foreach (var evt in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 yield return evt;
             }
@@ -95,11 +132,11 @@ public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDi
                     list.Remove(channel);
                     if (list.Count == 0)
                     {
-                        _runChannels.TryRemove(runId, out _);
+                        _runChannels.Remove(runId);
                     }
                 }
             }
-            channel.Writer.Complete();
+            channel.Writer.TryComplete();
         }
     }
 
@@ -116,17 +153,19 @@ public sealed class ChannelAgentRunEventPublisher : IAgentRunEventPublisher, IDi
             }
 
             _disposed = true;
-            _globalChannel.Writer.Complete();
+            _globalChannel.Writer.TryComplete();
             foreach (var kvp in _runChannels)
             {
                 foreach (var ch in kvp.Value)
                 {
-                    ch.Writer.Complete();
+                    ch.Writer.TryComplete();
                 }
             }
 
             _runChannels.Clear();
             _runHistory.Clear();
+            _finished.Clear();
+            _completedRuns.Clear();
         }
     }
 }

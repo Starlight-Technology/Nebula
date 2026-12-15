@@ -8,6 +8,88 @@ namespace Nebula.Agent.Test;
 public sealed class PlansTest
 {
     [Fact]
+    public void unrelated_success_and_model_revision_cannot_skip_checkpoint()
+    {
+        var session = CreateSession();
+        session.ApplyPlan([
+            new AgentPlanStep { Id = 1, Description = "Build" },
+            new AgentPlanStep { Id = 2, Description = "Test", IsCheckpoint = true }
+        ]);
+        session.CompleteStep("Build", "ok");
+        session.ApplyPlan([new AgentPlanStep { Id = 2, Description = "Test", Status = "completed" }]);
+        var failure = Assert.Throws<ArgumentException>(session.ValidateCheckpointCompletion);
+        Assert.Contains("#2", failure.Message);
+        session.CompleteStep("Test", "ok");
+        session.ValidateCheckpointCompletion();
+    }
+
+    [Fact]
+    public void completed_prerequisites_unlock_dependent_steps()
+    {
+        var session = CreateSession();
+        session.ApplyPlan([
+            new AgentPlanStep { Id = 1, Description = "Build" },
+            new AgentPlanStep { Id = 2, Description = "Test", DependsOn = [1] }
+        ]);
+        Assert.Throws<ArgumentException>(() => session.ValidateStepDependencies(" test "));
+        session.CompleteStep("Build", "ok");
+        session.ValidateStepDependencies("Test");
+    }
+
+    [Fact]
+    public void null_dependencies_from_the_model_mean_no_prerequisites()
+    {
+        var session = CreateSession();
+        session.ApplyPlan([new AgentPlanStep { Id = 1, Description = "Build", DependsOn = null! }]);
+        Assert.Contains("#1 [pending]", session.CurrentPlan);
+        Assert.Empty(session.Plan[0].DependsOn);
+    }
+
+    [Fact]
+    public void replanning_cannot_relabel_completed_work()
+    {
+        var session = CreateSession();
+        session.ApplyPlan([new AgentPlanStep { Id = 1, Description = "Build" }]);
+        session.CompleteStep("Build", "ok");
+        session.ApplyPlan([new AgentPlanStep { Id = 1, Description = "Publish" }]);
+        Assert.Equal("Build", Assert.Single(session.Plan).Description);
+    }
+
+    [Fact]
+    public void cycle_across_revisions_rejects_the_entire_revision()
+    {
+        var session = CreateSession();
+        session.ApplyPlan([
+            new AgentPlanStep { Id = 1, Description = "Build" },
+            new AgentPlanStep { Id = 2, Description = "Test", DependsOn = [1] }
+        ]);
+        var before = session.CurrentPlan;
+        Assert.Throws<ArgumentException>(() => session.ApplyPlan([
+            new AgentPlanStep { Id = 3, Description = "Review" },
+            new AgentPlanStep { Id = 1, Description = "Build", DependsOn = [2] }
+        ]));
+        Assert.Equal(before, session.CurrentPlan);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("duplicate")]
+    [InlineData("missing")]
+    public void invalid_steps_cannot_partially_change_the_plan(string error)
+    {
+        var session = CreateSession();
+        var first = new AgentPlanStep { Id = 1, Description = "Build" };
+        AgentPlanStep second = error switch
+        {
+            "null" => null!,
+            "duplicate" => first,
+            _ => new AgentPlanStep { Id = 2, Description = "Test", DependsOn = [3] }
+        };
+        Assert.Throws<ArgumentException>(() => session.ApplyPlan([first, second]));
+        Assert.Empty(session.Plan);
+    }
+
+    [Fact]
     public void apply_plan_must_merge_new_steps()
     {
         using var workspace = new TempTestWorkspace();

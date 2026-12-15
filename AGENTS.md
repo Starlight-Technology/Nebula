@@ -1,6 +1,22 @@
 # AGENTS.md - Nebula Repository Guide
 
-Last verified: 2026-12-11 (Phase 18 closure after Phase 15 Habitat digital, Phase
+Commit each completed stage after validation and documentation. Keep unrelated changes out of the commit. Do not push without authorization.
+
+2026-12-15 validation. See docs/next-session.md for the current baseline of 1,128 passing tests with disposable PostgreSQL 15. CLI SIGTERM cancellation was exercised during local Ollama inference. FileRead completion with the live model remains unverified. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
+
+2026-12-15 indexing update. ProjectDocumentationIndexer prioritizes root README.md and docs, skips nested build outputs and links, and caps discovery at 256 directories and 10,000 entries. Run ProjectDocumentationIndexerTest in Toolbox when changing discovery.
+
+For the 2026-12-15 test baseline and current work see `docs/progress.md` and
+`docs/next-session.md`. Run the PostgreSQL autonomy tests with a disposable
+database and NEBULA_TEST_POSTGRES_CONNECTION. Without it the PostgreSQL
+integration tests in Agent and Autonomy are reported as skipped.
+
+2026-12-15 validation in dotnet-dev with disposable PostgreSQL 15 enabled:
+968 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed. The
+incremental solution build including Android passed with the JDK 17 and Android
+properties documented below. No live Ollama or device test was performed.
+
+Previous verification: 2026-12-11 (Phase 18 closure after Phase 15 Habitat digital, Phase
 16 autonomy worker, and Phase 17 virtual computer, credential vault, local
 calendar/capability foundation, browser write/upload tool, `/capabilities` UI,
 calendar revocation/local reminders and monitored disk quotas; Phase 18 adds
@@ -1014,9 +1030,9 @@ contain local secrets and should be treated carefully.
 | `Nebula:Web:AuthToken` | Web local operator token (at least 32 characters) | Empty (env: `NEBULA_WEB_AUTH_TOKEN`; required by compose) |
 | `NEBULA_WEB_AUTH_TOKEN` | Web local operator token; Development without it disables auth, Production/Staging fails fast | Empty |
 | `NEBULA_WEB_BIND` / `NEBULA_WEB_PORT` | Compose bind address and published web port | `127.0.0.1` / `8081` |
-| `NEBULA_DB_INIT_MAX_ATTEMPTS` | MAUI background Postgres initialization attempts per cycle | 5 (clamped 1..20) |
-| `NEBULA_DB_INIT_INITIAL_DELAY_MS` | Initial retry delay for MAUI Postgres initialization | 1000 (clamped 100..60000) |
-| `NEBULA_DB_INIT_MAX_DELAY_MS` | Maximum exponential backoff delay for MAUI Postgres initialization | 30000 (clamped 100..300000) |
+| `NEBULA_DB_INIT_MAX_ATTEMPTS` | Postgres initialization attempts per cycle in MAUI, Web and CLI | 5 (clamped 1..20) |
+| `NEBULA_DB_INIT_INITIAL_DELAY_MS` | Initial retry delay for Postgres initialization | 1000 (clamped 100..60000) |
+| `NEBULA_DB_INIT_MAX_DELAY_MS` | Maximum exponential backoff delay for Postgres initialization | 30000 (clamped 100..300000) |
 | `Nebula:EnableResultValidation` | Enable LLM validation of action evidence and safety-checked corrective retries | true (env: `Nebula__EnableResultValidation`) |
 | `Nebula:EnableEnvironmentValidation` | Enable advisory checks for required tools before command execution | true (env: `Nebula__EnableEnvironmentValidation`) |
 | `Nebula:SmokeTest:Enabled` | Run smoke tests on detected explicit web app URLs before accepting completion | true (env: `Nebula__SmokeTest__Enabled`; MAUI env: `NEBULA_SMOKE_TEST_ENABLED`) |
@@ -1063,7 +1079,9 @@ contain local secrets and should be treated carefully.
 | `Nebula:Autonomy:PollIntervalSeconds` | Idle worker poll interval | 15 (env: `Nebula__Autonomy__PollIntervalSeconds`; compose `NEBULA_AUTONOMY_POLL_SECONDS`) |
 | `Nebula:Autonomy:LeaseDurationSeconds` | Job lease before abandoned recovery | 120 (env: `Nebula__Autonomy__LeaseDurationSeconds`) |
 | `Nebula:Autonomy:MaxStepsPerRun` | Agent step cap per autonomy job | 30 (env: `Nebula__Autonomy__MaxStepsPerRun`) |
-| `Nebula:Autonomy:WorkerId` | Lease owner identity | Host name (env: `Nebula__Autonomy__WorkerId`) |
+| `Nebula:Autonomy:WorkerId` | Unique lease owner, up to 128 characters | Generated per instance (env: `Nebula__Autonomy__WorkerId`) |
+| `Nebula:Autonomy:HeartbeatIntervalSeconds` | Ceiling for active polling and queue admission | 20, at most half the lease |
+| `Nebula:Autonomy:RunPollIntervalSeconds` | Active run polling interval | 3, at most the heartbeat interval |
 | `NEBULA_AUTONOMY_USER` | Owner used by the compose autonomy worker | `default` |
 | `NEBULA_AUTONOMY_PROFILE` | `AutonomyProfile` defaults for the compose worker | `Standard` |
 | `NEBULA_TELEMETRY_URL` | Web/MAUI sidecar base URL | Empty disables sidecar; compose uses `http://nebula-telemetry:8090` |

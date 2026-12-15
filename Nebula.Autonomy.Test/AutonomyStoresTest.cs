@@ -8,6 +8,33 @@ public sealed class AutonomyStoresTest
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void Worker_ids_are_stable_per_instance_and_distinct_on_the_same_host()
+    {
+        var options = new AutonomyOptions { WorkerId = " " };
+        var id = options.WorkerId;
+        Assert.False(string.IsNullOrWhiteSpace(id));
+        Assert.Equal(id, options.WorkerId);
+        Assert.NotEqual(id, new AutonomyOptions().WorkerId);
+        options.WorkerId = " worker-1 ";
+        Assert.Equal("worker-1", options.WorkerId);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.WorkerId = new string('a', 129));
+    }
+
+    [Fact]
+    public async Task Expired_lease_cannot_be_renewed_or_restore_an_abandoned_job()
+    {
+        var store = new InMemoryAutonomyJobStore();
+        var job = await store.EnqueueAsync(CreateJob("expired"));
+        var duration = TimeSpan.FromMinutes(1);
+        var claimed = await store.ClaimNextAsync(job.UserId, "worker", Now, duration);
+        Assert.NotNull(claimed);
+        Assert.False(await store.HeartbeatAsync(job.Id, "worker", Now + duration, duration));
+        Assert.Single(await store.RecoverExpiredLeasesAsync(job.UserId, Now + duration));
+        Assert.Null(await store.UpdateAsync(claimed, "worker"));
+        Assert.Null(await store.UpdateAsync(claimed));
+    }
+
+    [Fact]
     public async Task Enqueue_deduplicates_active_jobs()
     {
         var store = new InMemoryAutonomyJobStore();

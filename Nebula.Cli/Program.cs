@@ -517,7 +517,7 @@ if (autonomyWorkerMode)
     {
         Enabled = !bool.TryParse(configuration["Nebula:Autonomy:Enabled"], out var autonomyEnabled)
             || autonomyEnabled,
-        WorkerId = configuration["Nebula:Autonomy:WorkerId"] ?? $"autonomy-{Environment.MachineName}",
+        WorkerId = configuration["Nebula:Autonomy:WorkerId"] ?? string.Empty,
         UserId = string.IsNullOrWhiteSpace(configuration["Nebula:UserId"])
             ? "default"
             : configuration["Nebula:UserId"]!,
@@ -529,6 +529,12 @@ if (autonomyWorkerMode)
         LeaseDurationSeconds = int.TryParse(configuration["Nebula:Autonomy:LeaseDurationSeconds"], out var autonomyLease)
             ? autonomyLease
             : 120,
+        HeartbeatIntervalSeconds = int.TryParse(configuration["Nebula:Autonomy:HeartbeatIntervalSeconds"], out var autonomyHeartbeat)
+            ? autonomyHeartbeat
+            : 20,
+        RunPollIntervalSeconds = int.TryParse(configuration["Nebula:Autonomy:RunPollIntervalSeconds"], out var autonomyRunPoll)
+            ? autonomyRunPoll
+            : 3,
         MaxStepsPerRun = int.TryParse(configuration["Nebula:Autonomy:MaxStepsPerRun"], out var autonomySteps)
             ? autonomySteps
             : 30,
@@ -565,172 +571,171 @@ services.AddScoped<IManager>(provider => new Manager(
 
 using var host = hostBuilder.Build();
 
+await PostgresDatabaseInitializer.InitializeWithRetryAsync(host.Services);
+await host.StartAsync();
 if (autonomyWorkerMode)
 {
-    using var autonomyInitScope = host.Services.CreateScope();
-    await PostgresDatabaseInitializer.InitializeAsync(
-        autonomyInitScope.ServiceProvider.GetRequiredService<PostgresContext>());
-    await host.StartAsync();
     Console.WriteLine("Nebula autonomy worker running. Press Ctrl+C to stop.");
     await host.WaitForShutdownAsync();
     return;
 }
 
-await host.StartAsync();
-using var scope = host.Services.CreateScope();
-
-await PostgresDatabaseInitializer.InitializeAsync(
-    scope.ServiceProvider.GetRequiredService<PostgresContext>());
-
-var llamaClient = scope.ServiceProvider.GetRequiredService<ILlamaClient>();
-await llamaClient.EnsureInstalledModelSelectedAsync();
-
-var manager = scope.ServiceProvider.GetRequiredService<IManager>();
-var runtimeSettings = scope.ServiceProvider.GetRequiredService<NebulaRuntimeSettings>();
-
-Console.WriteLine("Starting LLM");
-var response = await manager.ManageResponse(
-    new UserMessage("Hello", InteractionMode.Chat)
-    {
-        WorkspaceRoot = runtimeSettings.WorkspaceRoot
-    });
-
-Console.WriteLine(response);
-Console.WriteLine("LLM OK");
-
-while (true)
+var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+try
 {
-    var prompt = Console.ReadLine();
-    if (prompt is null)
-    {
-        break;
-    }
+    await RunInteractiveAsync(host.Services, stopping);
+}
+catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+{
+    Console.WriteLine("Encerramento solicitado.");
+}
+finally
+{
+    await host.StopAsync();
+}
 
-    if (string.IsNullOrEmpty(prompt))
-    {
-        continue;
-    }
+static async Task RunInteractiveAsync(IServiceProvider services, CancellationToken stopping)
+{
+    using var scope = services.CreateScope();
 
-    if (prompt.Equals("exit", StringComparison.OrdinalIgnoreCase) ||
-        prompt.Equals("sair", StringComparison.OrdinalIgnoreCase))
-    {
-        Console.WriteLine("Bye.");
-        break;
-    }
+    var llamaClient = scope.ServiceProvider.GetRequiredService<ILlamaClient>();
+    await llamaClient.EnsureInstalledModelSelectedAsync(stopping);
 
-    using var cancellationSource = new CancellationTokenSource();
-    var progressLock = new object();
-    var lastDisplayedPlan = string.Empty;
-    var displayedEventCount = 0;
-    var progress = new Progress<ConversationTurn>(update =>
+    var manager = scope.ServiceProvider.GetRequiredService<IManager>();
+    var runtimeSettings = scope.ServiceProvider.GetRequiredService<NebulaRuntimeSettings>();
+
+    while (!stopping.IsCancellationRequested)
     {
+        var prompt = await Task.Run(Console.ReadLine, stopping).WaitAsync(stopping);
+        if (prompt is null)
+        {
+            break;
+        }
+
+        if (string.IsNullOrEmpty(prompt))
+        {
+            continue;
+        }
+
+        if (prompt.Equals("exit", StringComparison.OrdinalIgnoreCase) ||
+            prompt.Equals("sair", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("Bye.");
+            break;
+        }
+
+        using var cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var progressLock = new object();
+        var lastDisplayedPlan = string.Empty;
+        var displayedEventCount = 0;
+        var progress = new Progress<ConversationTurn>(update =>
+        {
+            lock (progressLock)
+            {
+                if (!string.IsNullOrWhiteSpace(update.CurrentPlan) &&
+                    !string.Equals(lastDisplayedPlan, update.CurrentPlan, StringComparison.Ordinal))
+                {
+                    Console.WriteLine("[PLANO]");
+                    Console.WriteLine(update.CurrentPlan);
+                    lastDisplayedPlan = update.CurrentPlan;
+                }
+
+                foreach (var actionEvent in update.ActionEvents.Skip(displayedEventCount))
+                {
+                    Console.WriteLine(
+                        $"[{actionEvent.Kind}] " +
+                        $"{actionEvent.Title}: {TruncateLine(actionEvent.Message)}");
+                }
+
+                displayedEventCount = Math.Max(displayedEventCount, update.ActionEvents.Count);
+            }
+        });
+        var turnTask = manager.ManageConversationAsync(
+            new UserMessage(prompt, InteractionMode.Agent)
+            {
+                WorkspaceRoot = runtimeSettings.WorkspaceRoot
+            },
+            progress,
+            cancellationToken: cancellationSource.Token);
+
+        while (!turnTask.IsCompleted)
+        {
+            if (!Console.IsInputRedirected && Console.KeyAvailable)
+            {
+                var key = Console.ReadKey(intercept: true);
+                if (key.Key == ConsoleKey.Escape)
+                {
+                    cancellationSource.Cancel();
+                    Console.WriteLine("(cancelando...)");
+                    break;
+                }
+            }
+
+            await Task.Delay(50);
+        }
+
+        var turn = await turnTask;
         lock (progressLock)
         {
-            if (!string.IsNullOrWhiteSpace(update.CurrentPlan) &&
-                !string.Equals(lastDisplayedPlan, update.CurrentPlan, StringComparison.Ordinal))
-            {
-                Console.WriteLine("[PLANO]");
-                Console.WriteLine(update.CurrentPlan);
-                lastDisplayedPlan = update.CurrentPlan;
-            }
-
-            foreach (var actionEvent in update.ActionEvents.Skip(displayedEventCount))
-            {
-                Console.WriteLine(
-                    $"[{actionEvent.Kind}] " +
-                    $"{actionEvent.Title}: {TruncateLine(actionEvent.Message)}");
-            }
-
-            displayedEventCount = Math.Max(displayedEventCount, update.ActionEvents.Count);
+            PrintPlan(turn, ref lastDisplayedPlan);
         }
-    });
-    var turnTask = manager.ManageConversationAsync(
-        new UserMessage(prompt, InteractionMode.Agent)
-        {
-            WorkspaceRoot = runtimeSettings.WorkspaceRoot
-        },
-        progress,
-        cancellationToken: cancellationSource.Token);
+        PrintTurn(turn);
 
-    while (!turnTask.IsCompleted)
-    {
-        if (!Console.IsInputRedirected && Console.KeyAvailable)
+        const int maxApprovalRounds = 10;
+        var approvalRounds = 0;
+        var declinedCommands = new HashSet<Guid>();
+        while (turn.ActionStatus == ActionExecutionStatus.AwaitingApproval &&
+               approvalRounds < maxApprovalRounds)
         {
-            var key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Escape)
+            var pending = turn.Commands
+                .Where(IsPendingApproval)
+                .Where(command => !declinedCommands.Contains(command.StepId))
+                .ToList();
+            if (pending.Count == 0)
             {
-                cancellationSource.Cancel();
-                Console.WriteLine("(cancelando...)");
+                break;
+            }
+
+            var approvedAny = false;
+            foreach (var command in pending)
+            {
+                Console.Write($"Executar aprovado? [s/N] {command.Run}: ");
+                var answer = await Task.Run(Console.ReadLine, stopping).WaitAsync(stopping);
+                if (!IsApproval(answer))
+                {
+                    Console.WriteLine("Aprovacao recusada.");
+                    declinedCommands.Add(command.StepId);
+                    continue;
+                }
+
+                approvalRounds++;
+                turn = await manager.RunApprovedCommandAsync(
+                    command,
+                    progress: null,
+                    cancellationToken: cancellationSource.Token);
+                PrintPlan(turn, ref lastDisplayedPlan);
+                PrintTurn(turn);
+                approvedAny = true;
+                break;
+            }
+
+            if (!approvedAny)
+            {
                 break;
             }
         }
 
-        await Task.Delay(50);
-    }
-
-    var turn = await turnTask;
-    lock (progressLock)
-    {
-        PrintPlan(turn, ref lastDisplayedPlan);
-    }
-    PrintTurn(turn);
-
-    const int maxApprovalRounds = 10;
-    var approvalRounds = 0;
-    var declinedCommands = new HashSet<Guid>();
-    while (turn.ActionStatus == ActionExecutionStatus.AwaitingApproval &&
-           approvalRounds < maxApprovalRounds)
-    {
-        var pending = turn.Commands
-            .Where(IsPendingApproval)
-            .Where(command => !declinedCommands.Contains(command.StepId))
-            .ToList();
-        if (pending.Count == 0)
+        if (turn.ActionStatus == ActionExecutionStatus.AwaitingApproval)
         {
-            break;
+            Console.WriteLine(
+                approvalRounds >= maxApprovalRounds
+                    ? "(limite de aprovacoes por turno atingido)"
+                    : "(aprovacoes pendentes encerradas)");
         }
 
-        var approvedAny = false;
-        foreach (var command in pending)
-        {
-            Console.Write($"Executar aprovado? [s/N] {command.Run}: ");
-            var answer = Console.ReadLine();
-            if (!IsApproval(answer))
-            {
-                Console.WriteLine("Aprovacao recusada.");
-                declinedCommands.Add(command.StepId);
-                continue;
-            }
-
-            approvalRounds++;
-            turn = await manager.RunApprovedCommandAsync(
-                command,
-                progress: null,
-                cancellationToken: cancellationSource.Token);
-            PrintPlan(turn, ref lastDisplayedPlan);
-            PrintTurn(turn);
-            approvedAny = true;
-            break;
-        }
-
-        if (!approvedAny)
-        {
-            break;
-        }
+        Console.WriteLine("[=== turno concluido ===]");
     }
-
-    if (turn.ActionStatus == ActionExecutionStatus.AwaitingApproval)
-    {
-        Console.WriteLine(
-            approvalRounds >= maxApprovalRounds
-                ? "(limite de aprovacoes por turno atingido)"
-                : "(aprovacoes pendentes encerradas)");
-    }
-
-    Console.WriteLine("[=== turno concluido ===]");
 }
-
-await host.StopAsync();
 
 static void PrintPlan(ConversationTurn turn, ref string lastPlan)
 {

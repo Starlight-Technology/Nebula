@@ -31,6 +31,7 @@ public static class AutonomyServiceCollectionExtensions
         services.TryAddSingleton(new AutonomyOptions());
         services.AddScoped<AutonomyControlService>();
         services.AddScoped<IAutonomyJobStore, PostgresAutonomyJobStore>();
+        services.AddScoped<IAutonomyObjectiveRecovery, PostgresAutonomyObjectiveRecovery>();
         services.AddScoped<IAutonomySettingsStore, PostgresAutonomySettingsStore>();
         services.AddScoped<PostgresAutonomyNotificationStore>();
         services.AddScoped<IAutonomyNotificationStore>(provider => new FilteredAutonomyNotificationStore(

@@ -135,7 +135,7 @@ public sealed class AutonomyControlService(
             await orchestrator.CancelAsync(runId);
         }
 
-        await jobStore.UpdateAsync(
+        var cancelled = await jobStore.UpdateAsync(
             job with
             {
                 Status = NebulaAutonomyJobStatus.Cancelled,
@@ -145,6 +145,10 @@ public sealed class AutonomyControlService(
                 LastError = "Cancelled by the operator."
             },
             cancellationToken: cancellationToken);
+        if (cancelled is null)
+        {
+            return;
+        }
 
         var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
         if (objective is not null && !objective.IsTerminal)

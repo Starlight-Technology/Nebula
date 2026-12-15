@@ -156,6 +156,77 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task model_cannot_mark_unexecuted_steps_completed()
+    {
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            """
+            {
+              "reasoningSummary": "Inspect workspace",
+              "plan": [{"id":1,"description":"Build","status":"completed"}],
+              "action": {"objective":"Inspect","command":"ls"}
+            }
+            """
+        ]));
+        var decision = await CreateRunner(model).GenerateNextStepAsync(
+            new AgentActionDecisionRequest { Objective = "Inspect workspace" });
+        Assert.Equal("pending", Assert.Single(decision.Plan!).Status);
+    }
+
+    [Fact]
+    public async Task file_read_accepts_a_null_optional_command()
+    {
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            """
+            {
+              "reasoningSummary": "Read local file",
+              "action": {"objective":"Read","tool":"read","targetPath":"note.txt","command":null}
+            }
+            """
+        ]));
+        var decision = await CreateRunner(model).GenerateNextStepAsync(
+            new AgentActionDecisionRequest { Objective = "Read note.txt" });
+        Assert.Equal(OperationKind.FileRead, decision.Action!.OperationKind);
+        Assert.Equal(string.Empty, decision.Action.Command);
+    }
+
+    [Theory]
+    [InlineData("""[{"id":1,"description":"Inspect","dependsOn":[1]}]""")]
+    [InlineData("""[{"id":1,"description":"Prepare","status":"completed"},{"id":2,"description":"Inspect","dependsOn":[1]}]""")]
+    public async Task blocked_plan_is_retried_before_any_tool_runs(string plan)
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "actual.txt");
+        await File.WriteAllTextAsync(file, "verified");
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            $$"""
+            {
+              "reasoningSummary": "Inspect workspace",
+              "plan": {{plan}},
+              "action": {"objective":"Inspect","command":"ls"}
+            }
+            """,
+            StructuredActionDecision("Read the requested file", "Read actual.txt",
+                OperationKind.FileRead, targetPath: file),
+            CompleteDecision("Read successfully", "verified")
+        ]));
+        SetupAffirmativeVerification(model);
+        var executor = CreateExecutorMock();
+        var result = await CreateRunner(model, executor).RunAsync(
+            CreateRequest("Read actual.txt.", workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Contains(result.ActionEvents, item => item.Kind == ActionExecutionEventKind.RetryScheduled);
+        Assert.Single(result.Commands);
+        executor.Verify(tool => tool.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task run_async_must_complete_simple_react_objective_over_multiple_iterations()
     {
         var scriptDirectory = Path.Combine(

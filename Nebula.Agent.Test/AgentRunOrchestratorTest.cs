@@ -13,6 +13,86 @@ namespace Nebula.Agent.Test;
 public sealed class AgentRunOrchestratorTest
 {
     [Fact]
+    public async Task resubmitting_a_request_keeps_the_queued_run_ids_distinct()
+    {
+        var queue = new Mock<IAgentRunQueue>();
+        var items = new List<AgentRunWorkItem>();
+        queue.Setup(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRunWorkItem, CancellationToken>((item, _) => items.Add(item))
+            .Returns(ValueTask.CompletedTask);
+        var orchestrator = new AgentRunOrchestrator(queue.Object, Mock.Of<IAgentRunEventPublisher>());
+        var request = new AgentActionRunRequest { ConversationId = Guid.NewGuid(), Prompt = "Inspect" };
+        var first = await orchestrator.RunAsync(request);
+        var second = await orchestrator.RunAsync(request);
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, items[0].Request.RunId);
+        Assert.Equal(second, items[1].Request.RunId);
+        Assert.All(items, item => Assert.Equal(item.RunId, item.Request.RunId));
+    }
+
+    [Fact]
+    public async Task status_tracks_persisted_completion_in_existing_and_new_scopes()
+    {
+        var store = new Mock<IAgentRunStore>();
+        AgentRun? saved = null;
+        store.Setup(s => s.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRun, CancellationToken>((run, _) => saved = run)
+            .Returns(Task.CompletedTask);
+        AgentRunOrchestrator Create() => new(Mock.Of<IAgentRunQueue>(), Mock.Of<IAgentRunEventPublisher>(), store.Object);
+        var orchestrator = Create();
+        var id = await orchestrator.RunAsync(new AgentActionRunRequest
+        {
+            ConversationId = Guid.NewGuid(), RequestId = Guid.NewGuid(), Prompt = "Inspect", MaxSteps = 7
+        });
+        var completed = saved! with { Status = "Completed", FinishedAt = DateTimeOffset.UtcNow };
+        store.Setup(s => s.GetRunAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(completed);
+        var status = await orchestrator.GetStatusAsync(id);
+        Assert.Equal("Completed", status!.Status);
+        Assert.Equal(7, status.MaxSteps);
+        Assert.Equal(completed.FinishedAt, (await Create().GetStatusAsync(id))!.FinishedAt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task rejected_enqueue_does_not_leave_a_running_record(bool cancelled)
+    {
+        var queue = new Mock<IAgentRunQueue>();
+        var store = new Mock<IAgentRunStore>();
+        AgentRun? saved = null;
+        store.Setup(s => s.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRun, CancellationToken>((run, _) => saved = run)
+            .Returns(Task.CompletedTask);
+        using var cts = new CancellationTokenSource();
+        queue.Setup(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                if (cancelled)
+                {
+                    cts.Cancel();
+                    return ValueTask.FromCanceled(cts.Token);
+                }
+
+                return ValueTask.FromException(new IOException("Queue unavailable"));
+            });
+        var orchestrator = new AgentRunOrchestrator(queue.Object, Mock.Of<IAgentRunEventPublisher>(), store.Object);
+        var request = new AgentActionRunRequest { ConversationId = Guid.NewGuid(), Prompt = "Inspect" };
+        if (cancelled)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => orchestrator.RunAsync(request, cts.Token));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<IOException>(() => orchestrator.RunAsync(request, cts.Token));
+        }
+
+        Assert.Equal(cancelled ? "Cancelled" : "Failed", saved!.Status);
+        Assert.Equal(cancelled, saved.IsCancelled);
+        Assert.NotNull(saved.FinishedAt);
+        Assert.Equal(saved.Status, (await orchestrator.GetStatusAsync(saved.Id))!.Status);
+    }
+
+    [Fact]
     public async Task run_async_must_enqueue_and_create_running_status()
     {
         var queueMock = new Mock<IAgentRunQueue>();

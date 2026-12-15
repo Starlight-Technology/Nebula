@@ -184,6 +184,78 @@ public sealed class AgentRunProcessingRegistrationTest
     }
 
     [Fact]
+    public async Task replay_and_global_queue_retain_recent_events_and_the_terminal_result()
+    {
+        using var publisher = new ChannelAgentRunEventPublisher();
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 2048; i++)
+        {
+            publisher.Publish(new AgentRunCommandOutputEvent(id, now, i, 1, "output", false));
+        }
+        var terminal = new AgentRunCancelledEvent(id, now);
+        publisher.Publish(terminal);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var replay = new List<AgentRunEvent>();
+        await foreach (var item in publisher.Subscribe(id, timeout.Token))
+        {
+            replay.Add(item);
+            if (item == terminal)
+            {
+                break;
+            }
+        }
+
+        Assert.Equal(256, replay.Count);
+        Assert.Equal(1793, replay.First().Step);
+        Assert.Same(terminal, replay.Last());
+        publisher.Dispose();
+        var global = new List<AgentRunEvent>();
+        await foreach (var item in publisher.SubscribeAll(timeout.Token))
+        {
+            global.Add(item);
+        }
+
+        Assert.Equal(512, global.Count);
+        Assert.Same(terminal, global.Last());
+        Assert.Equal(1537, publisher.DroppedGlobalEvents);
+    }
+
+    [Fact]
+    public async Task slow_subscriber_receives_the_terminal_event_and_then_stops()
+    {
+        using var publisher = new ChannelAgentRunEventPublisher();
+        var id = Guid.NewGuid();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await using var reader = publisher.Subscribe(id, timeout.Token).GetAsyncEnumerator();
+        publisher.Publish(new AgentRunCommandOutputEvent(id, DateTimeOffset.UtcNow, 0, 1, "start", false));
+        Assert.True(await reader.MoveNextAsync());
+        for (var i = 0; i < 300; i++)
+        {
+            publisher.Publish(new AgentRunCommandOutputEvent(id, DateTimeOffset.UtcNow, i, 1, "output", false));
+        }
+        publisher.Publish(new AgentRunCancelledEvent(id, DateTimeOffset.UtcNow));
+        AgentRunEvent? last = null;
+        while (await reader.MoveNextAsync())
+        {
+            last = reader.Current;
+        }
+        Assert.IsType<AgentRunCancelledEvent>(last);
+        Assert.Equal(45, publisher.DroppedSubscriberEvents);
+    }
+
+    [Fact]
+    public async Task active_subscription_ends_cleanly_when_publisher_is_disposed()
+    {
+        using var publisher = new ChannelAgentRunEventPublisher();
+        var id = Guid.NewGuid();
+        await using var reader = publisher.Subscribe(id).GetAsyncEnumerator();
+        var next = reader.MoveNextAsync().AsTask();
+        publisher.Dispose();
+        Assert.False(await next.WaitAsync(TimeSpan.FromSeconds(3)));
+    }
+
+    [Fact]
     public async Task event_publisher_must_replay_plan_and_completion_published_before_subscription()
     {
         using var publisher = new ChannelAgentRunEventPublisher();

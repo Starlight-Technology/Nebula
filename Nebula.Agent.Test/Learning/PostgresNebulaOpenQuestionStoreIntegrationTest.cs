@@ -8,15 +8,10 @@ namespace Nebula.Agent.Test.Learning;
 
 public sealed class PostgresNebulaOpenQuestionStoreIntegrationTest
 {
-    [Fact]
+    [PostgresFact]
     public async Task postgres_open_questions_migrate_deduplicate_update_and_delete()
     {
-        var connectionString = Environment.GetEnvironmentVariable(
-            "NEBULA_TEST_POSTGRES_CONNECTION");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return;
-        }
+        var connectionString = PostgresTestDatabase.ConnectionString;
 
         var options = new DbContextOptionsBuilder<PostgresContext>()
             .UseNpgsql(connectionString)

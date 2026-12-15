@@ -87,6 +87,7 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
         {
             if (!jobs.TryGetValue(jobId, out var job)
                 || job.LeaseOwner != workerId
+                || job.LeaseExpiresAt is null || job.LeaseExpiresAt <= now
                 || job.IsTerminal)
             {
                 return false;
@@ -195,9 +196,8 @@ public sealed class InMemoryAutonomyJobStore : IAutonomyJobStore
                 return null;
             }
 
-            if (expectedLeaseOwner is not null
-                && existing.LeaseOwner != expectedLeaseOwner
-                && !existing.IsTerminal)
+            if (existing.IsTerminal
+                || (expectedLeaseOwner is not null && existing.LeaseOwner != expectedLeaseOwner))
             {
                 return null;
             }

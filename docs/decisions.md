@@ -1,0 +1,37 @@
+# Decisões de engenharia
+
+## 2026-12-15 — conclusão do plano
+
+Preservar o marcador de checkpoint durante revisões evita que a omissão do campo pelo modelo remova uma condição de conclusão. O sucesso de outra ação é insuficiente. Etapas comuns permitem replanejamento. A sessão ainda aceita a carga inicial de uma etapa concluída por código confiável. O runner normaliza estados propostos pelo modelo antes da carga.
+
+## 2026-12-15 — ciclo de vida da CLI
+
+Vincular o cancelamento local ao host preserva Escape durante a inferência e permite gravar o resultado antes do descarte dos serviços. A entrada síncrona do console roda no pool para que o encerramento possa deixar de aguardá-la. Removemos o Hello inicial para evitar histórico sintético e inferência sem pedido.
+
+## 2026-12-15 — indexação local
+
+A busca em largura limita o custo de descoberta antes da leitura e favorece os registros de continuidade. O limite pode omitir documentos em árvores grandes. Ignorar links na enumeração reduz leituras externas acidentais, sem garantir isolamento contra alterações simultâneas do sistema de arquivos.
+
+## 2026-12-15 — dois processos no mesmo PostgreSQL
+
+Um advisory lock do PostgreSQL cobre o tratamento do esquema legado e a chamada de migrações do EF na mesma conexão. O bloco finally libera o lock mesmo após cancelamento. O bloqueio é por banco e afeta os processos que usam PostgresDatabaseInitializer.
+
+A presença por escopo é gravada por INSERT ON CONFLICT com comparação de ChangedAt. A auditoria acompanha a gravação aceita na mesma instrução. Heartbeat atualiza apenas os horários do JSON se o instante for mais recente. A identidade legada continua com controle de versão otimista.
+
+## 2026-12-15 — progresso e confirmação
+
+O fluxo de eventos é uma janela de progresso. Escolhemos 512 eventos globais, 256 por assinatura de run e 256 por histórico de run, mantendo os 128 históricos concluídos mais recentes. São limites por quantidade e não por bytes. Leitores lentos perdem os eventos intermediários mais antigos, contabilizados em DroppedSubscriberEvents. A conclusão encerra a assinatura daquele run. A fila global conta descartes em DroppedGlobalEvents. Os consumidores que precisam do estado final consultam o store. Com persistência configurada, o worker publica conclusão após confirmar a gravação.
+
+O reconciliador verifica objetivos Running com o mesmo usuário, objetivo e LastRunId de um job terminal após uma janela equivalente à duração da reserva. Preserva a versão otimista, ignora casos ambíguos e não reexecuta ações.
+
+## 2026-12-15 — dependências Blazor
+
+Atualizar os componentes do Nebula para 10.0.16 corrige as referências vulneráveis no grafo NuGet. Directory.Build.targets aplica a mesma versão apenas às referências 10.0.10 do projeto Corona/Corona, preservando o submódulo. Remover o ajuste quando o submódulo incorporar a atualização. A auditoria de pacotes não cobre o runtime instalado na máquina.
+
+## 2026-12-15 — reservas e supervisão
+
+O banco decide a renovação em um UPDATE condicionado a proprietário, estado e validade. Bloqueios de linha serializam transições. A recuperação usa SKIP LOCKED para voltar aos registros ocupados no ciclo seguinte. O store em memória usa o mesmo limite de validade sob o semáforo.
+
+Leituras do histórico de runs usam AsNoTracking. Um contexto duradouro pode manter o primeiro estado observado mesmo quando a consulta volta ao banco. Limpar todo o contexto descartaria alterações de outros serviços no mesmo escopo.
+
+Após erro de monitoramento, cancelar e registrar falha evita repetir automaticamente ações de efeitos desconhecidos. O log recebe a exceção e os identificadores. A mensagem persistida de falha de supervisão é genérica.

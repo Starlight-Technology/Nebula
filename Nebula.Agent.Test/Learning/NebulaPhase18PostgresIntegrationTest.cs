@@ -7,15 +7,10 @@ namespace Nebula.Agent.Test.Learning;
 
 public sealed class NebulaPhase18PostgresIntegrationTest
 {
-    [Fact]
+    [PostgresFact]
     public async Task postgres_phase18_migration_and_feedback_store_roundtrip()
     {
-        var connectionString = Environment.GetEnvironmentVariable(
-            "NEBULA_TEST_POSTGRES_CONNECTION");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return;
-        }
+        var connectionString = PostgresTestDatabase.ConnectionString;
 
         var options = new DbContextOptionsBuilder<PostgresContext>()
             .UseNpgsql(connectionString)

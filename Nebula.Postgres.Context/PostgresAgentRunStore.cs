@@ -107,7 +107,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
         int limit = 20,
         CancellationToken cancellationToken = default)
     {
-        var entities = await context.AgentRuns
+        var entities = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)
@@ -123,7 +123,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
         Guid runId,
         CancellationToken cancellationToken = default)
     {
-        var entity = await context.AgentRuns
+        var entity = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)
@@ -135,7 +135,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
         Guid conversationId,
         CancellationToken cancellationToken = default)
     {
-        var entities = await context.AgentRuns
+        var entities = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)
@@ -151,7 +151,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
     public async Task<IReadOnlyList<AgentRun>> GetInterruptedRunsAsync(
         CancellationToken cancellationToken = default)
     {
-        var entities = await context.AgentRuns
+        var entities = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)
@@ -202,7 +202,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
         Guid conversationId,
         CancellationToken cancellationToken = default)
     {
-        var entities = await context.AgentRuns
+        var entities = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)
@@ -219,7 +219,7 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
         Guid parentRunId,
         CancellationToken cancellationToken = default)
     {
-        var entities = await context.AgentRuns
+        var entities = await context.AgentRuns.AsNoTracking()
             .Include(value => value.Steps)
             .Include(value => value.Artifacts)
             .Include(value => value.Approvals)

@@ -118,24 +118,23 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         NebulaJobUsage? usage = null,
         CancellationToken cancellationToken = default)
     {
-        var entity = await context.NebulaAutonomyJobs
-            .SingleOrDefaultAsync(candidate => candidate.Id == jobId, cancellationToken);
-        if (entity is null
-            || entity.LeaseOwner != workerId
-            || TerminalStatuses.Contains(entity.Status))
+        var owned = context.NebulaAutonomyJobs.Where(job =>
+            job.Id == jobId && job.LeaseOwner == workerId && job.LeaseExpiresAt > now
+            && !TerminalStatuses.Contains(job.Status));
+        return await owned.ExecuteUpdateAsync(setters =>
         {
-            return false;
-        }
-
-        entity.HeartbeatAt = now;
-        entity.LeaseExpiresAt = now + leaseDuration;
-        if (usage is not null)
-        {
-            ApplyUsage(entity, usage);
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
-        return true;
+            setters.SetProperty(job => job.HeartbeatAt, now)
+                .SetProperty(job => job.LeaseExpiresAt, now + leaseDuration);
+            if (usage is not null)
+            {
+                setters.SetProperty(job => job.PromptTokens, usage.PromptTokens)
+                    .SetProperty(job => job.CompletionTokens, usage.CompletionTokens)
+                    .SetProperty(job => job.NetworkBytes, usage.NetworkBytes)
+                    .SetProperty(job => job.ToolCalls, usage.ToolCalls)
+                    .SetProperty(job => job.Steps, usage.Steps)
+                    .SetProperty(job => job.ElapsedMilliseconds, usage.ElapsedMilliseconds);
+            }
+        }, cancellationToken) == 1;
     }
 
     public async Task<NebulaAutonomyJob?> GetAsync(
@@ -206,17 +205,19 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
             throw new ArgumentException(error, nameof(job));
         }
 
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var entity = await context.NebulaAutonomyJobs
-            .SingleOrDefaultAsync(candidate => candidate.Id == job.Id, cancellationToken);
+            .FromSql($"SELECT * FROM nebula_autonomy_jobs WHERE \"Id\" = {job.Id} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (entity is null)
         {
             return null;
         }
 
-        if (expectedLeaseOwner is not null
-            && entity.LeaseOwner != expectedLeaseOwner
-            && !TerminalStatuses.Contains(entity.Status))
+        if (TerminalStatuses.Contains(entity.Status)
+            || (expectedLeaseOwner is not null && entity.LeaseOwner != expectedLeaseOwner))
         {
+            context.Entry(entity).State = EntityState.Detached;
             return null;
         }
 
@@ -240,6 +241,8 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         entity.FinishedAt = job.FinishedAt;
 
         await context.SaveChangesAsync(cancellationToken);
+        context.Entry(entity).State = EntityState.Detached;
+        await transaction.CommitAsync(cancellationToken);
         return Map(entity);
     }
 
@@ -248,13 +251,14 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
-        var expired = await context.NebulaAutonomyJobs
-            .Where(job => job.UserId == userId
-                && (job.Status == (int)NebulaAutonomyJobStatus.Leased
-                    || job.Status == (int)NebulaAutonomyJobStatus.Running)
-                && job.LeaseExpiresAt != null
-                && job.LeaseExpiresAt <= now)
-            .ToListAsync(cancellationToken);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var expired = await context.NebulaAutonomyJobs.FromSql($"""
+            SELECT * FROM nebula_autonomy_jobs
+            WHERE "UserId" = {userId}
+              AND "Status" IN ({(int)NebulaAutonomyJobStatus.Leased}, {(int)NebulaAutonomyJobStatus.Running})
+              AND "LeaseExpiresAt" <= {now}
+            FOR UPDATE SKIP LOCKED
+            """).ToListAsync(cancellationToken);
 
         foreach (var job in expired)
         {
@@ -268,6 +272,12 @@ public sealed class PostgresAutonomyJobStore(PostgresContext context) : IAutonom
         if (expired.Count > 0)
         {
             await context.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        foreach (var job in expired)
+        {
+            context.Entry(job).State = EntityState.Detached;
         }
 
         return expired.Select(Map).ToList();

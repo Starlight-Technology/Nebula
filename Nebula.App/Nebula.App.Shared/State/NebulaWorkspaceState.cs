@@ -145,7 +145,7 @@ public sealed class NebulaWorkspaceState(
 
     public IReadOnlyList<LlamaPullProgress> PullUpdates => pullUpdates;
 
-    public NebulaRuntimeSettings RuntimeSettings { get; } = runtimeSettings;
+    public NebulaRuntimeSettings RuntimeSettings => runtimeSettings;
     public string UserMemoryUserId =>
         userMemoryService?.DefaultUserId
         ?? (string.IsNullOrWhiteSpace(runtimeSettings.UserId) ? "default" : runtimeSettings.UserId);

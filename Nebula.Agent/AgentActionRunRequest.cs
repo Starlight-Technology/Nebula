@@ -22,6 +22,19 @@ public sealed class AgentActionRunRequest
     /// </summary>
     public Guid? RunId { get; set; }
 
+    private readonly Lock _runBinding = new();
+
+    internal AgentActionRunRequest BindToRun(Guid runId)
+    {
+        lock (_runBinding)
+        {
+            // A previous submission can still be queued with this request.
+            var bound = RunId is null ? this : (AgentActionRunRequest)MemberwiseClone();
+            bound.RunId = runId;
+            return bound;
+        }
+    }
+
     /// <summary>
     /// Identifier of the run that originated this one, when this request is a
     /// continuation (approved action or resumed task).

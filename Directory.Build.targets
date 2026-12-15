@@ -1,0 +1,8 @@
+<Project>
+  <!-- Keep the submodule untouched while its Blazor packages pull vulnerable Validation versions. -->
+  <ItemGroup Condition="'$(MSBuildProjectFullPath)' == '$([MSBuild]::NormalizePath($(MSBuildThisFileDirectory), Corona, Corona, Corona.csproj))'">
+    <PackageReference Update="Microsoft.AspNetCore.Components;Microsoft.AspNetCore.Components.Web">
+      <Version Condition="'%(PackageReference.Version)' == '10.0.10'">10.0.16</Version>
+    </PackageReference>
+  </ItemGroup>
+</Project>

@@ -229,15 +229,10 @@ public sealed class CredentialVaultTest
     }
 
 
-    [Fact]
+    [PostgresFact]
     public async Task postgres_vault_round_trips_and_revokes_real_database()
     {
-        var connectionString = Environment.GetEnvironmentVariable(
-            "NEBULA_TEST_POSTGRES_CONNECTION");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return;
-        }
+        var connectionString = PostgresTestDatabase.ConnectionString;
 
         var options = new DbContextOptionsBuilder<PostgresContext>()
             .UseNpgsql(connectionString)

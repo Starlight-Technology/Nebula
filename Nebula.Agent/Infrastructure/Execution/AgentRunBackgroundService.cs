@@ -14,9 +14,9 @@ namespace Nebula.Agent.Infrastructure.Execution;
 
 public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueue
 {
-    private readonly Channel<AgentRunWorkItem> _queue = Channel.CreateUnbounded<AgentRunWorkItem>();
+    private readonly Channel<AgentRunWorkItem> _queue = Channel.CreateBounded<AgentRunWorkItem>(64);
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _running = new();
-    private readonly ConcurrentDictionary<Guid, byte> _cancelled = new();
+    private readonly ConcurrentDictionary<Guid, bool> _pendingCancellation = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly IAgentRunEventPublisher _eventPublisher;
     private readonly ILogger<AgentRunBackgroundService> _logger;
@@ -31,18 +31,45 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         _logger = logger;
     }
 
-    public ValueTask EnqueueAsync(AgentRunWorkItem workItem, CancellationToken cancellationToken = default)
-        => _queue.Writer.WriteAsync(workItem, cancellationToken);
+    public async ValueTask EnqueueAsync(AgentRunWorkItem workItem, CancellationToken cancellationToken = default)
+    {
+        if (!_pendingCancellation.TryAdd(workItem.RunId, false))
+        {
+            throw new InvalidOperationException($"Run {workItem.RunId} is already queued.");
+        }
+
+        try
+        {
+            await _queue.Writer.WriteAsync(workItem, cancellationToken);
+        }
+        catch
+        {
+            _pendingCancellation.TryRemove(workItem.RunId, out _);
+            throw;
+        }
+    }
 
     public bool Cancel(Guid runId)
     {
-        if (_running.TryGetValue(runId, out var cancellation))
+        if (_pendingCancellation.TryUpdate(runId, true, false))
         {
-            cancellation.Cancel();
             return true;
         }
 
-        _cancelled[runId] = 0;
+        if (_running.TryGetValue(runId, out var cancellation))
+        {
+            try
+            {
+                cancellation.Cancel();
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                // Completion won the race with cancellation.
+                return false;
+            }
+        }
+
         return false;
     }
 
@@ -78,7 +105,8 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
         try
         {
-            if (_cancelled.TryRemove(runId, out _))
+            _pendingCancellation.TryRemove(runId, out var cancelled);
+            if (cancelled || linkedCts.IsCancellationRequested)
             {
                 linkedCts.Cancel();
                 const string queuedCancelledResponse = "Run cancelado antes da conclusão.";
@@ -167,19 +195,19 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 return;
             }
 
-            _eventPublisher.Publish(new AgentRunCompletedEvent(runId, DateTimeOffset.UtcNow, turn));
-
             if (runStore != null)
             {
-                var existingRun = await runStore.GetRunAsync(runId, CancellationToken.None);
-                if (existingRun != null)
+                var existingRun = await runStore.GetRunAsync(runId, CancellationToken.None)
+                    ?? throw new InvalidOperationException($"Agent run {runId} disappeared before completion.");
+                var updatedRun = existingRun with
                 {
-                    var updatedRun = existingRun with
-                    {
-                        Status = turn.ActionStatus?.ToString() ?? "Completed",
-                        FinishedAt = DateTimeOffset.UtcNow,
-                        CurrentPlan = turn.CurrentPlan
-                    };
+                    Status = turn.ActionStatus?.ToString() ?? "Completed",
+                    FinishedAt = existingRun.FinishedAt ?? DateTimeOffset.UtcNow,
+                    CurrentPlan = string.IsNullOrWhiteSpace(turn.CurrentPlan) ? existingRun.CurrentPlan : turn.CurrentPlan,
+                    Response = turn.Response ?? existingRun.Response
+                };
+                if (updatedRun != existingRun)
+                {
                     await runStore.SaveRunAsync(updatedRun, CancellationToken.None);
                 }
             }
@@ -198,6 +226,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 runId,
                 $"The agent run ended with status {turn.ActionStatus?.ToString() ?? "Completed"}.");
 
+            _eventPublisher.Publish(new AgentRunCompletedEvent(runId, DateTimeOffset.UtcNow, turn));
             _logger.LogInformation("Agent run {RunId} completed with status {Status}", runId, turn.ActionStatus);
         }
         catch (OperationCanceledException) when (linkedCts.Token.IsCancellationRequested)
@@ -462,8 +491,12 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        _queue.Writer.Complete();
+        _queue.Writer.TryComplete();
         await base.StopAsync(cancellationToken);
+        while (!cancellationToken.IsCancellationRequested && _queue.Reader.TryRead(out var pending))
+        {
+            await ProcessWorkItemAsync(pending, new CancellationToken(canceled: true));
+        }
         await PersistHostPresenceAsync(NebulaPresenceStatus.Offline, "The agent run worker stopped.");
     }
 }

@@ -1,5 +1,32 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+## Prioridade operacional em 2026-12-15
+
+- [x] P1. Exigir conclusão dos checkpoints antes de finalizar a execução e preservar o marcador em revisões.
+
+- [ ] P1. Medir tempo até a primeira ação real com qwen2.5-coder:3b em CPU e confirmar FileRead com evidência persistida. O teste de cancelamento não confirma a execução da ferramenta.
+
+- [x] P0. Encerrar o turno da CLI em SIGTERM com registro de cancelamento confirmado em PostgreSQL e Ollama local.
+
+- [x] P3. Priorizar README e docs na indexação limitada e excluir links e saídas de build aninhadas.
+
+- [x] P0. Cancelar cooperativamente o run após recusa de renovação. Validado com dois contextos PostgreSQL no store e cancelamento no runner.
+- [x] P0. Aplicar orçamento de tokens e rede mesmo sem registro do run e limitar o intervalo de consulta.
+- [x] P1. Registrar falha do objetivo ativo em erro de leitura e observar conclusão gravada em outro contexto.
+- [x] P1. Reconciliar objetivos Running com job terminal do mesmo run no PostgreSQL após interrupção entre gravações.
+- [x] P1. Validar dependências antes de aplicar revisões de plano e reservar a conclusão de etapas ao executor.
+- [x] P1. Retomar a leitura da continuação aprovada após observar Running.
+- [x] P1. Atualizar LastRunId para a continuação vinculada e ignorar resultados antigos.
+- [x] P0. Limitar buffers de eventos e proteger a persistência antes de publicar conclusão.
+- [x] P0. Corrigir a consulta de status e a gravação de cancelamento ou falha na entrada da fila.
+- [x] P0. Limitar a fila de runs e validar cancelamento antes de executar e ao desligar.
+- [x] P1. Bloquear uma ação associada a uma etapa com pré-requisito pendente. A associação ainda usa correspondência textual do objetivo.
+- [x] P0. Proteger pausas, bloqueios e runs mais novos ao recuperar reservas expiradas.
+- [x] P0. Exercitar dois processos CLI durante a indisponibilidade temporária de PostgreSQL 15 com uma continuação de teste e conferir a notificação única.
+- [x] P0. Serializar inicialização do esquema e atualizar presença por escopo sem conflito de criação em dois processos.
+- [x] P0. Reutilizar retry de conexão na Web e CLI. Validar CLI com acesso ao banco atrasado em seis segundos.
+- [ ] P1. Validar aprovação com modelo local, ferramentas reais e dois workers, sem preparar o resultado da continuação.
+
 Objetivo: transformar o Nebula de um assistente local-first e agente de desenvolvimento em um companheiro digital persistente: uma entidade de software com identidade consistente, memoria autobiografica auditavel, mundo virtual proprio, computador e ferramentas, capacidade de pesquisar e aprender, iniciativa proativa e interacao natural com seu usuario. O agente de desenvolvimento atual continua sendo uma de suas capacidades centrais — nao sera descartado nem reescrito sem necessidade.
 
 **Visao do produto:** o Nebula deve parecer presente e continuo, sem fingir consciencia ou vida biologica. Sua personalidade, estado, lembrancas, objetivos e atividades precisam corresponder a dados e processos reais. Ele pode agir por iniciativa propria dentro de limites configurados, explicar o que fez, apresentar evidencias e pedir autorizacao quando necessario.

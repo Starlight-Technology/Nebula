@@ -5,6 +5,21 @@ namespace Nebula.Agent.Test;
 public sealed class DatabaseInitializationRetryTest
 {
     [Fact]
+    public async Task Permanent_failure_ends_retry_without_a_delay()
+    {
+        var attempts = 0;
+        await Assert.ThrowsAsync<ArgumentException>(() => DatabaseInitializationRetry.ExecuteAsync(
+            _ =>
+            {
+                attempts++;
+                throw new ArgumentException("Invalid configuration");
+            },
+            delay: (_, _) => throw new InvalidOperationException("Unexpected retry"),
+            shouldRetry: error => error is TimeoutException));
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_RetriesUntilSuccess()
     {
         var attempts = 0;

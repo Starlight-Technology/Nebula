@@ -30,7 +30,7 @@ public sealed class ProjectDocumentationIndexer(
                 SkippedCount: 0);
         }
 
-        var files = FindDocumentationFiles(workspaceRoot);
+        var files = FindDocumentationFiles(workspaceRoot, cancellationToken);
         var created = 0;
         var skipped = 0;
         foreach (var file in files)
@@ -209,40 +209,54 @@ public sealed class ProjectDocumentationIndexer(
         return (1, 0);
     }
 
-    private static List<string> FindDocumentationFiles(string workspaceRoot)
+    private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        var files = new List<string>();
-        var rootReadme = Directory.EnumerateFiles(workspaceRoot, "README.*")
-            .FirstOrDefault(value =>
-                Path.GetExtension(value).Equals(".md", StringComparison.OrdinalIgnoreCase));
-        if (rootReadme is not null)
-        {
-            files.Add(rootReadme);
-        }
+        "bin", "obj", "node_modules", ".git"
+    };
 
-        foreach (var file in Directory.EnumerateFiles(workspaceRoot, "*.md", SearchOption.AllDirectories))
+    private static List<string> FindDocumentationFiles(string workspaceRoot, CancellationToken cancellationToken)
+    {
+        const int maxDirectories = 256;
+        const int maxEntries = 10000;
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+        var pending = new Queue<DirectoryInfo>();
+        var root = new DirectoryInfo(workspaceRoot);
+        pending.Enqueue(root);
+        var candidates = new List<(int Priority, string Path)>();
+        var remaining = maxEntries;
+        for (var count = 0; count < maxDirectories && remaining > 0 && pending.TryDequeue(out var directory); count++)
         {
-            if (files.Count >= MaxFileCount)
+            cancellationToken.ThrowIfCancellationRequested();
+            var children = new List<DirectoryInfo>();
+            var inDocs = directory.Parent?.FullName == root.FullName &&
+                         directory.Name.Equals("docs", StringComparison.OrdinalIgnoreCase);
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", options))
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (remaining-- == 0)
+                    break;
+
+                if (entry is DirectoryInfo child && !IgnoredDirectories.Contains(child.Name))
+                    children.Add(child);
+                else if (entry is FileInfo file && file.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase)
+                         && file.Length <= MaxFileBytes)
+                {
+                    var priority = directory == root && file.Name.Equals("README.md", StringComparison.OrdinalIgnoreCase)
+                        ? 0 : inDocs ? 1 : directory == root ? 2 : 3;
+                    candidates.Add((priority, file.FullName));
+                }
+            }
+
+            foreach (var child in children.OrderByDescending(d => d.Name.Equals("docs", StringComparison.OrdinalIgnoreCase))
+                         .ThenBy(d => d.Name, StringComparer.Ordinal))
+                pending.Enqueue(child);
+
+            if (candidates.Count >= MaxFileCount && (inDocs || count > 0))
                 break;
-            }
-
-            var relative = Path.GetRelativePath(workspaceRoot, file);
-            if (relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                relative.StartsWith("node_modules" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                relative.StartsWith(".git" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (!files.Contains(file, StringComparer.OrdinalIgnoreCase))
-            {
-                files.Add(file);
-            }
         }
 
-        return files;
+        return candidates.OrderBy(c => c.Priority).ThenBy(c => c.Path, StringComparer.Ordinal)
+            .Take(MaxFileCount).Select(c => c.Path).ToList();
     }
 
     private static IEnumerable<KeyValuePair<string, string>> ExtractSections(string content)
@@ -417,7 +431,7 @@ public sealed class ProjectDocumentationIndexer(
     {
         try
         {
-            if (new FileInfo(path).Length > MaxFileBytes)
+            if (new FileInfo(path) is { LinkTarget: not null } or { Length: > MaxFileBytes })
             {
                 content = string.Empty;
                 return false;

@@ -581,41 +581,97 @@ internal sealed class AgentActionSession
             return;
         }
 
+        var candidate = Plan.ToList();
+        var positions = Plan.Select((step, index) => (step.Id, index))
+            .ToDictionary(pair => pair.Id, pair => pair.index);
+        var revised = new HashSet<int>();
         foreach (var incoming in plan)
         {
-            var existing = Plan.FirstOrDefault(step => step.Id == incoming.Id);
-            if (existing is null)
+            if (incoming is null || string.IsNullOrWhiteSpace(incoming.Description))
             {
-                Plan.Add(new AgentPlanStep
+                throw new ArgumentException("Every plan step requires a description.");
+            }
+
+            if (!revised.Add(incoming.Id))
+            {
+                throw new ArgumentException($"Duplicate plan step #{incoming.Id}.");
+            }
+
+            var exists = positions.TryGetValue(incoming.Id, out var index);
+            if (exists && candidate[index].Status == "completed")
+            {
+                continue;
+            }
+
+            var step = new AgentPlanStep
+            {
+                Id = incoming.Id,
+                Description = incoming.Description.Trim(),
+                DependsOn = incoming.DependsOn?.Distinct().ToArray() ?? [],
+                // A revision cannot promote an existing pending step without an observed action.
+                Status = exists && incoming.Status == "completed" ? candidate[index].Status : incoming.Status,
+                Risk = NormalizeRisk(incoming.Risk),
+                IsCheckpoint = incoming.IsCheckpoint || (exists && candidate[index].IsCheckpoint)
+            };
+            if (exists)
+            {
+                candidate[index] = step;
+            }
+            else
+            {
+                candidate.Add(step);
+            }
+        }
+
+        ValidateDependencies(candidate);
+        Plan.Clear();
+        Plan.AddRange(candidate);
+    }
+
+    private static void ValidateDependencies(IReadOnlyList<AgentPlanStep> steps)
+    {
+        var remaining = steps.ToDictionary(step => step.Id, step => step.DependsOn.Count);
+        var dependents = new Dictionary<int, List<int>>();
+        foreach (var step in steps)
+        {
+            foreach (var dependency in step.DependsOn)
+            {
+                if (!remaining.ContainsKey(dependency))
                 {
-                    Id = incoming.Id,
-                    Description = incoming.Description,
-                    DependsOn = incoming.DependsOn,
-                    Status = incoming.Status,
-                    Risk = NormalizeRisk(incoming.Risk),
-                    IsCheckpoint = incoming.IsCheckpoint
-                });
+                    throw new ArgumentException($"Step #{step.Id} depends on missing step #{dependency}.");
+                }
+
+                if (!dependents.TryGetValue(dependency, out var children))
+                {
+                    dependents[dependency] = children = [];
+                }
+
+                children.Add(step.Id);
+            }
+        }
+
+        var ready = new Queue<int>(remaining.Where(pair => pair.Value == 0).Select(pair => pair.Key));
+        var visited = 0;
+        while (ready.TryDequeue(out var id))
+        {
+            visited++;
+            if (!dependents.TryGetValue(id, out var children))
+            {
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(incoming.Description))
+            foreach (var child in children)
             {
-                existing.Description = incoming.Description;
+                if (--remaining[child] == 0)
+                {
+                    ready.Enqueue(child);
+                }
             }
+        }
 
-            if (existing.Status == "completed")
-            {
-                continue;
-            }
-
-            existing.DependsOn = incoming.DependsOn;
-            existing.Status = incoming.Status;
-            if (!string.IsNullOrWhiteSpace(incoming.Risk))
-            {
-                existing.Risk = NormalizeRisk(incoming.Risk);
-            }
-
-            existing.IsCheckpoint = incoming.IsCheckpoint;
+        if (visited != steps.Count)
+        {
+            throw new ArgumentException("Plan dependencies contain a cycle.");
         }
     }
 
@@ -627,14 +683,46 @@ internal sealed class AgentActionSession
             : "low";
     }
 
-    private void MarkPlanStepCompleted(string objective)
+    public void ValidateStepDependencies(string objective)
     {
-        var match = Plan.FirstOrDefault(step =>
+        var match = FindPendingStep(objective);
+        if (match is null || match.DependsOn.Count == 0)
+        {
+            return;
+        }
+
+        var completed = Plan.Where(step => step.Status == "completed").Select(step => step.Id).ToHashSet();
+        foreach (var dependency in match.DependsOn)
+        {
+            if (!completed.Contains(dependency))
+            {
+                throw new ArgumentException($"Run step #{dependency} successfully before step #{match.Id}.");
+            }
+        }
+    }
+
+    private AgentPlanStep? FindPendingStep(string objective) =>
+        Plan.FirstOrDefault(step =>
             step.Status != "completed" &&
             string.Equals(
                 step.Description.Trim(),
                 objective.Trim(),
                 StringComparison.OrdinalIgnoreCase));
+
+    public void ValidateCheckpointCompletion()
+    {
+        var pending = Plan.FirstOrDefault(step => step.IsCheckpoint && step.Status != "completed");
+        if (pending is not null)
+        {
+            throw new ArgumentException(
+                $"Execute checkpoint #{pending.Id} successfully before completing. " +
+                $"Use its description as the action objective: {pending.Description}");
+        }
+    }
+
+    private void MarkPlanStepCompleted(string objective)
+    {
+        var match = FindPendingStep(objective);
         if (match is not null)
         {
             match.Status = "completed";

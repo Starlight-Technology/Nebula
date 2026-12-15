@@ -16,6 +16,58 @@ namespace Nebula.Agent.Test;
 
 public sealed class AgentRunBackgroundServiceTest
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task completion_requires_a_persisted_result_when_a_store_is_configured(bool failSave)
+    {
+        var store = new RecordingRunStore { RejectCompletion = failSave };
+        var runner = new Mock<IAgentActionRunner>();
+        var request = CreateRequest();
+        runner.Setup(value => value.RunAsync(It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConversationTurn
+            {
+                ConversationId = request.ConversationId,
+                RequestId = request.RequestId,
+                Prompt = request.Prompt,
+                Mode = request.Mode,
+                ModelName = "test-model",
+                Response = "Verified files",
+                ActionStatus = ActionExecutionStatus.Completed
+            });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton<IAgentRunStore>(store);
+        services.AddScoped(_ => runner.Object);
+        await using var provider = services.BuildServiceProvider();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            using var scope = provider.CreateScope();
+            var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+            var id = await orchestrator.RunAsync(request);
+            var events = await CollectUntilTerminalAsync(orchestrator, id);
+            var saved = await store.GetRunAsync(id);
+            if (failSave)
+            {
+                Assert.IsType<AgentRunFailedEvent>(events.Last());
+                Assert.Equal("Failed", saved!.Status);
+            }
+            else
+            {
+                Assert.IsType<AgentRunCompletedEvent>(events.Last());
+                Assert.Equal("Verified files", saved!.Response);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task failed_run_must_be_persisted_as_failed()
     {
@@ -295,8 +347,10 @@ public sealed class AgentRunBackgroundServiceTest
         }
     }
 
-    [Fact]
-    public async Task queued_run_can_be_cancelled_before_execution()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task queued_run_can_be_cancelled_before_execution(bool viaToken)
     {
         var runStore = new RecordingRunStore();
         var runner = new Mock<IAgentActionRunner>();
@@ -346,8 +400,16 @@ public sealed class AgentRunBackgroundServiceTest
             var firstRunId = await orchestrator.RunAsync(CreateRequest());
             await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var queuedRunId = await orchestrator.RunAsync(CreateRequest());
-            worker.Cancel(queuedRunId);
+            using var cancellation = new CancellationTokenSource();
+            var queuedRunId = await orchestrator.RunAsync(CreateRequest(), cancellation.Token);
+            if (viaToken)
+            {
+                cancellation.Cancel();
+            }
+            else
+            {
+                worker.Cancel(queuedRunId);
+            }
             releaseFirst.SetResult();
 
             await WaitForStatusAsync(runStore, firstRunId, "Completed");
@@ -361,6 +423,49 @@ public sealed class AgentRunBackgroundServiceTest
             releaseFirst.TrySetResult();
             await worker.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task shutdown_marks_remaining_queue_cancelled_without_invoking_a_runner()
+    {
+        var store = new RecordingRunStore();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton<IAgentRunStore>(store);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var worker = provider.GetRequiredService<AgentRunBackgroundService>();
+        var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+        var id = await orchestrator.RunAsync(CreateRequest());
+        await worker.StopAsync(CancellationToken.None);
+        Assert.Equal("Cancelled", (await store.GetRunAsync(id))!.Status);
+        var events = await CollectUntilTerminalAsync(orchestrator, id);
+        Assert.IsType<AgentRunCancelledEvent>(Assert.Single(events));
+        Assert.False(worker.Cancel(id));
+    }
+
+    [Fact]
+    public async Task full_queue_applies_cancellable_backpressure()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        await using var provider = services.BuildServiceProvider();
+        var worker = provider.GetRequiredService<AgentRunBackgroundService>();
+        for (var index = 0; index < 64; index++)
+        {
+            var item = new AgentRunWorkItem(Guid.NewGuid(), CreateRequest(), CancellationToken.None);
+            await worker.EnqueueAsync(item);
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        var overflow = new AgentRunWorkItem(Guid.NewGuid(), CreateRequest(), cancellation.Token);
+        var waiting = worker.EnqueueAsync(overflow, cancellation.Token).AsTask();
+        Assert.False(waiting.IsCompleted);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.False(worker.Cancel(overflow.RunId));
     }
 
     private static AgentActionRunRequest CreateRequest()
@@ -421,6 +526,7 @@ public sealed class AgentRunBackgroundServiceTest
 
     private sealed class RecordingRunStore : IAgentRunStore
     {
+        public bool RejectCompletion { get; init; }
         private readonly Dictionary<Guid, AgentRun> _runs = [];
 
         public IReadOnlyList<AgentRun> StaleRunningRuns { get; set; } = [];
@@ -429,6 +535,11 @@ public sealed class AgentRunBackgroundServiceTest
             AgentRun run,
             CancellationToken cancellationToken = default)
         {
+            if (RejectCompletion && run.Status == "Completed")
+            {
+                throw new IOException("Completion write failed.");
+            }
+
             _runs[run.Id] = run;
             return Task.CompletedTask;
         }

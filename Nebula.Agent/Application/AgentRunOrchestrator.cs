@@ -29,14 +29,15 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
 
     public async Task<Guid> RunAsync(AgentActionRunRequest request, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var runId = Guid.NewGuid();
-        request.RunId ??= runId;
+        request = request.BindToRun(runId);
         request.WorkspaceRoot = ReferenceWorkspace.Resolve(
             request.WorkspaceRoot,
             request.ConversationId).Root;
         var workItem = new AgentRunWorkItem(runId, request, cancellationToken);
 
-        _statusCache[runId] = new AgentRunStatus(
+        var initial = new AgentRunStatus(
             runId,
             "Running",
             0,
@@ -45,16 +46,17 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             DateTimeOffset.UtcNow,
             null);
 
+        AgentRun? agentRun = null;
         if (_runStore != null)
         {
-            var agentRun = new AgentRun(
+            agentRun = new AgentRun(
                 Id: runId,
                 ConversationId: request.ConversationId,
                 RequestId: request.RequestId,
                 Prompt: request.Prompt,
                 ModelName: request.ModelName,
                 Status: "Running",
-                StartedAt: DateTimeOffset.UtcNow,
+                StartedAt: initial.StartedAt,
                 FinishedAt: null,
                 Response: null,
                 IsCancelled: false,
@@ -67,7 +69,41 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             await _runStore.SaveRunAsync(agentRun, CancellationToken.None);
         }
 
-        await _queue.EnqueueAsync(workItem, cancellationToken);
+        _statusCache[runId] = initial;
+        try
+        {
+            await _queue.EnqueueAsync(workItem, cancellationToken);
+        }
+        catch (Exception failure)
+        {
+            var cancelled = failure is OperationCanceledException && cancellationToken.IsCancellationRequested;
+            var terminal = initial with
+            {
+                Status = cancelled ? "Cancelled" : "Failed",
+                FinishedAt = DateTimeOffset.UtcNow
+            };
+            _statusCache[runId] = terminal;
+            if (_runStore is not null && agentRun is not null)
+            {
+                try
+                {
+                    await _runStore.SaveRunAsync(agentRun with
+                    {
+                        Status = terminal.Status,
+                        FinishedAt = terminal.FinishedAt,
+                        IsCancelled = cancelled,
+                        Response = cancelled ? "Cancelled before enqueue." : "Could not enqueue the agent run."
+                    }, CancellationToken.None);
+                }
+                catch (Exception persistenceFailure)
+                {
+                    throw new AggregateException("Failed to enqueue the run and record its outcome.",
+                        failure, persistenceFailure);
+                }
+            }
+
+            throw;
+        }
         return runId;
     }
 
@@ -196,10 +232,18 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
         return Task.CompletedTask;
     }
 
-    public Task<AgentRunStatus?> GetStatusAsync(Guid runId)
+    public async Task<AgentRunStatus?> GetStatusAsync(Guid runId)
     {
-        _statusCache.TryGetValue(runId, out var status);
-        return Task.FromResult<AgentRunStatus?>(status);
+        _statusCache.TryGetValue(runId, out var cached);
+        if (_runStore is null || await _runStore.GetRunAsync(runId) is not { } run)
+        {
+            return cached;
+        }
+
+        var latest = run.Steps.LastOrDefault();
+        return new AgentRunStatus(run.Id, run.Status, latest?.Step ?? 0,
+            cached?.MaxSteps ?? 0, latest?.Objective ?? run.Prompt,
+            run.StartedAt, run.FinishedAt);
     }
 
     public IAsyncEnumerable<AgentRunEvent> SubscribeAsync(Guid runId, CancellationToken cancellationToken = default)

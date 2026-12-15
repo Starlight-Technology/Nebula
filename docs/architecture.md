@@ -1,0 +1,23 @@
+# Arquitetura operacional do Nebula
+
+Antes de aceitar conclusão fora da prévia, AgentActionRunner chama ValidateCheckpointCompletion após aplicar a revisão do plano. Checkpoints pendentes geram uma decisão inválida e usam o limite de novas tentativas existente. A correlação ainda depende do texto de Action.Objective e da descrição da etapa.
+
+A CLI interativa usa ApplicationStopping para interromper a espera por entrada, seleção de modelo, turno e aprovações. A primeira geração depende de uma solicitação do operador. O worker continua com WaitForShutdownAsync.
+
+O ProjectDocumentationIndexer busca em largura até 256 diretórios e 10 mil entradas, com cancelamento. Prioriza README.md da raiz e Markdown diretamente em docs. Seleciona até 15 arquivos de até 100 KiB, ignorando links e subárvores bin, obj, .git e node_modules em todos os níveis.
+
+## Supervisão local em 2026-12-15
+
+O worker de [autonomia](autonomy.md) usa um escopo de DI por ciclo. AutonomyJobRunner inicia a execução via AgentRunOrchestrator. A fila em memória entrega o pedido e o token para AgentRunBackgroundService, que executa o agente em outro escopo. PostgreSQL persiste jobs, objetivos e runs. A fila em memória se perde quando o processo termina.
+
+O worker lê o run sem rastreamento do EF para observar mudanças externas. Cada consulta alimenta a renovação condicional da reserva. O intervalo de consulta é limitado pelo HeartbeatInterval. Tokens e bytes vêm de UsageCallback mesmo se a consulta retornar nulo. A quantidade de passos continua sendo uma aproximação das chamadas de ferramentas.
+
+Uma renovação recusada cancela o token local. A recuperação de reservas expiradas marca o job como Abandoned e o worker avalia se o objetivo pode voltar a Ready. Falha de supervisão aciona cancelamento e tenta registrar Failed. As gravações de job e objetivo são separadas. O cancelamento depende da cooperação do executor e não desfaz efeitos anteriores.
+
+## Outros fluxos
+
+A fila de execução comporta 64 itens no processo. Ao atingir o limite, a entrada aguarda espaço com cancelamento. A confirmação de entrada é separada da criação do registro em agent_runs. Uma recusa gera tentativa de gravação de Failed ou Cancelled. GetStatusAsync consulta a persistência quando disponível e mantém o cache local como alternativa para registros ausentes. MaxSteps retorna zero quando o processo não conhece o limite original.
+
+No planejamento, uma revisão é validada em memória antes de substituir o plano da sessão. Dependências desconhecidas, duplicação de IDs e ciclos entram no fluxo de retry. Quando o objetivo da ação corresponde à descrição de uma etapa, a sessão exige o sucesso dos pré-requisitos. Uma descrição diferente pode impedir a associação. A política de segurança das ferramentas continua independente do plano.
+
+Web, MAUI e CLI usam o núcleo de agentes, o cliente Ollama e os serviços locais. O projeto separa [identidade](identity-and-presence.md), [memória autobiográfica](autobiographical-memory.md) e [pesquisa opcional](research-searxng.md). Consulte AGENTS.md para o mapa da solução e docs/progress.md para o alcance da validação.

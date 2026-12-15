@@ -46,13 +46,28 @@ public sealed class PostgresNebulaPresenceStore(PostgresContext context) : INebu
         CancellationToken cancellationToken = default,
         string source = "presence")
     {
-        var entity = await GetOrCreateAsync(record.Scope, cancellationToken);
-        entity.PresenceJson = JsonSerializer.Serialize(record, JsonOptions);
-        entity.UpdatedAt = DateTimeOffset.UtcNow;
-        entity.Version = Guid.NewGuid();
-        AddAudit(source);
-        await TrimAuditAsync(cancellationToken);
-        await context.SaveChangesAsync(cancellationToken);
+        var key = BuildKey(record.Scope);
+        var json = JsonSerializer.Serialize(record, JsonOptions);
+        // Concurrent hosts may initialize the same scope. Only audit an accepted update.
+        await context.Database.ExecuteSqlAsync($"""
+            WITH saved AS (
+                INSERT INTO nebula_state ("StateKey", "PresenceJson", "UpdatedAt", "Version")
+                VALUES ({key}, CAST({json} AS jsonb), now(), gen_random_uuid())
+                ON CONFLICT ("StateKey") DO UPDATE
+                SET "PresenceJson" = EXCLUDED."PresenceJson",
+                    "UpdatedAt" = EXCLUDED."UpdatedAt", "Version" = EXCLUDED."Version"
+                WHERE nebula_state."PresenceJson" IS NULL OR
+                    (nebula_state."PresenceJson"->'state'->>'changedAt')::timestamptz
+                    <= (EXCLUDED."PresenceJson"->'state'->>'changedAt')::timestamptz
+                RETURNING "StateKey"
+            ), trimmed AS (
+                DELETE FROM nebula_state_audit WHERE EXISTS (SELECT 1 FROM saved)
+                AND "Id" IN (SELECT "Id" FROM nebula_state_audit ORDER BY "OccurredAt" DESC, "Id" OFFSET 499)
+            )
+            INSERT INTO nebula_state_audit ("Id", "Kind", "OccurredAt", "Source")
+            SELECT gen_random_uuid(), {(int)NebulaLifeEventKind.PresenceChanged}, now(), {NormalizeSource(source)}
+            FROM saved
+            """, cancellationToken);
     }
 
     public async Task HeartbeatAsync(
@@ -61,29 +76,17 @@ public sealed class PostgresNebulaPresenceStore(PostgresContext context) : INebu
         CancellationToken cancellationToken = default)
     {
         var key = BuildKey(scope);
-        var entity = await context.NebulaStates.SingleOrDefaultAsync(
-            state => state.StateKey == key,
-            cancellationToken);
-        if (entity is null || entity.PresenceJson is null)
-        {
-            return;
-        }
-
-        var record = Deserialize(entity.PresenceJson);
-        if (record is null)
-        {
-            return;
-        }
-
-        entity.PresenceJson = JsonSerializer.Serialize(
-            record with
-            {
-                State = record.State with { LastSeenAt = at, HeartbeatAt = at }
-            },
-            JsonOptions);
-        entity.UpdatedAt = DateTimeOffset.UtcNow;
-        entity.Version = Guid.NewGuid();
-        await context.SaveChangesAsync(cancellationToken);
+        var timestamp = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        await context.Database.ExecuteSqlAsync($"""
+            UPDATE nebula_state SET
+                "PresenceJson" = jsonb_set("PresenceJson", ARRAY['state'],
+                    ("PresenceJson"->'state') || jsonb_build_object(
+                        'lastSeenAt', {timestamp}, 'heartbeatAt', {timestamp}, 'effectiveLastSeen', {timestamp})),
+                "UpdatedAt" = now(), "Version" = gen_random_uuid()
+            WHERE "StateKey" = {key}
+              AND COALESCE("PresenceJson"->'state'->>'heartbeatAt',
+                           "PresenceJson"->'state'->>'lastSeenAt')::timestamptz < {at.ToUniversalTime()}
+            """, cancellationToken);
     }
 
     public async Task DeleteAsync(
@@ -120,24 +123,6 @@ public sealed class PostgresNebulaPresenceStore(PostgresContext context) : INebu
         AddAudit(source);
         await TrimAuditAsync(cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task<NebulaStateEntity> GetOrCreateAsync(
-        NebulaPresenceScope scope,
-        CancellationToken cancellationToken)
-    {
-        var key = BuildKey(scope);
-        var entity = await context.NebulaStates.SingleOrDefaultAsync(
-            state => state.StateKey == key,
-            cancellationToken);
-        if (entity is not null)
-        {
-            return entity;
-        }
-
-        entity = new NebulaStateEntity { StateKey = key };
-        context.NebulaStates.Add(entity);
-        return entity;
     }
 
     private static NebulaPresenceRecord? Deserialize(string? json) =>

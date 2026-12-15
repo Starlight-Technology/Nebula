@@ -1095,7 +1095,6 @@ public sealed class AgentActionRunner : IAgentActionRunner
             var translatedReasoning = await TranslateToResponseLanguageAsync(
                 decision.ReasoningSummary, cancellationToken);
             session.EmitReasoning(translatedReasoning);
-            ApplyDecisionPlan(session, decision);
             session.ApplyArchitectureComparison(decision.ArchitectureComparison);
 
             if (decision.IsComplete)
@@ -1170,7 +1169,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     operationKind is OperationKind.Research or OperationKind.Learning
                         ? NebulaPresenceStatus.Researching
                         : NebulaPresenceStatus.Working,
-                    decision.Action.Objective ?? decision.Action.Command ?? "Executando acao",
+                    decision.Action.Objective,
                     "The agent is executing an action.",
                     cancellationToken);
             }
@@ -1371,13 +1370,14 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentActionSession session,
         CancellationToken cancellationToken)
     {
-        if (session.TryTakeRecoveryDecision(out var recoveryDecision))
-        {
-            return DecisionAttempt.Success(recoveryDecision!);
-        }
-
         try
         {
+            if (session.TryTakeRecoveryDecision(out var recoveryDecision))
+            {
+                ApplyDecisionPlan(session, recoveryDecision!);
+                return DecisionAttempt.Success(recoveryDecision!);
+            }
+
             var decision = await GenerateNextStepAsync(
                 session.CreateDecisionRequest(),
                 cancellationToken);
@@ -1389,6 +1389,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.RecordDecisionFailure(failure, "Premature completion without evidence");
                 return DecisionAttempt.Failed(failure);
             }
+            ApplyDecisionPlan(session, decision);
             return DecisionAttempt.Success(decision);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
@@ -1404,6 +1405,17 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentActionDecision decision)
     {
         session.ApplyPlan(decision.Plan);
+        if (decision.IsComplete && !session.IsDryRun)
+        {
+            session.ValidateCheckpointCompletion();
+        }
+
+        if (!decision.IsComplete && decision.Action is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(decision.Action.Objective);
+            session.ValidateStepDependencies(decision.Action.Objective);
+        }
+
         if (decision.IsComplete || decision.Action is null ||
             decision.Plan is { Count: > 0 } ||
             session.Plan.Any(step =>
@@ -8151,6 +8163,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             - You MUST execute actions to complete the objective. Thinking alone does nothing.
             - Execute ONE action per response using the action field below.
             - Always include a plan array before the first action; include every known step and at least one step even for a one-action task. Never omit the plan.
+            - Keep step IDs stable and dependencies acyclic. Match the action objective to the step description. The executor marks completed steps after success.
             - After PlannedPatch/FileWrite/ScriptContent, verify using a command valid for this runtime.
             - After TerminalCommand, verify the output matches the objective.
             - Use PlannedPatch for new code or for changing multiple code files. Use FileWrite for a single text/data file (README, notes, JSON, config). Use ScriptContent only for a runnable script.
@@ -8608,6 +8621,18 @@ public sealed class AgentActionRunner : IAgentActionRunner
             decision.ReasoningSummary.Trim(),
             500);
 
+        foreach (var step in decision.Plan ?? [])
+        {
+            if (step is null || string.IsNullOrWhiteSpace(step.Description))
+            {
+                throw new ArgumentException("Every plan step requires a description.");
+            }
+
+            // Only the session can confirm completion from an observed action.
+            step.Status = step.Status == "inProgress" ? "inProgress" : "pending";
+            step.DependsOn ??= [];
+        }
+
         if (decision.IsComplete)
         {
             decision.Action = null;
@@ -8620,7 +8645,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
         }
 
         decision.Action!.Objective = decision.Action.Objective.Trim();
-        decision.Action.Command = decision.Action.Command.Trim();
+        decision.Action.Command = decision.Action.Command?.Trim() ?? string.Empty;
+        if (decision.Action.PlannedFiles?.Any(file => file is null) == true)
+        {
+            throw new ArgumentException("The ReAct decision contains a null planned file.");
+        }
         decision.Action.Content = decision.Action.Content?.Trim();
         decision.Action.TargetPath = NormalizePathSeparators(
             decision.Action.TargetPath ?? string.Empty);

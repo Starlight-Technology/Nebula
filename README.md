@@ -130,14 +130,18 @@ A central em `Nebula.App` mostra:
 - perfis de aceleracao disponiveis
 - CPU, memoria, disco e GPU do host no header e na pagina Runtime
 
-### Inicializacao do Postgres no MAUI
+### Inicializacao do Postgres
 
 O app MAUI abre mesmo quando o Postgres esta indisponivel. A inicializacao roda
 em background com backoff exponencial; enquanto ela esta em andamento ou falha,
 um banner no topo informa o estado e, em caso de falha, oferece o botao
 "Tentar novamente". Ajuste as tentativas com `NEBULA_DB_INIT_MAX_ATTEMPTS`,
-`NEBULA_DB_INIT_INITIAL_DELAY_MS` e `NEBULA_DB_INIT_MAX_DELAY_MS`. O Web mantem
-a inicializacao sincrona e falha cedo se o banco estiver fora do ar.
+`NEBULA_DB_INIT_INITIAL_DELAY_MS` e `NEBULA_DB_INIT_MAX_DELAY_MS`. Web e CLI
+usam os mesmos limites durante a inicializacao. Elas aguardam o banco antes
+de iniciar os servicos e repetem a tentativa apenas para falhas transitorias.
+Por padrao sao cinco tentativas com espera inicial de um segundo. Cada
+tentativa cria um novo escopo. Um lock no PostgreSQL serializa as migracoes
+quando varias instancias iniciam juntas.
 
 ## Telemetria do host
 

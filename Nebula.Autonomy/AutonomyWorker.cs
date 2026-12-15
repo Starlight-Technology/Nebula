@@ -66,10 +66,19 @@ public sealed class AutonomyWorker(
             return false;
         }
 
-        await RecoverExpiredLeasesAsync(settings.UserId, jobStore, objectiveStore, now, cancellationToken);
+        var runner = services.GetRequiredService<AutonomyJobRunner>();
+        await runner.RecoverExpiredLeasesAsync(settings.UserId, now, cancellationToken);
+        var recovery = services.GetService<IAutonomyObjectiveRecovery>();
+        if (recovery is not null)
+        {
+            var repaired = await recovery.ReconcileAsync(settings.UserId, now - options.LeaseDuration, cancellationToken);
+            if (repaired > 0)
+            {
+                logger.LogWarning("Reconciled {Count} running objectives with finished jobs", repaired);
+            }
+        }
 
-        var approvalRunner = services.GetRequiredService<AutonomyJobRunner>();
-        await approvalRunner.ReconcileWaitingApprovalAsync(settings, cancellationToken);
+        await runner.ReconcileWaitingApprovalAsync(settings, cancellationToken);
 
         if (!settings.IsWithinActivityWindow(now) || settings.IsQuietHours(now))
         {
@@ -159,7 +168,6 @@ public sealed class AutonomyWorker(
             return false;
         }
 
-        var runner = services.GetRequiredService<AutonomyJobRunner>();
         try
         {
             await runner.RunAsync(claimed, settings, cancellationToken);
@@ -171,11 +179,19 @@ public sealed class AutonomyWorker(
         catch (Exception exception)
         {
             logger.LogError(exception, "Autonomy job {JobId} crashed", claimed.Id);
-            await jobStore.UpdateAsync(
-                claimed with
+            using var recoveryScope = scopeFactory.CreateScope();
+            var recoveryJobs = recoveryScope.ServiceProvider.GetRequiredService<IAutonomyJobStore>();
+            var current = await recoveryJobs.GetAsync(claimed.Id, CancellationToken.None);
+            if (current is null || current.IsTerminal || current.LeaseOwner != options.WorkerId)
+            {
+                return true;
+            }
+
+            await recoveryJobs.UpdateAsync(
+                current with
                 {
                     Status = NebulaAutonomyJobStatus.Failed,
-                    LastError = exception.Message,
+                    LastError = "The autonomy worker failed while processing the job.",
                     LeaseOwner = null,
                     LeaseExpiresAt = null,
                     FinishedAt = DateTimeOffset.UtcNow
@@ -185,36 +201,6 @@ public sealed class AutonomyWorker(
         }
 
         return true;
-    }
-
-    private async Task RecoverExpiredLeasesAsync(
-        string userId,
-        IAutonomyJobStore jobStore,
-        INebulaObjectiveStore objectiveStore,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        var recovered = await jobStore.RecoverExpiredLeasesAsync(userId, now, cancellationToken);
-        foreach (var job in recovered)
-        {
-            logger.LogWarning(
-                "Recovered expired autonomy lease for job {JobId} (objective {ObjectiveId})",
-                job.Id,
-                job.ObjectiveId);
-            var objective = await objectiveStore.GetAsync(job.ObjectiveId, cancellationToken);
-            if (objective is null || objective.IsTerminal)
-            {
-                continue;
-            }
-
-            if (objective.Status != NebulaObjectiveStatus.Ready
-                && objective.Status != NebulaObjectiveStatus.Paused)
-            {
-                await objectiveStore.UpdateAsync(
-                    objective with { Status = NebulaObjectiveStatus.Ready },
-                    cancellationToken);
-            }
-        }
     }
 
     private static DateTimeOffset GetDayStartUtc(DateTimeOffset now, string timeZoneId)

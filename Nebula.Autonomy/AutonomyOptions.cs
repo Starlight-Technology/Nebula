@@ -7,7 +7,18 @@ public sealed class AutonomyOptions
 {
     public bool Enabled { get; set; }
 
-    public string WorkerId { get; set; } = $"autonomy-{Environment.MachineName}";
+    private readonly string defaultWorkerId = $"autonomy-{Guid.NewGuid():N}";
+    private string? workerId;
+
+    public string WorkerId
+    {
+        get => workerId ?? defaultWorkerId;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value?.Trim().Length ?? 0, 128);
+            workerId = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+    }
 
     public string UserId { get; set; } = "default";
 
@@ -40,7 +51,8 @@ public sealed class AutonomyOptions
     public TimeSpan HeartbeatInterval =>
         TimeSpan.FromSeconds(Math.Clamp(HeartbeatIntervalSeconds, 5, Math.Max(5, LeaseDurationSeconds / 2)));
 
-    public TimeSpan RunPollInterval => TimeSpan.FromSeconds(Math.Max(1, RunPollIntervalSeconds));
+    public TimeSpan RunPollInterval =>
+        TimeSpan.FromSeconds(Math.Clamp(RunPollIntervalSeconds, 1, HeartbeatInterval.TotalSeconds));
 
     public NebulaAutonomySettings CreateDefaultSettings(DateTimeOffset now) =>
         NebulaAutonomySettings.CreateDefault(UserId, Workspace, Profile, now) with

@@ -9,15 +9,10 @@ namespace Nebula.Agent.Test.Identity;
 
 public sealed class NebulaPostgresRestartIntegrationTest
 {
-    [Fact]
+    [PostgresFact]
     public async Task postgres_migrations_state_audit_and_optimistic_concurrency_must_work()
     {
-        // Set NEBULA_TEST_POSTGRES_CONNECTION to opt into the real PostgreSQL integration test.
-        var connectionString = Environment.GetEnvironmentVariable("NEBULA_TEST_POSTGRES_CONNECTION");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return;
-        }
+        var connectionString = PostgresTestDatabase.ConnectionString;
 
         var options = new DbContextOptionsBuilder<PostgresContext>()
             .UseNpgsql(connectionString)
@@ -73,6 +68,11 @@ public sealed class NebulaPostgresRestartIntegrationTest
                 "TRUNCATE TABLE nebula_episode_corrections, nebula_procedural_memories, nebula_semantic_memories, nebula_episodes, nebula_objectives, nebula_state_audit; " +
                 "UPDATE nebula_state SET \"IdentityJson\" = NULL, \"PresenceJson\" = NULL, " +
                 "\"Version\" = gen_random_uuid(), \"UpdatedAt\" = now() WHERE \"StateKey\" = 'default';");
+            var scopedRows = await firstContext.NebulaStates.AsNoTracking()
+                .Where(row => row.StateKey != "default")
+                .OrderBy(row => row.StateKey)
+                .Select(row => new { row.StateKey, row.Version })
+                .ToListAsync();
             var store = new PostgresNebulaStateStore(firstContext);
             var objectiveStore = new PostgresNebulaObjectiveStore(firstContext, store);
             var episodeStore = new PostgresNebulaEpisodeStore(firstContext);
@@ -105,11 +105,14 @@ public sealed class NebulaPostgresRestartIntegrationTest
             Assert.Single(await episodeStore.GetRecentAsync(episode.UserId));
             var audit = await store.GetRecentAuditAsync();
             Assert.Equal(3, audit.Count);
-            Assert.Equal("default", Assert.Single(await firstContext.NebulaStates.ToListAsync()).StateKey);
+            var rows = await firstContext.NebulaStates.AsNoTracking().OrderBy(row => row.StateKey).ToListAsync();
+            Assert.Single(rows, row => row.StateKey == "default");
+            Assert.Equal(scopedRows, rows.Where(row => row.StateKey != "default")
+                .Select(row => new { row.StateKey, row.Version }).ToList());
         }
 
         await using var staleContext = new PostgresContext(options);
-        var staleState = await staleContext.NebulaStates.SingleAsync();
+        var staleState = await staleContext.NebulaStates.SingleAsync(row => row.StateKey == "default");
 
         await using (var restartedContext = new PostgresContext(options))
         {

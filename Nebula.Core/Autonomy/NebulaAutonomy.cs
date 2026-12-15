@@ -597,6 +597,11 @@ public sealed record NebulaSupervisorVerdict(
     }
 }
 
+public interface IAutonomyObjectiveRecovery
+{
+    Task<int> ReconcileAsync(string userId, DateTimeOffset finishedBefore, CancellationToken cancellationToken = default);
+}
+
 public interface IAutonomyJobStore
 {
     Task<NebulaAutonomyJob> EnqueueAsync(

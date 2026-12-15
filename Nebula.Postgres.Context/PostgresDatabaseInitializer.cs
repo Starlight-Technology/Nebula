@@ -1,9 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Nebula.Postgres.Context;
 
 public static class PostgresDatabaseInitializer
 {
+    // Keep the same PostgreSQL session across the legacy baseline and EF migrations.
+    private const string AcquireLock = "SELECT pg_advisory_lock(hashtextextended('nebula.schema.init', 0))";
+    private const string ReleaseLock = "SELECT pg_advisory_unlock(hashtextextended('nebula.schema.init', 0))";
+
     private const string LegacyDatabaseBaselineSql = """
         DO $$
         DECLARE
@@ -100,19 +106,80 @@ public static class PostgresDatabaseInitializer
         $$;
         """;
 
+    public static Task InitializeWithRetryAsync(
+        IServiceProvider services,
+        CancellationToken cancellationToken = default)
+    {
+        var logger = services.GetRequiredService<ILogger<PostgresContext>>();
+        return DatabaseInitializationRetry.ExecuteAsync(
+            async token =>
+            {
+                await using var scope = services.CreateAsyncScope();
+                await InitializeAsync(scope.ServiceProvider.GetRequiredService<PostgresContext>(), token);
+            },
+            DatabaseInitializationOptions.FromEnvironment(),
+            (error, attempt) => logger.LogWarning(
+                "PostgreSQL initialization attempt {Attempt} failed ({ErrorType})", attempt, error.GetType().Name),
+            cancellationToken: cancellationToken,
+            shouldRetry: IsTransientFailure);
+    }
+
+    private static bool IsTransientFailure(Exception error)
+    {
+        // EF may wrap the provider exception in InvalidOperationException.
+        while (error is InvalidOperationException { InnerException: { } inner })
+        {
+            error = inner;
+        }
+
+        return error is System.Data.Common.DbException { IsTransient: true } or TimeoutException;
+    }
+
     public static async Task InitializeAsync(
         PostgresContext context,
         CancellationToken cancellationToken = default)
     {
-        await context.Database.ExecuteSqlRawAsync(
-            LegacyDatabaseBaselineSql,
-            cancellationToken);
-        await context.Database.MigrateAsync(cancellationToken);
+        var database = context.Database;
+        await database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await database.ExecuteSqlRawAsync(AcquireLock, cancellationToken);
+            try
+            {
+                await database.ExecuteSqlRawAsync(LegacyDatabaseBaselineSql, cancellationToken);
+                await database.MigrateAsync(cancellationToken);
+            }
+            finally
+            {
+                await database.ExecuteSqlRawAsync(ReleaseLock, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await database.CloseConnectionAsync();
+        }
     }
 
     public static void Initialize(PostgresContext context)
     {
-        context.Database.ExecuteSqlRaw(LegacyDatabaseBaselineSql);
-        context.Database.Migrate();
+        var database = context.Database;
+        database.OpenConnection();
+        try
+        {
+            database.ExecuteSqlRaw(AcquireLock);
+            try
+            {
+                database.ExecuteSqlRaw(LegacyDatabaseBaselineSql);
+                database.Migrate();
+            }
+            finally
+            {
+                database.ExecuteSqlRaw(ReleaseLock);
+            }
+        }
+        finally
+        {
+            database.CloseConnection();
+        }
     }
 }

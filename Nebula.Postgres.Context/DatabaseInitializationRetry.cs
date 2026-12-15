@@ -59,7 +59,8 @@ public static class DatabaseInitializationRetry
         DatabaseInitializationOptions? options = null,
         Action<Exception, int>? onAttemptFailed = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<Exception, bool>? shouldRetry = null)
     {
         ArgumentNullException.ThrowIfNull(attempt);
 
@@ -91,7 +92,7 @@ public static class DatabaseInitializationRetry
             {
                 onAttemptFailed?.Invoke(exception, attemptNumber);
 
-                if (attemptNumber >= maxAttempts)
+                if (attemptNumber >= maxAttempts || shouldRetry?.Invoke(exception) == false)
                 {
                     throw;
                 }

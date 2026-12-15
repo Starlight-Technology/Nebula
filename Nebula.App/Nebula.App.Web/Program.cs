@@ -543,12 +543,7 @@ if (!webAuthOptions.Enabled)
         WebAuthOptions.EnvironmentVariable);
 }
 
-await using (var migrationScope = app.Services.CreateAsyncScope())
-{
-    var postgresContext =
-        migrationScope.ServiceProvider.GetRequiredService<PostgresContext>();
-    await PostgresDatabaseInitializer.InitializeAsync(postgresContext);
-}
+await PostgresDatabaseInitializer.InitializeWithRetryAsync(app.Services, app.Lifetime.ApplicationStopping);
 
 app.Services
     .GetRequiredService<DatabaseInitializationState>()

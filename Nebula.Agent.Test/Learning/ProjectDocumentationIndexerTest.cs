@@ -6,6 +6,42 @@ namespace Nebula.Agent.Test.Learning;
 public sealed class ProjectDocumentationIndexerTest
 {
     [Fact]
+    public async Task exclude_nested_outputs_oversized_files_and_links()
+    {
+        using var workspace = new TempTestWorkspace();
+        using var external = new TempTestWorkspace();
+        var output = Directory.CreateDirectory(Path.Combine(workspace.Path, "src", "obj"));
+        File.WriteAllText(Path.Combine(output.FullName, "generated.md"), "# Generated");
+        File.WriteAllText(Path.Combine(workspace.Path, "large.md"), new string('a', 102401));
+        if (OperatingSystem.IsLinux())
+        {
+            var outside = Path.Combine(external.Path, "outside.md");
+            File.WriteAllText(outside, "# External");
+            File.CreateSymbolicLink(Path.Combine(workspace.Path, "README.md"), outside);
+            Directory.CreateSymbolicLink(Path.Combine(workspace.Path, "docs"), external.Path);
+        }
+
+        var indexer = new ProjectDocumentationIndexer(new InMemoryKnowledgeStore());
+        Assert.Equal(0, (await indexer.IndexAsync(workspace.Path)).FilesScanned);
+    }
+
+    [Fact]
+    public async Task docs_take_priority_over_unrelated_markdown()
+    {
+        using var workspace = new TempTestWorkspace();
+        for (var i = 0; i < 20; i++)
+            File.WriteAllText(Path.Combine(workspace.Path, $"{i}.md"), "# Other");
+
+        var docs = Directory.CreateDirectory(Path.Combine(workspace.Path, "docs"));
+        File.WriteAllText(Path.Combine(docs.FullName, "progress.md"), "# Testes\n\nExecute `dotnet test`.");
+        var store = new InMemoryKnowledgeStore();
+        var result = await new ProjectDocumentationIndexer(store).IndexAsync(workspace.Path);
+        Assert.Equal(15, result.FilesScanned);
+        Assert.Contains(await store.FindDetailsAsync("dotnet", minimumScore: 0),
+            item => item.Item.NormalizedCommand == "dotnet test");
+    }
+
+    [Fact]
     public async Task index_must_create_items_from_readme_and_docs()
     {
         using var workspace = new TempTestWorkspace();
