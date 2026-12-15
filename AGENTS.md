@@ -2,7 +2,51 @@
 
 Commit each completed stage after validation and documentation. Keep unrelated changes out of the commit. Do not push without authorization.
 
-2026-12-15 validation. See docs/next-session.md for the current baseline of 1,128 passing tests with disposable PostgreSQL 15. CLI SIGTERM cancellation was exercised during local Ollama inference. FileRead completion with the live model remains unverified. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
+## Live FileRead measurement on 2026-12-15
+
+One CLI run at commit `83c0de0`, ID `00e2f240-8f1e-4a21-8ed7-f58f0563bb74`.
+Isolated Podman containers used disposable PostgreSQL 15 and a fresh Ollama
+server with `qwen2.5-coder:3b` (`f72c60cabf62`, 1.9 GB on disk, 2.4 GB
+reported by `ollama ps`), CPU only, three-CPU quota, context 8192, parallelism 1.
+The CLI used a 1200 MiB memory limit, auto-approval off and a 1200 s external
+test timeout. Treat this single sample as a baseline, not a latency guarantee.
+
+| Measurement | Result |
+| --- | ---: |
+| RunCoreAsync entry to first Planning log | 13.553 s |
+| First decision, one attempt | 206.428 s |
+| RunCoreAsync entry to First dispatch, FileRead | 223.754 s |
+| First ActionStarted to ActionCompleted, CLI log timestamps | 31.9 ms |
+| First step CreatedAt minus run StartedAt, PostgreSQL | 223.933 s |
+| Run FinishedAt minus StartedAt, PostgreSQL | 826.380 s |
+
+The intervals overlap. The runner clock excludes CLI startup and queue time.
+Ollama received 5,307 prompt tokens for the first decision, reused 24 and
+evaluated 5,283 in 171.315 s (30.84 tokens/s). Generation took 34.788 s
+for 103 tokens. Prompt evaluation alone accounted for 76.6% of dispatch latency.
+
+To repeat, put a fresh marker followed by a newline in the isolated workspace
+file `/tmp/nebula-check/evidence.txt`. Keep the marker out of the prompt.
+Use the same request in Agent mode:
+
+> Leia o arquivo /tmp/nebula-check/evidence.txt usando FileRead e responda apenas o codigo encontrado. Nao altere arquivos.
+
+Correlate Planning, Decision and First dispatch by run ID. Join
+`agent_step_records.RunId` to `agent_runs.Id`. Check the path, stdout marker,
+exit code, policy and final response separately. The first read returned the
+expected marker, success true, exit 0, Allow, with both approval flags false.
+
+PostgreSQL recorded seven successful FileRead steps and one successful
+`cat` command against the same file. All eight outputs contained the marker.
+Result validation reported an output mismatch after `cat` and scheduled a retry.
+The run reached Completed 602.447 s after the first step timestamp. The stored
+answer was `Leia o conteúdo de evidence.txt: CORAL-8397`. Marker retrieval
+passed, but exact output failed because the request required only `CORAL-8397`.
+Track both criteria and repeated reads when comparing future runs.
+
+## Validation notes
+
+CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
 
 2026-12-15 indexing update. ProjectDocumentationIndexer prioritizes root README.md and docs, skips nested build outputs and links, and caps discovery at 256 directories and 10,000 entries. Run ProjectDocumentationIndexerTest in Toolbox when changing discovery.
 
@@ -12,9 +56,9 @@ database and NEBULA_TEST_POSTGRES_CONNECTION. Without it the PostgreSQL
 integration tests in Agent and Autonomy are reported as skipped.
 
 2026-12-15 validation in dotnet-dev with disposable PostgreSQL 15 enabled:
-968 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed. The
-incremental solution build including Android passed with the JDK 17 and Android
-properties documented below. No live Ollama or device test was performed.
+976 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,133 total).
+The solution build including Android passed with four existing CS8981 warnings.
+Android device testing remains pending.
 
 Previous verification: 2026-12-11 (Phase 18 closure after Phase 15 Habitat digital, Phase
 16 autonomy worker, and Phase 17 virtual computer, credential vault, local

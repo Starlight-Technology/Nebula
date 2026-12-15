@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## Medição real com qwen2.5-coder:3b em CPU
+
+No commit 83c0de0, a CLI compilou no Toolbox com quatro avisos CS8981 e executou em Podman sem rede externa. O despacho levou 223,754 s, dos quais 171,315 s foram avaliação do prompt. O primeiro FileRead já retornou o marcador correto. Após sete FileRead, um cat e uma nova decisão por divergência na validação, o PostgreSQL registrou Completed em 826,380 s. A resposta incluiu uma frase além do marcador. O ensaio confirma recuperação e falha no formato exato. AGENTS.md contém os tempos, o pedido e o método de verificação. Os contêineres de ensaio foram encerrados.
+
 ## Gerações incompletas
 
 O cliente aceitava fim de conexão sem confirmação e descartava fragmentos inválidos. Quatro casos de LlamaClientTest verificam a rejeição de fluxo vazio, truncado, JSON inválido e null. Com PostgreSQL 15 descartável no Toolbox passaram 976 Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat. Total de 1.133 sem falhas ou casos ignorados. Build com quatro avisos CS8981 preexistentes. Banco temporário encerrado.

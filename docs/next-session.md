@@ -1,6 +1,6 @@
 # Continuidade em 2026-12-15
 
-A CLI e o agente já têm instrumentação de latência. Correlacionar Planning, Decision e First dispatch com agent_step_records. Os tempos começam em RunCoreAsync. LlamaClientTest cobre indentação, EOF prematuro e JSON inválido com HTTP simulado. Validar em seguida com Ollama real.
+Medição em 83c0de0 com Ollama local e PostgreSQL 15. Primeiro despacho em 223,754 s e conclusão em 826,380 s. Sete FileRead e um cat recuperaram o marcador, mas a resposta incluiu texto extra. A seção Live FileRead measurement em AGENTS.md contém o cenário e os intervalos. Testar também a correspondência exata da resposta final.
 
 ## Objetivo e estado
 
@@ -14,7 +14,7 @@ Um ciclo anterior validou dois processos CLI no mesmo PostgreSQL 15, com criaç�
 
 ## Próxima prioridade
 
-Medir o tempo até a primeira ação sem encerrar a inferência prematuramente. Recriar um ambiente Podman sem rede externa com banco PostgreSQL 15 vazio, Ollama com volume de modelos somente leitura e uma cópia do build da CLI em um contêiner sem privilégios. Usar LLAMA_MODEL=qwen2.5-coder:3b e arquivo de teste em /tmp/nebula-check. Conferir agent_runs e agent_step_records. Os ensaios de 210 s e 100 s não produziram evidência de FileRead.
+Reproduzir em teste determinístico a repetição de FileRead sobre arquivo inalterado. Verificar como AgentActionRunner.ExecuteFileReadAsync e AgentActionSession levam a evidência à próxima decisão, inclusive a validação de resultado. Preservar a possibilidade de nova leitura quando o arquivo muda. Repetir o ensaio de AGENTS.md após a correção.
 
 Validar o ciclo de aprovação e retomada com um modelo local e execução real no workspace isolado. No teste de processos, o resultado da continuação foi preparado por uma conexão de controle. Revisar Nebula.Postgres.Context/PostgresAutonomyObjectiveRecovery.cs, PostgresAutonomyJobStore.cs e Nebula.Autonomy.Test/PostgresAutonomyStoreIntegrationTest.cs.
 

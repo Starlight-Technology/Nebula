@@ -2,13 +2,14 @@
 
 - [x] P0. Preservar indentação e rejeitar gerações Ollama interrompidas ou com fragmentos JSON inválidos.
 
-- [x] Instrumentar a latência até o primeiro despacho no runner. Medição com Ollama continua pendente.
+- [x] Instrumentar a latência até o primeiro despacho no runner.
 
 ## Prioridade operacional em 2026-12-15
 
 - [x] P1. Exigir conclusão dos checkpoints antes de finalizar a execução e preservar o marcador em revisões.
 
-- [ ] P1. Medir tempo até a primeira ação real com qwen2.5-coder:3b em CPU e confirmar FileRead com evidência persistida. O teste de cancelamento não confirma a execução da ferramenta.
+- [x] P1. Medir a primeira ação real com qwen2.5-coder:3b em CPU. Despacho em 223,754 s e FileRead confirmado pelo PostgreSQL. Ver AGENTS.md.
+- [ ] P1. Evitar leituras repetidas sem progresso e avaliar o custo do prompt de decisão de 5.307 tokens.
 
 - [x] P0. Encerrar o turno da CLI em SIGTERM com registro de cancelamento confirmado em PostgreSQL e Ollama local.
 
