@@ -79,6 +79,20 @@
                     </label>
                 </div>
 
+                <div class="nebula-info-panel">
+                    <p class="nebula-info-panel__title">O que cada bloco controla</p>
+                    <dl class="nebula-settings-description-list">
+                        <dt>Iniciativa</dt>
+                        <dd>Quanto o agente pode fazer sozinho. <code>SuggestOnly</code> apenas sugere; <code>ReadOnlyApproved</code> executa leituras aprovadas; <code>LowRiskLocal</code> permite acoes locais de baixo risco. Acoes de alto impacto continuam exigindo aprovacao.</dd>
+                        <dt>Agenda</dt>
+                        <dd>Jobs por dia, concorrencia, cooldown e tentativas controlam o ritmo e evitam rajadas de execucao.</dd>
+                        <dt>Orcamentos</dt>
+                        <dd>Tokens, bytes de rede e passos limitam o custo de cada job; 0 desliga o limite correspondente.</dd>
+                        <dt>Horarios silenciosos</dt>
+                        <dd>Notificacoes nao criticas ficam silenciosas nessa janela; falhas criticas continuam sendo exibidas.</dd>
+                    </dl>
+                </div>
+
                 <div class="nebula-settings-grid">
                     <label class="nebula-settings-field">
                         <span>Nivel de iniciativa</span>
@@ -88,46 +102,57 @@
                                 <option value="@level">@level</option>
                             }
                         </select>
+                        <small>O que faz: define o quanto o agente pode iniciar sozinho. Para que serve: limitar a autonomia a sugestoes, leituras aprovadas ou acoes locais de baixo risco.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Jobs por dia</span>
                         <input type="number" min="0" max="1000" @bind="dailyMaxJobs" />
+                        <small>O que faz: teto de jobs iniciados por dia. Para que serve: evitar consumo excessivo; 0 significa sem limite.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Concorrencia</span>
                         <input type="number" min="1" max="8" @bind="maxConcurrentJobs" />
+                        <small>O que faz: quantos jobs podem rodar ao mesmo tempo. Para que serve: proteger CPU/RAM em hardware modesto.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Cooldown (s)</span>
                         <input type="number" min="0" @bind="cooldownSeconds" />
+                        <small>O que faz: espera minima entre jobs. Para que serve: reduzir rajadas e picos de uso.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Max tentativas</span>
                         <input type="number" min="1" max="20" @bind="maxAttempts" />
+                        <small>O que faz: quantas vezes um job pode ser tentado. Para que serve: permitir correcao sem loops infinitos.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Max tokens por job</span>
                         <input type="number" min="0" @bind="maxTokens" />
+                        <small>O que faz: orcamento de tokens do Ollama por job. Para que serve: limitar custo de geracao; 0 desliga o limite.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Max bytes de rede por job</span>
                         <input type="number" min="0" @bind="maxNetworkBytes" />
+                        <small>O que faz: trafego HTTP maximo por job. Para que serve: conter pesquisas/watch que baixam muitos dados; 0 desliga o limite.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Max passos por job</span>
                         <input type="number" min="0" @bind="maxSteps" />
+                        <small>O que faz: passos do agente por job. Para que serve: impedir execucoes longas demais; 0 desliga o limite.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Inicio do silencio</span>
                         <input type="time" @bind="quietHoursStart" />
+                        <small>O que faz: inicio da janela sem notificacoes nao criticas. Para que serve: nao incomodar em horarios definidos.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Fim do silencio</span>
                         <input type="time" @bind="quietHoursEnd" />
+                        <small>O que faz: fim da janela de silencio. Para que serve: retomar notificacoes automaticamente.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Fuso horario</span>
                         <input @bind="timeZoneId" maxlength="128" placeholder="UTC" />
+                        <small>O que faz: fuso usado para interpretar horarios e janelas. Para que serve: alinhar a agenda ao seu horario local (ex.: America/Sao_Paulo).</small>
                     </label>
                 </div>
 
@@ -151,14 +176,17 @@
                     <label class="nebula-settings-field">
                         <span>Titulo</span>
                         <input @bind="newTitle" maxlength="256" placeholder="Ex.: preparar release" />
+                        <small>O que o objetivo representa. Entra na fila persistente.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Criterio de sucesso</span>
                         <input @bind="newCriteria" maxlength="1024" placeholder="Ex.: build e testes passam" />
+                        <small>Condicao objetiva para considerar o objetivo concluido.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Prioridade</span>
                         <input type="number" min="0" max="100" @bind="newPriority" />
+                        <small>Maior valor = antes na fila; a prioridade efetiva envelhece com o tempo para evitar starvation.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Risco</span>
@@ -169,6 +197,7 @@
                             <option value="high">high</option>
                             <option value="critical">critical</option>
                         </select>
+                        <small>Classe de risco usada pelo supervisor. Risco high/critical exige aprovacao mesmo em perfis autonomos.</small>
                     </label>
                 </div>
                 <CoronaButton Variant="CoronaButtonVariant.Filled"
@@ -342,18 +371,22 @@
                                 <option value="@kind">@kind</option>
                             }
                         </select>
+                        <small>O que observar: arquivo, repositorio Git, endpoint HTTP ou fonte de pesquisa.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Alvo</span>
                         <input @bind="watchTarget" maxlength="2048" placeholder="Caminho, repositorio ou URL" />
+                        <small>Endereco observado. O worker so aceita fontes publicas; loopback e rede privada sao rejeitados.</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Filtro</span>
                         <input @bind="watchFilter" maxlength="512" placeholder="Opcional: *.cs, branch, seletor" />
+                        <small>Restringe o que conta como mudanca (glob, branch ou seletor).</small>
                     </label>
                     <label class="nebula-settings-field">
                         <span>Debounce (s)</span>
                         <input type="number" min="0" max="3600" @bind="watchDebounceSeconds" />
+                        <small>Tempo de estabilidade antes de gerar evento; evita disparos repetidos.</small>
                     </label>
                 </div>
                 <label class="nebula-settings-option">

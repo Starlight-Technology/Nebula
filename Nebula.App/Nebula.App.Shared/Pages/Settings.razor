@@ -79,6 +79,966 @@
 
     <div class="nebula-settings-layout">
         <main class="nebula-settings-main">
+            <div class="nebula-settings-tabs" role="tablist" aria-orientation="horizontal">
+                @for (var tabIndex = 0; tabIndex < SettingsTabHeaders.Count; tabIndex++)
+                {
+                    var capturedIndex = tabIndex;
+                    <button type="button"
+                            class="nebula-settings-tab @(settingsTabIndex == capturedIndex ? "is-active" : string.Empty)"
+                            role="tab"
+                            aria-selected="@(settingsTabIndex == capturedIndex)"
+                            @onclick="() => settingsTabIndex = capturedIndex">@SettingsTabHeaders[capturedIndex]</button>
+                }
+            </div>
+            <div class="nebula-settings-tab-panels">
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Geral" hidden="@(settingsTabIndex != 0)">
+                <p class="nebula-settings-tab-hint">Quem usa o Nebula e onde ele trabalha: provider, usuario, idioma das respostas e pasta do projeto.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Provider e usuario</h3>
+                        <p>Define o modo local-first e a identidade usada na memoria do usuario.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Provider mode</span>
+                        <select @bind="WorkspaceState.QuickSettings.ProviderMode"
+                                disabled="@WorkspaceState.IsSavingSettings">
+                            <option value="@ProviderMode.LocalOnly">Local only</option>
+                            <option value="@ProviderMode.LocalPreferred">Local preferred</option>
+                            <option value="@ProviderMode.RemoteAllowed">Remote allowed</option>
+                            <option value="@ProviderMode.RemoteOnly">Remote only</option>
+                        </select>
+                        <small>
+                            <strong>O que faz:</strong> define se o Nebula so usa modelos locais (Ollama) ou permite fallback remoto.
+                            <strong>Para que serve:</strong> manter o processamento local por padrao e liberar provedores remotos apenas quando voce quiser.
+                        </small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>User ID</span>
+                        <input id="user-id"
+                               @bind="WorkspaceState.QuickSettings.UserId"
+                               disabled="@WorkspaceState.IsSavingSettings"
+                               placeholder="user id (opcional)" />
+                        <small>
+                            <strong>O que faz:</strong> identifica o usuario dono das preferencias e memorias salvas.
+                            <strong>Para que serve:</strong> separar <code>user_memory</code> e <code>workspace_memory</code> entre pessoas e sessoes.
+                        </small>
+                    </label>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Idioma das respostas</h3>
+                        <p>Esta preferencia entra no prompt de sistema e nos prompts internos de agente e aprendizado.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Idioma padrao</span>
+                        <select @bind="WorkspaceState.QuickSettings.ResponseLanguageCode"
+                                disabled="@WorkspaceState.IsSavingSettings">
+                            @foreach (var language in WorkspaceState.ResponseLanguages)
+                            {
+                                <option value="@language.Code">@language.Name (@language.Code)</option>
+                            }
+                        </select>
+                        <small>
+                            <strong>O que faz:</strong> define o idioma das explicacoes e respostas da LLM.
+                            <strong>Para que serve:</strong> manter a conversa no seu idioma; codigo, comandos, caminhos, identificadores e chaves JSON permanecem inalterados.
+                        </small>
+                    </label>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Workspace de referencia</h3>
+                        <p>Define sobre qual projeto o Nebula trabalha no modo Agente. Deixe em branco para usar um novo workspace vazio.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Pasta do projeto</span>
+                        <input id="workspace-root"
+                               type="text"
+                               placeholder="Ex.: C:\Users\voce\source\repos\MeuProjeto"
+                               @bind="WorkspaceState.QuickSettings.WorkspaceRoot"
+                               @bind:after="WorkspaceState.NormalizeSandboxScopeFromWorkspace"
+                               disabled="@WorkspaceState.IsSavingSettings" />
+                        <small>
+                            <strong>O que faz:</strong> aponta a raiz onde o agente le, escreve e executa comandos.
+                            <strong>Para que serve:</strong> trabalhar no seu projeto real; em branco, cada conversa ganha uma pasta temporaria propria.
+                            Pasta efetiva: <code>@WorkspaceState.ResolvedWorkspace.Root</code>
+                        </small>
+                    </label>
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Modelos e IA" hidden="@(settingsTabIndex != 1)">
+                <p class="nebula-settings-tab-hint">Modelo que atende conversa e agente, modelo de aprendizado e aceleracao de hardware.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Modelos</h3>
+                        <p>O modelo principal atende conversa e agente. O modelo de aprendizado extrai conhecimento das fontes pesquisadas.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field">
+                            <span>Modelo principal</span>
+                            <select @bind="WorkspaceState.QuickSettings.MainModel"
+                                    disabled="@WorkspaceState.IsSavingSettings">
+                                @foreach (var modelName in GetModelOptions())
+                                {
+                                    <option value="@modelName">@modelName</option>
+                                }
+                            </select>
+                            <small>
+                                <strong>O que faz:</strong> e o modelo usado por padrao em conversa e no ciclo do agente.
+                                <strong>Para que serve:</strong> equilibrar qualidade e velocidade. Aplicado quando o modelo estiver instalado no Ollama.
+                            </small>
+                        </label>
+
+                        <label class="nebula-settings-field">
+                            <span>Modelo de aprendizado</span>
+                            <select @bind="WorkspaceState.QuickSettings.LearningModel"
+                                    disabled="@WorkspaceState.IsSavingSettings">
+                                @foreach (var modelName in GetModelOptions())
+                                {
+                                    <option value="@modelName">@modelName</option>
+                                }
+                            </select>
+                            <small>
+                                <strong>O que faz:</strong> extrai fatos e procedimentos das fontes de aprendizado.
+                                <strong>Para que serve:</strong> usar um modelo diferente do principal para priorizar extracao estruturada e economizar recursos.
+                            </small>
+                        </label>
+                    </div>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>GPU e runtime</h3>
+                        <p>A preferencia gera o comando correto. A troca efetiva exige reiniciar a stack do Ollama com o perfil escolhido.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid nebula-settings-grid--gpu">
+                        <label class="nebula-settings-field">
+                            <span>Uso de GPU</span>
+                            <select @bind="WorkspaceState.QuickSettings.AccelerationProfile"
+                                    disabled="@WorkspaceState.IsSavingSettings">
+                                <option value="auto">Automatico (recomendado)</option>
+                                @foreach (var profile in WorkspaceState.AccelerationProfiles)
+                                {
+                                    <option value="@profile.Key">@profile.Name</option>
+                                }
+                            </select>
+                            <small>
+                                <strong>O que faz:</strong> define qual perfil de aceleracao (CPU, NVIDIA, AMD, Intel) sera aplicado ao Ollama.
+                                <strong>Para que serve:</strong> usar a GPU disponivel sem configurar manualmente os arquivos do Compose. "Automatico" usa a recomendacao detectada na tela Runtime.
+                            </small>
+                        </label>
+
+                        <div class="nebula-settings-command">
+                            <span>Comando para aplicar</span>
+                            <code>@WorkspaceState.GetConfiguredAccelerationCommand()</code>
+                            <CoronaButton Variant="CoronaButtonVariant.Text"
+                                          Size="CoronaComponentSize.Small"
+                                          Color="CoronaColorSemantic.Neutral"
+                                          OnClick="WorkspaceState.UseDetectedAccelerationProfile">
+                                Usar perfil detectado
+                            </CoronaButton>
+                        </div>
+                    </div>
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Agente e Seguranca" hidden="@(settingsTabIndex != 2)">
+                <p class="nebula-settings-tab-hint">Quando o agente pede aprovacao, o que pode rodar sem perguntar e como testar a policy antes de executar.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Execucao de comandos</h3>
+                        <p>Controle quando o agente pode continuar depois que a policy pede confirmacao explicita.</p>
+                    </div>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">Como as aprovacoes funcionam</p>
+                        <p>Comandos de leitura e build/test conhecidos podem rodar direto. Instalacao de pacotes, rede, operacoes privilegiadas e escritas fora do workspace pedem aprovacao. Comandos destrutivos continuam bloqueados mesmo com auto-aprovacao.</p>
+                    </div>
+
+                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.AutoApproveCommands ? "is-selected" : null)">
+                        <input id="auto-approve-commands"
+                               type="checkbox"
+                               checked="@WorkspaceState.QuickSettings.AutoApproveCommands"
+                               disabled="@WorkspaceState.IsSavingSettings"
+                               @onchange="@((ChangeEventArgs args) => WorkspaceState.SetAutoApproveCommands(args.Value is true))" />
+                        <span>
+                            <strong>Auto-aprovar comandos que pedem confirmacao</strong>
+                            <small>
+                                <strong>O que faz:</strong> dispensa o clique de aprovacao em comandos classificados como <code>AskApproval</code>.
+                                <strong>Para que serve:</strong> agilizar tarefas repetitivas em ambiente confiavel. Comandos <strong>bloqueados</strong> continuam impedidos pela policy.
+                            </small>
+                        </span>
+                    </label>
+
+                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.CompactMode ? "is-selected" : null)">
+                        <input id="compact-mode"
+                               type="checkbox"
+                               checked="@WorkspaceState.QuickSettings.CompactMode"
+                               disabled="@WorkspaceState.IsSavingSettings"
+                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.CompactMode = args.Value is true)" />
+                        <span>
+                            <strong>Modo compacto no terminal do agente</strong>
+                            <small>
+                                <strong>O que faz:</strong> mostra apenas as ultimas linhas de saida no Chat.
+                                <strong>Para que serve:</strong> acompanhar execucoes longas sem poluir a conversa; o log completo continua nos artefatos.
+                            </small>
+                        </span>
+                    </label>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Allowlist de comandos por workspace</h3>
+                        <p>Comandos frequentes deste workspace (build, test, format, lint, migrations) sao executados sem pedir aprovacao.</p>
+                    </div>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">Comando exato, apenas neste workspace</p>
+                        <p>A allowlist vale para o comando normalizado (minusculas e espacos colapsados) e so neste workspace. Aprovacoes manuais e auto-aprovacao por categoria tem prioridade, mas comandos bloqueados pela policy nunca passam.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Novo comando permitido</span>
+                        <input type="text"
+                               placeholder="Ex.: dotnet build"
+                               @bind="WorkspaceState.AllowlistCommandText"
+                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsLoadingAllowlist)" />
+                        <small>
+                            <strong>O que faz:</strong> cadastra um comando exato que deixa de pedir aprovacao neste workspace.
+                            <strong>Para que serve:</strong> evitar aprovacoes repetidas em comandos conhecidos e seguros do projeto.
+                        </small>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Success"
+                                      Disabled="@(WorkspaceState.IsSavingSettings || string.IsNullOrWhiteSpace(WorkspaceState.AllowlistCommandText))"
+                                      OnClick="WorkspaceState.AddAllowlistCommandAsync">
+                            Adicionar comando
+                        </CoronaButton>
+                    </label>
+
+                    <CoronaButton Variant="CoronaButtonVariant.Text"
+                                  Size="CoronaComponentSize.Small"
+                                  Color="CoronaColorSemantic.Neutral"
+                                  OnClick="WorkspaceState.LoadAllowlistAsync">
+                        Recarregar allowlist
+                    </CoronaButton>
+
+                    @if (WorkspaceState.WorkspaceAllowlistCommands.Count > 0)
+                    {
+                        <ul class="nebula-allowlist-list">
+                            @foreach (var command in WorkspaceState.WorkspaceAllowlistCommands)
+                            {
+                                <li><code>@command</code></li>
+                            }
+                        </ul>
+                    }
+
+                    @if (WorkspaceState.AllowlistFeedback is not null)
+                    {
+                        <small class="nebula-feedback">@WorkspaceState.AllowlistFeedback</small>
+                    }
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Categorias auto-aprovadas por workspace</h3>
+                        <p>Comandos classificados na categoria (ex.: package-install, network-access) pulam a aprovacao apenas neste workspace.</p>
+                    </div>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">Categoria de intencao, nao comando exato</p>
+                        <p>Uma categoria cobre todos os comandos classificados daquele tipo neste workspace, inclusive variacoes futuras. Use apenas categorias de baixo risco; comandos destrutivos e bloqueados continuam impedidos.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Nova categoria</span>
+                        <input type="text"
+                               placeholder="Ex.: package-install"
+                               @bind="WorkspaceState.WorkspaceCategoryText"
+                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsLoadingWorkspaceCategories)" />
+                        <small>
+                            <strong>O que faz:</strong> adiciona uma categoria de intencao auto-aprovada para este workspace.
+                            <strong>Para que serve:</strong> liberar familias inteiras de comandos sem cadastrar cada variacao; prefira categorias de baixo risco.
+                        </small>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Success"
+                                      Disabled="@(WorkspaceState.IsSavingSettings || string.IsNullOrWhiteSpace(WorkspaceState.WorkspaceCategoryText))"
+                                      OnClick="WorkspaceState.AddWorkspaceCategoryAsync">
+                            Adicionar categoria
+                        </CoronaButton>
+                    </label>
+
+                    <CoronaButton Variant="CoronaButtonVariant.Text"
+                                  Size="CoronaComponentSize.Small"
+                                  Color="CoronaColorSemantic.Neutral"
+                                  OnClick="WorkspaceState.LoadWorkspaceCategoriesAsync">
+                        Recarregar categorias
+                    </CoronaButton>
+
+                    @if (WorkspaceState.WorkspaceAutoApproveCategories.Count > 0)
+                    {
+                        <ul class="nebula-allowlist-list">
+                            @foreach (var category in WorkspaceState.WorkspaceAutoApproveCategories)
+                            {
+                                <li><code>@category</code></li>
+                            }
+                        </ul>
+                    }
+
+                    @if (WorkspaceState.WorkspaceCategoriesFeedback is not null)
+                    {
+                        <small class="nebula-feedback">@WorkspaceState.WorkspaceCategoriesFeedback</small>
+                    }
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Simulador de policy</h3>
+                        <p>Veja como um comando seria classificado e decidido pela policy sem executar nada.</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Comando ou intencao</span>
+                        <input type="text"
+                               placeholder="Ex.: pip install requests"
+                               @bind="WorkspaceState.PolicySimulatorText"
+                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSimulatingPolicy)" />
+                        <small>
+                            <strong>O que faz:</strong> roda a classificacao deterministica e o motor de policy em modo somente leitura.
+                            <strong>Para que serve:</strong> entender por que um comando seria permitido, aprovado ou bloqueado antes de tentar executa-lo.
+                        </small>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSimulatingPolicy || string.IsNullOrWhiteSpace(WorkspaceState.PolicySimulatorText))"
+                                      OnClick="WorkspaceState.RunPolicySimulationAsync">
+                            Simular
+                        </CoronaButton>
+                    </label>
+
+                    @if (WorkspaceState.PolicySimulationError is not null)
+                    {
+                        <small class="nebula-feedback">@WorkspaceState.PolicySimulationError</small>
+                    }
+
+                    @if (WorkspaceState.PolicySimulation is { } simulation)
+                    {
+                        <div class="nebula-policy-simulation">
+                            <ul class="nebula-policy-simulation-list">
+                                <li><span>Decisao:</span> <strong>@simulation.Decision</strong></li>
+                                <li><span>Intent:</span> @simulation.Intent</li>
+                                <li><span>Categoria:</span> <code>@simulation.Category</code></li>
+                                <li><span>Confianca:</span> @simulation.Confidence.ToString("F3")</li>
+                                <li><span>Origem:</span> @simulation.ClassificationSource</li>
+                                <li><span>Comando resolvido:</span> <code>@simulation.ResolvedCommand</code></li>
+                                <li><span>Shell:</span> @simulation.Shell</li>
+                                <li><span>Operacao:</span> @simulation.OperationKind</li>
+                            </ul>
+
+                            @if (simulation.ApprovalOutcome is not null)
+                            {
+                                <small class="nebula-feedback">
+                                    Aprovacao dispensada: @simulation.ApprovalOutcome (@simulation.ApprovalNote)
+                                </small>
+                            }
+
+                            <details>
+                                <summary>Razoes</summary>
+                                <ul class="nebula-policy-reasons">
+                                    @foreach (var reason in simulation.ClassificationReasons)
+                                    {
+                                        <li>@reason</li>
+                                    }
+                                    @foreach (var reason in simulation.DecisionReasons)
+                                    {
+                                        <li>@reason</li>
+                                    }
+                                </ul>
+                            </details>
+                        </div>
+                    }
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Autonomia" hidden="@(settingsTabIndex != 3)">
+                <p class="nebula-settings-tab-hint">O worker autonomo trabalha em segundo plano com objetivos, orcamentos e aprovacoes explicitas. Aqui voce escolhe o perfil; a configuracao fina fica em /autonomy.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Agente autonomo</h3>
+                        <p>O worker autonomo executa objetivos em segundo plano, sem uma conversa aberta. Ele so age depois que o operador habilita a autonomia e aprova as configuracoes.</p>
+                    </div>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">O que cada parte da autonomia faz</p>
+                        <dl class="nebula-settings-description-list">
+                            <dt>Objetivos</dt>
+                            <dd>Definem o que pode ser executado, com prioridade, dependencias, prazo e criterio de sucesso. Sugestoes do sistema nascem como proposta e exigem aprovacao explicita.</dd>
+                            <dt>Agenda e limites</dt>
+                            <dd>Janelas de atividade, horarios silenciosos, numero maximo de jobs, concorrencia, cooldown e tentativas. Ficam em <code>/autonomy</code>.</dd>
+                            <dt>Orcamentos</dt>
+                            <dd>Limitam duracao, passos, chamadas de ferramentas, tokens e trafego HTTP para evitar consumo imprevisivel. Ficam em <code>/autonomy</code>.</dd>
+                            <dt>Iniciativa</dt>
+                            <dd>O perfil define o quanto o agente pode fazer sozinho; acoes de alto impacto continuam exigindo aprovacao.</dd>
+                            <dt>Watch mode</dt>
+                            <dd>Observa arquivos, repositorios, endpoints e fontes autorizadas, com debounce, e apenas sugere uma acao quando algo muda.</dd>
+                            <dt>Notificacoes</dt>
+                            <dd>Descobertas, bloqueios, aprovacoes e conclusoes sao agrupadas; categorias silenciadas e horarios silenciosos podem ser configurados.</dd>
+                        </dl>
+                    </div>
+
+                    <div class="nebula-section-title">
+                        <h3>Perfis de autonomia</h3>
+                        <p>O perfil ajusta os padroes de auto-aprovacao e o nivel de iniciativa. Ele nao liga nem desliga o worker.</p>
+                    </div>
+                    <table class="nebula-profile-table">
+                        <thead>
+                            <tr>
+                                <th>Perfil</th>
+                                <th>Autonomia</th>
+                                <th>Auto-aprovacao</th>
+                                <th>Quando usar</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Conservador</strong></td>
+                                <td>Baixa</td>
+                                <td>Nenhuma por padrao</td>
+                                <td>Ambiente sensivel; pede aprovacao frequente.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Normal</strong></td>
+                                <td>Equilibrada</td>
+                                <td>Somente build/test conhecidos</td>
+                                <td>Uso diario com controle.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Autonomo</strong></td>
+                                <td>Alta</td>
+                                <td>Acoes locais de baixo risco</td>
+                                <td>Projetos confiaveis com tarefas repetitivas.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>YOLO</strong></td>
+                                <td>Maxima</td>
+                                <td>Quase tudo que nao seja bloqueado</td>
+                                <td>Laboratorio isolado; use com cuidado.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p class="nebula-muted">Bloqueios deterministicos da policy nunca sao afrouxados por nenhum perfil.</p>
+
+                    <div class="nebula-settings-field">
+                        <span>Perfil de autonomia</span>
+                        <select @bind="WorkspaceState.QuickSettings.AutonomyProfile"
+                                @bind:after="WorkspaceState.NormalizeSandboxForSelectedProfile"
+                                disabled="@WorkspaceState.IsSavingSettings">
+                            @foreach (var profile in WorkspaceState.AutonomyProfiles)
+                            {
+                                <option value="@profile.Key">@profile.Name</option>
+                            }
+                        </select>
+                        <small>
+                            <strong>O que faz:</strong> aplica os padroes do perfil as categorias auto-aprovadas e ao nivel de iniciativa do agente.
+                            <strong>Para que serve:</strong> trocar o equilibrio entre autonomia e controle sem editar cada categoria. @(WorkspaceState.AutonomyProfiles.FirstOrDefault(p => p.Key == WorkspaceState.QuickSettings.AutonomyProfile)?.Description ?? string.Empty)
+                        </small>
+                    </div>
+
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Text"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      OnClick="@WorkspaceState.ApplyAutonomyProfileDefaults"
+                                      Disabled="@WorkspaceState.IsSavingSettings">
+                            Aplicar padroes do perfil
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Icon="@CoronaIcons.Gear"
+                                      OnClick="NavigateToAutonomy">
+                            Abrir painel de autonomia
+                        </CoronaButton>
+                    </CoronaStack>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">Importante</p>
+                        <p>Selecionar um perfil aqui nao liga o worker. A autonomia pode estar desligada ou pausada globalmente; nesse caso nenhum objetivo e executado, mesmo com um perfil selecionado. Habilitar, pausar, definir limites, orcamentos, horarios, notificacoes e watch mode acontece em <code>/autonomy</code>, e o processo <code>--autonomy-worker</code> precisa estar em execucao.</p>
+                    </div>
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Execucao e Qualidade" hidden="@(settingsTabIndex != 4)">
+                <p class="nebula-settings-tab-hint">Isolamento de comandos e as verificacoes automaticas que reprovam ou aprovam a conclusao de uma tarefa.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Sandbox de comandos</h3>
+                        <p>Isola comandos elegiveis em um container Docker sem rede, sem privilegios e com o workspace montado.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field">
+                            <span>Modo</span>
+                            <select id="sandbox-mode"
+                                    @bind="WorkspaceState.QuickSettings.SandboxMode"
+                                    disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSandboxModeLockedForSelectedProfile)">
+                                <option value="disabled">Desativado</option>
+                                <option value="docker">Docker</option>
+                            </select>
+                            <small>
+                                <strong>O que faz:</strong> quando Docker, comandos que pedem aprovacao passam a rodar em um container isolado.
+                                <strong>Para que serve:</strong> reduzir o impacto de comandos menos confiaveis sem liberar a maquina inteira.
+                            </small>
+                        </label>
+
+                        <label class="nebula-settings-field">
+                            <span>Escopo</span>
+                            <select id="sandbox-scope"
+                                    @bind="WorkspaceState.QuickSettings.SandboxScope"
+                                    disabled="@WorkspaceState.IsSavingSettings">
+                                <option value="workspace"
+                                        disabled="@(string.IsNullOrWhiteSpace(WorkspaceState.QuickSettings.WorkspaceRoot))">
+                                    Workspace atual
+                                </option>
+                                <option value="global">Padrao global do usuario</option>
+                            </select>
+                            <small>
+                                <strong>O que faz:</strong> decide se a configuracao vale so para este workspace ou para o usuario todo.
+                                <strong>Para que serve:</strong> aplicar um padrao global e sobrescrever por projeto quando necessario.
+                            </small>
+                        </label>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Imagem Docker</span>
+                        <input id="sandbox-image"
+                               type="text"
+                               placeholder="mcr.microsoft.com/powershell:lts"
+                               @bind="WorkspaceState.QuickSettings.SandboxImage"
+                               disabled="@WorkspaceState.IsSavingSettings" />
+                        <small>
+                            <strong>O que faz:</strong> define a imagem usada no container de sandbox.
+                            <strong>Para que serve:</strong> escolher o shell e as ferramentas disponiveis; a imagem padrao e baixada no primeiro uso.
+                        </small>
+                    </label>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field">
+                            <span>Memoria limite (MB)</span>
+                            <input id="sandbox-memory"
+                                   type="number"
+                                   min="0"
+                                   step="128"
+                                   @bind="WorkspaceState.QuickSettings.SandboxMemoryLimitMb"
+                                   disabled="@WorkspaceState.IsSavingSettings" />
+                            <small>0 significa sem limite explicito de memoria.</small>
+                        </label>
+
+                        <label class="nebula-settings-field">
+                            <span>CPU limite</span>
+                            <input id="sandbox-cpu"
+                                   type="number"
+                                   min="0"
+                                   step="0.1"
+                                   @bind="WorkspaceState.QuickSettings.SandboxCpuLimit"
+                                   disabled="@WorkspaceState.IsSavingSettings" />
+                            <small>0 significa sem limite explicito de CPU.</small>
+                        </label>
+                    </div>
+
+                    <div class="nebula-info-panel">
+                        <p class="nebula-info-panel__title">Politica de sandbox</p>
+                        <p>@WorkspaceState.SandboxPolicyHint</p>
+                        @if (WorkspaceState.IsSandboxInheritedFromGlobal)
+                        {
+                            <p>Esta configuracao esta herdada do padrao global do usuario.</p>
+                        }
+                    </div>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Smoke tests</h3>
+                        <p>Verifica se a aplicacao web local responde antes de concluir tarefas de codigo.</p>
+                    </div>
+
+                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.SmokeTestEnabled ? "is-selected" : null)">
+                        <input type="checkbox"
+                               checked="@WorkspaceState.QuickSettings.SmokeTestEnabled"
+                               disabled="@WorkspaceState.IsSavingSettings"
+                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.SmokeTestEnabled = args.Value is true)" />
+                        <span>
+                            <strong>Executar smoke tests no Definition of Done</strong>
+                            <small>
+                                <strong>O que faz:</strong> acessa as URLs locais do projeto antes de aceitar a conclusao.
+                                <strong>Para que serve:</strong> impedir que uma tarefa seja declarada pronta com a app quebrada. URLs que respondem com erro reprovam o DoD; se nenhuma URL responder, o smoke test e ignorado.
+                            </small>
+                        </span>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Timeout por verificacao (s)</span>
+                        <input type="number"
+                               min="1"
+                               max="120"
+                               step="1"
+                               @bind="WorkspaceState.QuickSettings.SmokeTestTimeoutSeconds"
+                               disabled="@WorkspaceState.IsSavingSettings" />
+                        <small>Tempo maximo de espera por URL (default: 10s)</small>
+                    </label>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Captura de Screenshots</h3>
+                        <p>Captura automatica de screenshots apos mudancas em arquivos frontend para comparacao visual.</p>
+                    </div>
+
+                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.ScreenshotEnabled ? "is-selected" : null)">
+                        <input type="checkbox"
+                               checked="@WorkspaceState.QuickSettings.ScreenshotEnabled"
+                               disabled="@WorkspaceState.IsSavingSettings"
+                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.ScreenshotEnabled = args.Value is true)" />
+                        <span>
+                            <strong>Capturar screenshots automaticos</strong>
+                            <small>
+                                <strong>O que faz:</strong> tira baseline/atual/diff depois de mudancas em HTML, Razor, CSS, JS e similares.
+                                <strong>Para que serve:</strong> revisar visualmente o efeito de uma alteracao de frontend.
+                            </small>
+                        </span>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Threshold de diferenca</span>
+                        <input type="number"
+                               step="0.01"
+                               min="0"
+                               max="10"
+                               @bind="WorkspaceState.QuickSettings.ScreenshotDiffThresholdPercent"
+                               disabled="@WorkspaceState.IsSavingSettings" />
+                        <small>Porcentagem minima de pixels diferentes para detectar mudancas (default: 0.1%)</small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Viewports</span>
+                        <textarea @bind="WorkspaceState.QuickSettings.ScreenshotViewportsText"
+                                  @bind:event="oninput"
+                                  rows="3"
+                                  placeholder="1920x1080&#10;1366x768&#10;375x667"
+                                  disabled="@WorkspaceState.IsSavingSettings"></textarea>
+                        <small>Um por linha (ex: 1920x1080, 1366x768, 375x667)</small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Delay de captura (ms)</span>
+                        <input type="number"
+                               min="0"
+                               max="10000"
+                               step="100"
+                               @bind="WorkspaceState.QuickSettings.ScreenshotCaptureDelayMs"
+                               disabled="@WorkspaceState.IsSavingSettings" />
+                        <small>Tempo de espera apos carregar a pagina antes de capturar (default: 1000ms)</small>
+                    </label>
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Pesquisa e Curiosidade" hidden="@(settingsTabIndex != 5)">
+                <p class="nebula-settings-tab-hint">Fontes externas usadas no aprendizado e o backlog de perguntas abertas do workspace.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Pesquisa e aprendizado</h3>
+                        <p>Escolha como o agente encontra fontes externas antes de criar conhecimento.</p>
+                    </div>
+
+                    <div class="nebula-settings-options">
+                        @foreach (var provider in WorkspaceState.WebResearchProviders)
+                        {
+                            <label class="@GetProviderClass(provider.Key)">
+                                <input type="radio"
+                                       name="web-research-provider"
+                                       value="@provider.Key"
+                                       @onchange="@(() => WorkspaceState.QuickSettings.WebResearchProvider = provider.Key)"
+                                       checked="@WorkspaceState.QuickSettings.WebResearchProvider.Equals(provider.Key, StringComparison.OrdinalIgnoreCase)" />
+                                <span>
+                                    <strong>@provider.Name</strong>
+                                    <small>@provider.Description</small>
+                                </span>
+                            </label>
+                        }
+                    </div>
+                </section>
+            </CoronaCard>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Perguntas abertas e curiosidade</h3>
+                        <p>Uma pergunta aberta precisa de motivacao, criterio de encerramento e custo estimado. Curiosidade nao autoriza pesquisa nem execucao: apenas perguntas aprovadas explicitamente pelo operador ficam elegiveis.</p>
+                    </div>
+
+                    <div class="nebula-settings-grid">
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Pergunta</span>
+                            <textarea @bind="openQuestionText" rows="2" maxlength="1000"></textarea>
+                            <small>O que o Nebula deve investigar.</small>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Motivacao</span>
+                            <textarea @bind="openQuestionMotivation" rows="2" maxlength="2000"></textarea>
+                            <small>Por que isso importa e o que justifica o custo.</small>
+                        </label>
+                        <label class="nebula-settings-field nebula-settings-field--wide">
+                            <span>Criterio para encerrar</span>
+                            <textarea @bind="openQuestionClosingCriterion" rows="2" maxlength="2000"></textarea>
+                            <small>Como saber que a pergunta foi respondida.</small>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Prioridade (0-100)</span>
+                            <input type="number" min="0" max="100" @bind="openQuestionPriority" />
+                            <small>Maior valor = antes no backlog do worker.</small>
+                        </label>
+                        <label class="nebula-settings-field">
+                            <span>Custo estimado</span>
+                            <input type="number" min="0" @bind="openQuestionEstimatedCost" />
+                            <small>Estimativa relativa de esforco para priorizar.</small>
+                        </label>
+                    </div>
+
+                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Color="CoronaColorSemantic.Primary"
+                                      Disabled="@isManagingOpenQuestions"
+                                      OnClick="CreateOpenQuestionAsync">
+                            Adicionar pergunta
+                        </CoronaButton>
+                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                      Size="CoronaComponentSize.Small"
+                                      Disabled="@isManagingOpenQuestions"
+                                      OnClick="LoadOpenQuestionsAsync">
+                            Recarregar perguntas
+                        </CoronaButton>
+                    </CoronaStack>
+
+                    @if (!string.IsNullOrWhiteSpace(openQuestionFeedback))
+                    {
+                        <small class="nebula-feedback">@openQuestionFeedback</small>
+                    }
+
+                    <p class="nebula-info-panel__title">Backlog do workspace (@openQuestions.Count)</p>
+                    @if (openQuestions.Count == 0)
+                    {
+                        <p class="nebula-muted">Nenhuma pergunta registrada neste workspace.</p>
+                    }
+                    else
+                    {
+                        @foreach (var question in openQuestions)
+                        {
+                            <div class="nebula-info-panel" @key="question.Id">
+                                <p class="nebula-info-panel__title">@question.Question</p>
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".35rem">
+                                    <CoronaBadge Content="@GetOpenQuestionStatusLabel(question.Status)"
+                                                 Variant="CoronaBadgeVariant.Soft"
+                                                 Color="@GetOpenQuestionStatusColor(question.Status)" />
+                                    <CoronaBadge Content="@($"prioridade {question.Priority}")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="CoronaColorSemantic.Neutral" />
+                                    <CoronaBadge Content="@($"custo {question.EstimatedCost}")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="CoronaColorSemantic.Neutral" />
+                                    <CoronaBadge Content="@(question.ResearchAuthorized ? "pesquisa autorizada" : "somente sugestao")"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="@(question.ResearchAuthorized ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                                </CoronaStack>
+                                <p>Motivacao: @question.Motivation</p>
+                                <p>Criterio de encerramento: @question.ClosingCriterion</p>
+                                @if (!string.IsNullOrWhiteSpace(question.AnswerSummary))
+                                {
+                                    <p><strong>Resposta:</strong> @question.AnswerSummary</p>
+                                }
+                                @if (question.RelatedObjectiveId is { } objectiveId)
+                                {
+                                    <small>Objetivo relacionado: @objectiveId</small>
+                                }
+
+                                <div class="nebula-settings-grid">
+                                    <label class="nebula-settings-field nebula-settings-field--wide">
+                                        <span>Resposta (fecha a pergunta)</span>
+                                        <textarea value="@GetOpenQuestionAnswer(question.Id)"
+                                                  @onchange="args => SetOpenQuestionAnswer(question.Id, args.Value?.ToString())"
+                                                  rows="2"
+                                                  maxlength="4000"></textarea>
+                                    </label>
+                                </div>
+
+                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                    @if (!question.ResearchAuthorized)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Warning"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => AuthorizeOpenQuestionAsync(question.Id)">
+                                            Autorizar pesquisa
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status == NebulaOpenQuestionStatus.Open)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Researching)">
+                                            Em investigacao
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status is NebulaOpenQuestionStatus.Open or NebulaOpenQuestionStatus.Researching)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Primary"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => AnswerOpenQuestionAsync(question.Id)">
+                                            Responder
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status != NebulaOpenQuestionStatus.Abandoned)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Abandoned)">
+                                            Abandonar
+                                        </CoronaButton>
+                                    }
+                                    @if (question.Status is NebulaOpenQuestionStatus.Abandoned or NebulaOpenQuestionStatus.Answered)
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Open)">
+                                            Reabrir
+                                        </CoronaButton>
+                                    }
+                                    @if (pendingOpenQuestionDeleteId == question.Id)
+                                    {
+                                        <CoronaButton Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Danger"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => DeleteOpenQuestionAsync(question.Id)">
+                                            Confirmar remocao
+                                        </CoronaButton>
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="CancelOpenQuestionDelete">
+                                            Cancelar
+                                        </CoronaButton>
+                                    }
+                                    else
+                                    {
+                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                                      Size="CoronaComponentSize.Small"
+                                                      Color="CoronaColorSemantic.Danger"
+                                                      Disabled="@isManagingOpenQuestions"
+                                                      OnClick="() => RequestOpenQuestionDelete(question.Id)">
+                                            Remover
+                                        </CoronaButton>
+                                    }
+                                </CoronaStack>
+                            </div>
+                        }
+                    }
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Preferencias do Usuario" hidden="@(settingsTabIndex != 6)">
+                <p class="nebula-settings-tab-hint">Memoria por usuario: como o Nebula deve falar e se comportar com voce. Nao altera politicas de seguranca.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
+                    <div class="nebula-section-title">
+                        <h3>Preferencias do usuario</h3>
+                        <p>Memoria por usuario: idioma, nivel de detalhe, autonomia e estilo. O agente e o chat se ajustam a elas (sem alterar politicas de seguranca).</p>
+                    </div>
+
+                    <label class="nebula-settings-field">
+                        <span>Idioma</span>
+                        <select @bind="WorkspaceState.UserLanguagePreference">
+                            <option value="pt-BR">Portugues (Brasil)</option>
+                            <option value="en-US">English (United States)</option>
+                            <option value="es-ES">Espanol</option>
+                            <option value="livre">Livre (seguir conversa)</option>
+                        </select>
+                        <small>Idioma padrao das respostas e explicacoes para este usuario.</small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Nivel de detalhe</span>
+                        <select @bind="WorkspaceState.UserDetailPreference">
+                            <option value="resumido">Resumido</option>
+                            <option value="normal">Normal</option>
+                            <option value="detalhado">Detalhado (passo a passo)</option>
+                        </select>
+                        <small>Quanto contexto e passo a passo o agente inclui nas respostas.</small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Tolerancia a autonomia</span>
+                        <select @bind="WorkspaceState.UserAutonomyPreference">
+                            <option value="conservadora">Conservadora (perguntar antes)</option>
+                            <option value="normal">Normal</option>
+                            <option value="autonoma">Autonoma (executar quando seguro)</option>
+                        </select>
+                        <small>Preferencia de comportamento. Nao reduz bloqueios nem dispensa aprovacoes da policy.</small>
+                    </label>
+
+                    <label class="nebula-settings-field">
+                        <span>Estilo</span>
+                        <select @bind="WorkspaceState.UserStylePreference">
+                            <option value="formal">Formal</option>
+                            <option value="direto">Direto</option>
+                            <option value="amigavel">Amigavel</option>
+                            <option value="tecnico">Tecnico</option>
+                        </select>
+                        <small>Tom da comunicacao. Apenas estilo; nao altera regras de seguranca.</small>
+                    </label>
+
+                    <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                                  Size="CoronaComponentSize.Small"
+                                  Color="CoronaColorSemantic.Primary"
+                                  OnClick="WorkspaceState.SaveUserPreferencesAsync">
+                        Salvar preferencias
+                    </CoronaButton>
+
+                    @if (WorkspaceState.UserPreferencesFeedback is not null)
+                    {
+                        <small class="nebula-feedback">@WorkspaceState.UserPreferencesFeedback</small>
+                    }
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Identidade e Presenca" hidden="@(settingsTabIndex != 7)">
+                <p class="nebula-settings-tab-hint">Quem e o Nebula (identidade estavel) e o estado operacional atual (presenca). Nao representa sentimentos ou consciencia.</p>
             <CoronaCard Class="nebula-settings-card">
                 <section class="nebula-tab-panel">
                     <div class="nebula-section-title">
@@ -90,35 +1050,42 @@
                         <label class="nebula-settings-field">
                             <span>Nome do Nebula</span>
                             <input @bind="identityName" maxlength="120" />
+                            <small>Como o Nebula se apresenta nas conversas e no Habitat.</small>
                         </label>
                         <label class="nebula-settings-field">
                             <span>Idioma da identidade</span>
                             <input @bind="identityLanguage" maxlength="32" />
+                            <small>Idioma base da identidade; as respostas seguem o idioma configurado em Geral.</small>
                         </label>
                         <label class="nebula-settings-field nebula-settings-field--wide">
                             <span>Proposito</span>
                             <textarea @bind="identityPurpose" rows="2" maxlength="2000"></textarea>
+                            <small>Resumo do papel do Nebula. Entra no prompt de identidade.</small>
                         </label>
                         <label class="nebula-settings-field nebula-settings-field--wide">
                             <span>Biografia operacional</span>
                             <textarea @bind="identityBiography" rows="3" maxlength="4000"></textarea>
+                            <small>Descricao factual do que ele e; evite alegar consciencia.</small>
                         </label>
                         <label class="nebula-settings-field">
                             <span>Principios (um por linha)</span>
                             <textarea @bind="identityPrinciplesText" rows="4" maxlength="4000"></textarea>
+                            <small>Valores que orientam as decisoes do agente.</small>
                         </label>
                         <label class="nebula-settings-field">
                             <span>Limites (um por linha)</span>
                             <textarea @bind="identityBoundariesText" rows="4" maxlength="4000"></textarea>
+                            <small>Restricoes explicitas de comportamento.</small>
                         </label>
                         <label class="nebula-settings-field">
                             <span>Estilo de comunicacao</span>
                             <input @bind="identityCommunicationStyle" maxlength="256" />
+                            <small>Tom padrao das respostas.</small>
                         </label>
                         <label class="nebula-settings-field">
                             <span>Preferencias estaveis (uma por linha)</span>
                             <textarea @bind="identityPreferencesText" rows="3" maxlength="4000"></textarea>
-                            <small>Preferencias aprendidas no uso continuam na secao separada de memoria do usuario.</small>
+                            <small>Preferencias fixas definidas pelo operador; preferencias aprendidas no uso ficam na memoria do usuario.</small>
                         </label>
                         <label class="nebula-settings-field nebula-settings-field--wide">
                             <span>Relacoes importantes autorizadas (uma por linha: rotulo | descricao)</span>
@@ -126,6 +1093,7 @@
                                       @bind:after="OnRelationshipsTextChanged"
                                       rows="3"
                                       maxlength="4000"></textarea>
+                            <small>Lista explicita de pessoas/entidades; cada linha precisa ser autorizada abaixo.</small>
                         </label>
                         @if (!string.IsNullOrWhiteSpace(identityRelationshipsText))
                         {
@@ -165,8 +1133,19 @@
                         <small>Sem estado de presenca registrado.</small>
                     }
 
+                    @if (!string.IsNullOrWhiteSpace(operatorDataFeedback))
+                    {
+                        <small class="nebula-feedback">@operatorDataFeedback</small>
+                    }
+                </section>
+            </CoronaCard>
+            </section>
+            <section class="nebula-settings-tab-panel" role="tabpanel" aria-label="Memoria e Dados" hidden="@(settingsTabIndex != 8)">
+                <p class="nebula-settings-tab-hint">Revisar, corrigir, esquecer, exportar, importar ou apagar memorias e dados deste operador.</p>
+            <CoronaCard Class="nebula-settings-card">
+                <section class="nebula-tab-panel">
                     <div class="nebula-section-title">
-                        <h4>Revisar, exportar, importar ou apagar</h4>
+                        <h3>Revisar, exportar, importar ou apagar</h3>
                         <p>A exportacao inclui manifesto, presenca, preferencias e memorias episodicas, semanticas e procedimentais deste usuario. Na importacao, fatos e playbooks voltam para revisao; apagar remove esses dados e mantem somente metadados de auditoria.</p>
                     </div>
                     <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
@@ -194,6 +1173,7 @@
                     <label class="nebula-settings-field nebula-settings-field--wide">
                         <span>Arquivo JSON de exportacao/importacao</span>
                         <textarea @bind="operatorJson" rows="10" maxlength="1000000" spellcheck="false"></textarea>
+                        <small>Cole aqui o JSON exportado para importar, ou copie o resultado da exportacao para um local protegido.</small>
                     </label>
 
                     @if (operatorSnapshot is not null)
@@ -454,780 +1434,8 @@
                     }
                 </section>
             </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Modelos</h3>
-                        <p>O modelo principal atende conversa e agente. O modelo de aprendizado extrai conhecimento das fontes pesquisadas.</p>
-                    </div>
-
-                    <div class="nebula-settings-grid">
-                        <label class="nebula-settings-field">
-                            <span>Modelo principal</span>
-                            <select @bind="WorkspaceState.QuickSettings.MainModel"
-                                    disabled="@WorkspaceState.IsSavingSettings">
-                                @foreach (var modelName in GetModelOptions())
-                                {
-                                    <option value="@modelName">@modelName</option>
-                                }
-                            </select>
-                            <small>Aplicado imediatamente quando o modelo estiver instalado no Ollama.</small>
-                        </label>
-
-                        <label class="nebula-settings-field">
-                            <span>Modelo de aprendizado</span>
-                            <select @bind="WorkspaceState.QuickSettings.LearningModel"
-                                    disabled="@WorkspaceState.IsSavingSettings">
-                                @foreach (var modelName in GetModelOptions())
-                                {
-                                    <option value="@modelName">@modelName</option>
-                                }
-                            </select>
-                            <small>Pode ser diferente do modelo principal para priorizar extracao estruturada.</small>
-                        </label>
-                    </div>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Pesquisa e aprendizado</h3>
-                        <p>Escolha como o agente encontra fontes externas antes de criar conhecimento.</p>
-                    </div>
-
-                    <div class="nebula-settings-options">
-                        @foreach (var provider in WorkspaceState.WebResearchProviders)
-                        {
-                            <label class="@GetProviderClass(provider.Key)">
-                                <input type="radio"
-                                       name="web-research-provider"
-                                       value="@provider.Key"
-                                       @onchange="@(() => WorkspaceState.QuickSettings.WebResearchProvider = provider.Key)"
-                                       checked="@WorkspaceState.QuickSettings.WebResearchProvider.Equals(provider.Key, StringComparison.OrdinalIgnoreCase)" />
-                                <span>
-                                    <strong>@provider.Name</strong>
-                                    <small>@provider.Description</small>
-                                </span>
-                            </label>
-                        }
-                    </div>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Perguntas abertas e curiosidade</h3>
-                        <p>Uma pergunta aberta precisa de motivacao, criterio de encerramento e custo estimado. Curiosidade nao autoriza pesquisa nem execucao: apenas perguntas aprovadas explicitamente pelo operador ficam elegiveis.</p>
-                    </div>
-
-                    <div class="nebula-settings-grid">
-                        <label class="nebula-settings-field nebula-settings-field--wide">
-                            <span>Pergunta</span>
-                            <textarea @bind="openQuestionText" rows="2" maxlength="1000"></textarea>
-                        </label>
-                        <label class="nebula-settings-field nebula-settings-field--wide">
-                            <span>Motivacao</span>
-                            <textarea @bind="openQuestionMotivation" rows="2" maxlength="2000"></textarea>
-                        </label>
-                        <label class="nebula-settings-field nebula-settings-field--wide">
-                            <span>Criterio para encerrar</span>
-                            <textarea @bind="openQuestionClosingCriterion" rows="2" maxlength="2000"></textarea>
-                        </label>
-                        <label class="nebula-settings-field">
-                            <span>Prioridade (0-100)</span>
-                            <input type="number" min="0" max="100" @bind="openQuestionPriority" />
-                        </label>
-                        <label class="nebula-settings-field">
-                            <span>Custo estimado</span>
-                            <input type="number" min="0" @bind="openQuestionEstimatedCost" />
-                        </label>
-                    </div>
-
-                    <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
-                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                      Size="CoronaComponentSize.Small"
-                                      Color="CoronaColorSemantic.Primary"
-                                      Disabled="@isManagingOpenQuestions"
-                                      OnClick="CreateOpenQuestionAsync">
-                            Adicionar pergunta
-                        </CoronaButton>
-                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                      Size="CoronaComponentSize.Small"
-                                      Disabled="@isManagingOpenQuestions"
-                                      OnClick="LoadOpenQuestionsAsync">
-                            Recarregar perguntas
-                        </CoronaButton>
-                    </CoronaStack>
-
-                    @if (!string.IsNullOrWhiteSpace(openQuestionFeedback))
-                    {
-                        <small class="nebula-feedback">@openQuestionFeedback</small>
-                    }
-
-                    <p class="nebula-info-panel__title">Backlog do workspace (@openQuestions.Count)</p>
-                    @if (openQuestions.Count == 0)
-                    {
-                        <p class="nebula-muted">Nenhuma pergunta registrada neste workspace.</p>
-                    }
-                    else
-                    {
-                        @foreach (var question in openQuestions)
-                        {
-                            <div class="nebula-info-panel" @key="question.Id">
-                                <p class="nebula-info-panel__title">@question.Question</p>
-                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".35rem">
-                                    <CoronaBadge Content="@GetOpenQuestionStatusLabel(question.Status)"
-                                                 Variant="CoronaBadgeVariant.Soft"
-                                                 Color="@GetOpenQuestionStatusColor(question.Status)" />
-                                    <CoronaBadge Content="@($"prioridade {question.Priority}")"
-                                                 Variant="CoronaBadgeVariant.Outlined"
-                                                 Color="CoronaColorSemantic.Neutral" />
-                                    <CoronaBadge Content="@($"custo {question.EstimatedCost}")"
-                                                 Variant="CoronaBadgeVariant.Outlined"
-                                                 Color="CoronaColorSemantic.Neutral" />
-                                    <CoronaBadge Content="@(question.ResearchAuthorized ? "pesquisa autorizada" : "somente sugestao")"
-                                                 Variant="CoronaBadgeVariant.Outlined"
-                                                 Color="@(question.ResearchAuthorized ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
-                                </CoronaStack>
-                                <p>Motivacao: @question.Motivation</p>
-                                <p>Criterio de encerramento: @question.ClosingCriterion</p>
-                                @if (!string.IsNullOrWhiteSpace(question.AnswerSummary))
-                                {
-                                    <p><strong>Resposta:</strong> @question.AnswerSummary</p>
-                                }
-                                @if (question.RelatedObjectiveId is { } objectiveId)
-                                {
-                                    <small>Objetivo relacionado: @objectiveId</small>
-                                }
-
-                                <div class="nebula-settings-grid">
-                                    <label class="nebula-settings-field nebula-settings-field--wide">
-                                        <span>Resposta (fecha a pergunta)</span>
-                                        <textarea value="@GetOpenQuestionAnswer(question.Id)"
-                                                  @onchange="args => SetOpenQuestionAnswer(question.Id, args.Value?.ToString())"
-                                                  rows="2"
-                                                  maxlength="4000"></textarea>
-                                    </label>
-                                </div>
-
-                                <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
-                                    @if (!question.ResearchAuthorized)
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Color="CoronaColorSemantic.Warning"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => AuthorizeOpenQuestionAsync(question.Id)">
-                                            Autorizar pesquisa
-                                        </CoronaButton>
-                                    }
-                                    @if (question.Status == NebulaOpenQuestionStatus.Open)
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Researching)">
-                                            Em investigacao
-                                        </CoronaButton>
-                                    }
-                                    @if (question.Status is NebulaOpenQuestionStatus.Open or NebulaOpenQuestionStatus.Researching)
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Color="CoronaColorSemantic.Primary"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => AnswerOpenQuestionAsync(question.Id)">
-                                            Responder
-                                        </CoronaButton>
-                                    }
-                                    @if (question.Status != NebulaOpenQuestionStatus.Abandoned)
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Abandoned)">
-                                            Abandonar
-                                        </CoronaButton>
-                                    }
-                                    @if (question.Status is NebulaOpenQuestionStatus.Abandoned or NebulaOpenQuestionStatus.Answered)
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => ChangeOpenQuestionStatusAsync(question.Id, NebulaOpenQuestionStatus.Open)">
-                                            Reabrir
-                                        </CoronaButton>
-                                    }
-                                    @if (pendingOpenQuestionDeleteId == question.Id)
-                                    {
-                                        <CoronaButton Size="CoronaComponentSize.Small"
-                                                      Color="CoronaColorSemantic.Danger"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => DeleteOpenQuestionAsync(question.Id)">
-                                            Confirmar remocao
-                                        </CoronaButton>
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="CancelOpenQuestionDelete">
-                                            Cancelar
-                                        </CoronaButton>
-                                    }
-                                    else
-                                    {
-                                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                                      Size="CoronaComponentSize.Small"
-                                                      Color="CoronaColorSemantic.Danger"
-                                                      Disabled="@isManagingOpenQuestions"
-                                                      OnClick="() => RequestOpenQuestionDelete(question.Id)">
-                                            Remover
-                                        </CoronaButton>
-                                    }
-                                </CoronaStack>
-                            </div>
-                        }
-                    }
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Execucao de comandos</h3>
-                        <p>Controle quando o agente pode continuar depois que a policy pede confirmacao explicita.</p>
-                    </div>
-
-                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.AutoApproveCommands ? "is-selected" : null)">
-                        <input type="checkbox"
-                               checked="@WorkspaceState.QuickSettings.AutoApproveCommands"
-                               disabled="@WorkspaceState.IsSavingSettings"
-                               @onchange="@((ChangeEventArgs args) => WorkspaceState.SetAutoApproveCommands(args.Value is true))" />
-                        <span>
-                            <strong>Auto-aprovar comandos que pedem confirmacao</strong>
-                            <small>Comandos classificados como bloqueados continuam impedidos pela policy.</small>
-                        </span>
-                    </label>
-
-                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.CompactMode ? "is-selected" : null)">
-                        <input type="checkbox"
-                               checked="@WorkspaceState.QuickSettings.CompactMode"
-                               disabled="@WorkspaceState.IsSavingSettings"
-                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.CompactMode = args.Value is true)" />
-                        <span>
-                            <strong>Modo compacto no terminal do agente</strong>
-                            <small>Mostra apenas as ultimas linhas de saida para execucoes longas.</small>
-                        </span>
-                    </label>
-
-<div class="nebula-settings-field">
-                        <span>Perfil de autonomia</span>
-                        <select @bind="WorkspaceState.QuickSettings.AutonomyProfile"
-                                @bind:after="WorkspaceState.NormalizeSandboxForSelectedProfile"
-                                disabled="@WorkspaceState.IsSavingSettings">
-                            @foreach (var profile in WorkspaceState.AutonomyProfiles)
-                            {
-                                <option value="@profile.Key">@profile.Name</option>
-                            }
-                        </select>
-                        <small>
-                            @(WorkspaceState.AutonomyProfiles.FirstOrDefault(p => p.Key == WorkspaceState.QuickSettings.AutonomyProfile)?.Description ?? string.Empty)
-                        </small>
-                    </div>
-
-<CoronaButton Variant="CoronaButtonVariant.Text"
-                          Size="CoronaComponentSize.Small"
-                          Color="CoronaColorSemantic.Primary"
-                          OnClick="@WorkspaceState.ApplyAutonomyProfileDefaults"
-                          Disabled="@WorkspaceState.IsSavingSettings">
-                        Aplicar padroes do perfil
-                    </CoronaButton>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Sandbox de comandos</h3>
-                        <p>Isola comandos elegiveis em um container Docker sem rede, sem privilegios e com o workspace montado.</p>
-                    </div>
-
-                    <div class="nebula-settings-grid">
-                        <label class="nebula-settings-field">
-                            <span>Modo</span>
-                            <select id="sandbox-mode"
-                                    @bind="WorkspaceState.QuickSettings.SandboxMode"
-                                    disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSandboxModeLockedForSelectedProfile)">
-                                <option value="disabled">Desativado</option>
-                                <option value="docker">Docker</option>
-                            </select>
-                            <small>Comandos que pedem aprovacao passam a rodar no container quando o modo Docker estiver ativo.</small>
-                        </label>
-
-                        <label class="nebula-settings-field">
-                            <span>Escopo</span>
-                            <select id="sandbox-scope"
-                                    @bind="WorkspaceState.QuickSettings.SandboxScope"
-                                    disabled="@WorkspaceState.IsSavingSettings">
-                                <option value="workspace"
-                                        disabled="@(string.IsNullOrWhiteSpace(WorkspaceState.QuickSettings.WorkspaceRoot))">
-                                    Workspace atual
-                                </option>
-                                <option value="global">Padrao global do usuario</option>
-                            </select>
-                            <small>O workspace usa o padrao global quando nao tem uma configuracao propria.</small>
-                        </label>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Imagem Docker</span>
-                        <input id="sandbox-image"
-                               type="text"
-                               placeholder="mcr.microsoft.com/powershell:lts"
-                               @bind="WorkspaceState.QuickSettings.SandboxImage"
-                               disabled="@WorkspaceState.IsSavingSettings" />
-                        <small>Imagem usada no container. A imagem padrao e baixada no primeiro uso.</small>
-                    </label>
-
-                    <div class="nebula-settings-grid">
-                        <label class="nebula-settings-field">
-                            <span>Memoria limite (MB)</span>
-                            <input id="sandbox-memory"
-                                   type="number"
-                                   min="0"
-                                   step="128"
-                                   @bind="WorkspaceState.QuickSettings.SandboxMemoryLimitMb"
-                                   disabled="@WorkspaceState.IsSavingSettings" />
-                            <small>0 significa sem limite explicito de memoria.</small>
-                        </label>
-
-                        <label class="nebula-settings-field">
-                            <span>CPU limite</span>
-                            <input id="sandbox-cpu"
-                                   type="number"
-                                   min="0"
-                                   step="0.1"
-                                   @bind="WorkspaceState.QuickSettings.SandboxCpuLimit"
-                                   disabled="@WorkspaceState.IsSavingSettings" />
-                            <small>0 significa sem limite explicito de CPU.</small>
-                        </label>
-                    </div>
-
-                    <div class="nebula-info-panel">
-                        <p class="nebula-info-panel__title">Politica de sandbox</p>
-                        <p>@WorkspaceState.SandboxPolicyHint</p>
-                        @if (WorkspaceState.IsSandboxInheritedFromGlobal)
-                        {
-                            <p>Esta configuracao esta herdada do padrao global do usuario.</p>
-                        }
-                    </div>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Smoke tests</h3>
-                        <p>Verifica se a aplicacao web local responde antes de concluir tarefas de codigo.</p>
-                    </div>
-
-                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.SmokeTestEnabled ? "is-selected" : null)">
-                        <input type="checkbox"
-                               checked="@WorkspaceState.QuickSettings.SmokeTestEnabled"
-                               disabled="@WorkspaceState.IsSavingSettings"
-                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.SmokeTestEnabled = args.Value is true)" />
-                        <span>
-                            <strong>Executar smoke tests no Definition of Done</strong>
-                            <small>Quando a app local estiver acessivel, URLs que responderem com erro reprovam o DoD. Se nenhuma URL responder, o smoke test e ignorado.</small>
-                        </span>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Timeout por verificacao (s)</span>
-                        <input type="number"
-                               min="1"
-                               max="120"
-                               step="1"
-                               @bind="WorkspaceState.QuickSettings.SmokeTestTimeoutSeconds"
-                               disabled="@WorkspaceState.IsSavingSettings" />
-                        <small>Tempo maximo de espera por URL (default: 10s)</small>
-                    </label>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Captura de Screenshots</h3>
-                        <p>Captura automatica de screenshots apos mudancas em arquivos frontend para comparacao visual.</p>
-                    </div>
-
-                    <label class="nebula-settings-option nebula-settings-option--wide @(WorkspaceState.QuickSettings.ScreenshotEnabled ? "is-selected" : null)">
-                        <input type="checkbox"
-                               checked="@WorkspaceState.QuickSettings.ScreenshotEnabled"
-                               disabled="@WorkspaceState.IsSavingSettings"
-                               @onchange="@((ChangeEventArgs args) => WorkspaceState.QuickSettings.ScreenshotEnabled = args.Value is true)" />
-                        <span>
-                            <strong>Capturar screenshots automaticos</strong>
-                            <small>Captura screenshots apos mudancas em arquivos frontend (.html, .razor, .vue, .js, .ts, .css, etc.)</small>
-                        </span>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Threshold de diferenca</span>
-                        <input type="number"
-                               step="0.01"
-                               min="0"
-                               max="10"
-                               @bind="WorkspaceState.QuickSettings.ScreenshotDiffThresholdPercent"
-                               disabled="@WorkspaceState.IsSavingSettings" />
-                        <small>Porcentagem minima de pixels diferentes para detectar mudancas (default: 0.1%)</small>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Viewports</span>
-                        <textarea @bind="WorkspaceState.QuickSettings.ScreenshotViewportsText"
-                                  @bind:event="oninput"
-                                  rows="3"
-                                  placeholder="1920x1080&#10;1366x768&#10;375x667"
-                                  disabled="@WorkspaceState.IsSavingSettings"></textarea>
-                        <small>Um por linha (ex: 1920x1080, 1366x768, 375x667)</small>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Delay de captura (ms)</span>
-                        <input type="number"
-                               min="0"
-                               max="10000"
-                               step="100"
-                               @bind="WorkspaceState.QuickSettings.ScreenshotCaptureDelayMs"
-                               disabled="@WorkspaceState.IsSavingSettings" />
-                        <small>Tempo de espera apos carregar a pagina antes de capturar (default: 1000ms)</small>
-                    </label>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>GPU e runtime</h3>
-                        <p>A preferencia gera o comando correto. A troca efetiva exige reiniciar a stack do Ollama com o perfil escolhido.</p>
-                    </div>
-
-                    <div class="nebula-settings-grid nebula-settings-grid--gpu">
-                        <label class="nebula-settings-field">
-                            <span>Uso de GPU</span>
-                            <select @bind="WorkspaceState.QuickSettings.AccelerationProfile"
-                                    disabled="@WorkspaceState.IsSavingSettings">
-                                <option value="auto">Automatico (recomendado)</option>
-                                @foreach (var profile in WorkspaceState.AccelerationProfiles)
-                                {
-                                    <option value="@profile.Key">@profile.Name</option>
-                                }
-                            </select>
-                            <small>Automatico usa a recomendacao detectada na tela Runtime.</small>
-                        </label>
-
-                        <div class="nebula-settings-command">
-                            <span>Comando para aplicar</span>
-                            <code>@WorkspaceState.GetConfiguredAccelerationCommand()</code>
-                            <CoronaButton Variant="CoronaButtonVariant.Text"
-                                          Size="CoronaComponentSize.Small"
-                                          Color="CoronaColorSemantic.Neutral"
-                                          OnClick="WorkspaceState.UseDetectedAccelerationProfile">
-                                Usar perfil detectado
-                            </CoronaButton>
-                        </div>
-                    </div>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Provider e usuario</h3>
-                        <p>Define o modo local-first e a identidade usada na memoria do usuario.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Provider mode</span>
-                        <select @bind="WorkspaceState.QuickSettings.ProviderMode"
-                                disabled="@WorkspaceState.IsSavingSettings">
-                            <option value="@ProviderMode.LocalOnly">Local only</option>
-                            <option value="@ProviderMode.LocalPreferred">Local preferred</option>
-                            <option value="@ProviderMode.RemoteAllowed">Remote allowed</option>
-                            <option value="@ProviderMode.RemoteOnly">Remote only</option>
-                        </select>
-                        <small>Define o preferencial local-first e a permissao de fallback remoto.</small>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>User ID</span>
-                        <input id="user-id"
-                               @bind="WorkspaceState.QuickSettings.UserId"
-                               disabled="@WorkspaceState.IsSavingSettings"
-                               placeholder="user id (opcional)" />
-                        <small>Usado para user_memory e workspace_memory.</small>
-                    </label>
-                </section>
-            </CoronaCard>
-
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Idioma das respostas</h3>
-                        <p>Esta preferencia entra no prompt de sistema e nos prompts internos de agente e aprendizado.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Idioma padrao</span>
-                        <select @bind="WorkspaceState.QuickSettings.ResponseLanguageCode"
-                                disabled="@WorkspaceState.IsSavingSettings">
-                            @foreach (var language in WorkspaceState.ResponseLanguages)
-                            {
-                                <option value="@language.Code">@language.Name (@language.Code)</option>
-                            }
-                        </select>
-                        <small>Codigo, comandos, caminhos, identificadores e chaves JSON permanecem inalterados.</small>
-                    </label>
-                </section>
-            </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Workspace de referencia</h3>
-                        <p>Define sobre qual projeto o Nebula trabalha no modo Agente. Deixe em branco para usar um novo workspace vazio.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Pasta do projeto</span>
-                        <input id="workspace-root"
-                               type="text"
-                               placeholder="Ex.: C:\Users\voce\source\repos\MeuProjeto"
-                               @bind="WorkspaceState.QuickSettings.WorkspaceRoot"
-                               @bind:after="WorkspaceState.NormalizeSandboxScopeFromWorkspace"
-                               disabled="@WorkspaceState.IsSavingSettings" />
-                        <small>
-                            Pasta efetiva:
-                            <code>@WorkspaceState.ResolvedWorkspace.Root</code>
-                        </small>
-                    </label>
-                </section>
-            </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Allowlist de comandos por workspace</h3>
-                        <p>Comandos frequentes deste workspace (build, test, format, lint, migrations) sao executados sem pedir aprovacao.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Novo comando permitido</span>
-                        <input type="text"
-                               placeholder="Ex.: dotnet build"
-                               @bind="WorkspaceState.AllowlistCommandText"
-                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsLoadingAllowlist)" />
-                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                      Size="CoronaComponentSize.Small"
-                                      Color="CoronaColorSemantic.Success"
-                                      Disabled="@(WorkspaceState.IsSavingSettings || string.IsNullOrWhiteSpace(WorkspaceState.AllowlistCommandText))"
-                                      OnClick="WorkspaceState.AddAllowlistCommandAsync">
-                            Adicionar comando
-                        </CoronaButton>
-                    </label>
-
-                    <CoronaButton Variant="CoronaButtonVariant.Text"
-                                  Size="CoronaComponentSize.Small"
-                                  Color="CoronaColorSemantic.Neutral"
-                                  OnClick="WorkspaceState.LoadAllowlistAsync">
-                        Recarregar allowlist
-                    </CoronaButton>
-
-                    @if (WorkspaceState.WorkspaceAllowlistCommands.Count > 0)
-                    {
-                        <ul class="nebula-allowlist-list">
-                            @foreach (var command in WorkspaceState.WorkspaceAllowlistCommands)
-                            {
-                                <li><code>@command</code></li>
-                            }
-                        </ul>
-                    }
-
-                    @if (WorkspaceState.AllowlistFeedback is not null)
-                    {
-                        <small class="nebula-feedback">@WorkspaceState.AllowlistFeedback</small>
-                    }
-                </section>
-            </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Categorias auto-aprovadas por workspace</h3>
-                        <p>Comandos classificados na categoria (ex.: package-install, network-access) pulam a aprovacao apenas neste workspace.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Nova categoria</span>
-                        <input type="text"
-                               placeholder="Ex.: package-install"
-                               @bind="WorkspaceState.WorkspaceCategoryText"
-                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsLoadingWorkspaceCategories)" />
-                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                      Size="CoronaComponentSize.Small"
-                                      Color="CoronaColorSemantic.Success"
-                                      Disabled="@(WorkspaceState.IsSavingSettings || string.IsNullOrWhiteSpace(WorkspaceState.WorkspaceCategoryText))"
-                                      OnClick="WorkspaceState.AddWorkspaceCategoryAsync">
-                            Adicionar categoria
-                        </CoronaButton>
-                    </label>
-
-                    <CoronaButton Variant="CoronaButtonVariant.Text"
-                                  Size="CoronaComponentSize.Small"
-                                  Color="CoronaColorSemantic.Neutral"
-                                  OnClick="WorkspaceState.LoadWorkspaceCategoriesAsync">
-                        Recarregar categorias
-                    </CoronaButton>
-
-                    @if (WorkspaceState.WorkspaceAutoApproveCategories.Count > 0)
-                    {
-                        <ul class="nebula-allowlist-list">
-                            @foreach (var category in WorkspaceState.WorkspaceAutoApproveCategories)
-                            {
-                                <li><code>@category</code></li>
-                            }
-                        </ul>
-                    }
-
-                    @if (WorkspaceState.WorkspaceCategoriesFeedback is not null)
-                    {
-                        <small class="nebula-feedback">@WorkspaceState.WorkspaceCategoriesFeedback</small>
-                    }
-                </section>
-            </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Preferencias do usuario</h3>
-                        <p>Memoria por usuario: idioma, nivel de detalhe, autonomia e estilo. O agente e o chat se ajustam a elas (sem alterar politicas de seguranca).</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Idioma</span>
-                        <select @bind="WorkspaceState.UserLanguagePreference">
-                            <option value="pt-BR">Portugues (Brasil)</option>
-                            <option value="en-US">English (United States)</option>
-                            <option value="es-ES">Espanol</option>
-                            <option value="livre">Livre (seguir conversa)</option>
-                        </select>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Nivel de detalhe</span>
-                        <select @bind="WorkspaceState.UserDetailPreference">
-                            <option value="resumido">Resumido</option>
-                            <option value="normal">Normal</option>
-                            <option value="detalhado">Detalhado (passo a passo)</option>
-                        </select>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Tolerancia a autonomia</span>
-                        <select @bind="WorkspaceState.UserAutonomyPreference">
-                            <option value="conservadora">Conservadora (perguntar antes)</option>
-                            <option value="normal">Normal</option>
-                            <option value="autonoma">Autonoma (executar quando seguro)</option>
-                        </select>
-                    </label>
-
-                    <label class="nebula-settings-field">
-                        <span>Estilo</span>
-                        <select @bind="WorkspaceState.UserStylePreference">
-                            <option value="formal">Formal</option>
-                            <option value="direto">Direto</option>
-                            <option value="amigavel">Amigavel</option>
-                            <option value="tecnico">Tecnico</option>
-                        </select>
-                    </label>
-
-                    <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                  Size="CoronaComponentSize.Small"
-                                  Color="CoronaColorSemantic.Primary"
-                                  OnClick="WorkspaceState.SaveUserPreferencesAsync">
-                        Salvar preferencias
-                    </CoronaButton>
-
-                    @if (WorkspaceState.UserPreferencesFeedback is not null)
-                    {
-                        <small class="nebula-feedback">@WorkspaceState.UserPreferencesFeedback</small>
-                    }
-                </section>
-            </CoronaCard>
-            <CoronaCard Class="nebula-settings-card">
-                <section class="nebula-tab-panel">
-                    <div class="nebula-section-title">
-                        <h3>Simulador de policy</h3>
-                        <p>Veja como um comando seria classificado e decidido pela policy sem executar nada.</p>
-                    </div>
-
-                    <label class="nebula-settings-field">
-                        <span>Comando ou intencao</span>
-                        <input type="text"
-                               placeholder="Ex.: pip install requests"
-                               @bind="WorkspaceState.PolicySimulatorText"
-                               disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSimulatingPolicy)" />
-                        <CoronaButton Variant="CoronaButtonVariant.Outlined"
-                                      Size="CoronaComponentSize.Small"
-                                      Color="CoronaColorSemantic.Primary"
-                                      Disabled="@(WorkspaceState.IsSavingSettings || WorkspaceState.IsSimulatingPolicy || string.IsNullOrWhiteSpace(WorkspaceState.PolicySimulatorText))"
-                                      OnClick="WorkspaceState.RunPolicySimulationAsync">
-                            Simular
-                        </CoronaButton>
-                    </label>
-
-                    @if (WorkspaceState.PolicySimulationError is not null)
-                    {
-                        <small class="nebula-feedback">@WorkspaceState.PolicySimulationError</small>
-                    }
-
-                    @if (WorkspaceState.PolicySimulation is { } simulation)
-                    {
-                        <div class="nebula-policy-simulation">
-                            <ul class="nebula-policy-simulation-list">
-                                <li><span>Decisao:</span> <strong>@simulation.Decision</strong></li>
-                                <li><span>Intent:</span> @simulation.Intent</li>
-                                <li><span>Categoria:</span> <code>@simulation.Category</code></li>
-                                <li><span>Confianca:</span> @simulation.Confidence.ToString("F3")</li>
-                                <li><span>Origem:</span> @simulation.ClassificationSource</li>
-                                <li><span>Comando resolvido:</span> <code>@simulation.ResolvedCommand</code></li>
-                                <li><span>Shell:</span> @simulation.Shell</li>
-                                <li><span>Operacao:</span> @simulation.OperationKind</li>
-                            </ul>
-
-                            @if (simulation.ApprovalOutcome is not null)
-                            {
-                                <small class="nebula-feedback">
-                                    Aprovacao dispensada: @simulation.ApprovalOutcome (@simulation.ApprovalNote)
-                                </small>
-                            }
-
-                            <details>
-                                <summary>Razoes</summary>
-                                <ul class="nebula-policy-reasons">
-                                    @foreach (var reason in simulation.ClassificationReasons)
-                                    {
-                                        <li>@reason</li>
-                                    }
-                                    @foreach (var reason in simulation.DecisionReasons)
-                                    {
-                                        <li>@reason</li>
-                                    }
-                                </ul>
-                            </details>
-                        </div>
-                    }
-                </section>
-            </CoronaCard>
+            </section>
+            </div>
         </main>
 
         <aside class="nebula-side-rail">
@@ -1324,6 +1532,20 @@
             .ToList();
     }
 
+    private static readonly IReadOnlyList<string> SettingsTabHeaders =
+    [
+        "Geral",
+        "Modelos e IA",
+        "Agente e Seguranca",
+        "Autonomia",
+        "Execucao e Qualidade",
+        "Pesquisa e Curiosidade",
+        "Preferencias do Usuario",
+        "Identidade e Presenca",
+        "Memoria e Dados"
+    ];
+
+    private int settingsTabIndex;
     private NebulaOperatorDataExport? operatorSnapshot;
     private NebulaEffectivePresence? effectivePresence;
     private IReadOnlyList<NebulaSemanticMemoryFact> semanticMemoryProposals = [];
@@ -2020,6 +2242,11 @@
     private void NavigateToGit()
     {
         NavigationManager.NavigateTo("/git");
+    }
+
+    private void NavigateToAutonomy()
+    {
+        NavigationManager.NavigateTo("/autonomy");
     }
 
     private void HandleWorkspaceChanged()

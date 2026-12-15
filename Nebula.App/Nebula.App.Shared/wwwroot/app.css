@@ -398,6 +398,65 @@ pre {
     justify-content: flex-start;
 }
 
+.nebula-settings-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.3rem;
+    border: 1px solid var(--nebula-border);
+    border-radius: 999px;
+    background: rgba(7, 8, 9, 0.5);
+}
+
+.nebula-settings-tab {
+    border: 0;
+    border-radius: 999px;
+    padding: 0.45rem 0.95rem;
+    background: transparent;
+    color: var(--nebula-muted);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nebula-settings-tab:hover {
+    color: var(--nebula-text);
+    background: rgba(216, 246, 239, 0.08);
+}
+
+.nebula-settings-tab.is-active {
+    background: rgba(98, 226, 192, 0.16);
+    color: var(--nebula-text);
+}
+
+.nebula-settings-tab:focus-visible {
+    outline: 2px solid var(--nebula-focus, rgba(98, 226, 192, 0.7));
+    outline-offset: 2px;
+}
+
+.nebula-settings-tab-panels {
+    display: flex;
+    flex-direction: column;
+}
+
+.nebula-settings-tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.nebula-settings-tab-panel[hidden] {
+    display: none !important;
+}
+
+.nebula-settings-tab-hint {
+    margin: 0;
+    color: var(--nebula-muted);
+    line-height: 1.58;
+}
+
 .nebula-settings-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -506,6 +565,58 @@ pre {
     border: 1px solid rgba(208, 199, 184, 0.1);
     color: #d8f6ef;
     overflow-x: auto;
+}
+
+.nebula-settings-description-list {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.5rem 1rem;
+    margin: 0.5rem 0 0;
+}
+
+.nebula-settings-description-list dt {
+    color: var(--nebula-text);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.nebula-settings-description-list dd {
+    margin: 0;
+    color: var(--nebula-muted);
+    line-height: 1.58;
+}
+
+.nebula-profile-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.nebula-profile-table th,
+.nebula-profile-table td {
+    padding: 0.6rem 0.7rem;
+    border-bottom: 1px solid var(--nebula-border);
+    text-align: left;
+    vertical-align: top;
+}
+
+.nebula-profile-table th {
+    color: var(--nebula-text);
+    font-weight: 700;
+}
+
+.nebula-profile-table td {
+    color: var(--nebula-muted);
+    line-height: 1.45;
+}
+
+.nebula-profile-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.nebula-settings-option small strong,
+.nebula-settings-field small strong {
+    color: var(--nebula-text);
 }
 
 .nebula-side-rail {
@@ -1473,8 +1584,18 @@ pre {
     .nebula-model-install,
     .nebula-settings-grid,
     .nebula-settings-options,
+    .nebula-settings-description-list,
     .nebula-doctor-grid {
         grid-template-columns: 1fr;
+    }
+
+    .nebula-settings-description-list dt {
+        white-space: normal;
+    }
+
+    .nebula-profile-table {
+        display: block;
+        overflow-x: auto;
     }
 
     .nebula-composer__footer,

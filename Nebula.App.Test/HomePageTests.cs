@@ -463,7 +463,7 @@ public sealed class HomePageTests : HomePageTestContext
                 });
 
         component.Find("input[value='BingHtml']").Change("BingHtml");
-        component.Find("input[type='checkbox']").Change(true);
+        component.Find("#auto-approve-commands").Change(true);
         component.Find("select option[value='nvidia']").ParentElement!.Change("nvidia");
         component.Find("select option[value='es-ES']").ParentElement!.Change("es-ES");
         component.FindAll("button")
@@ -484,6 +484,26 @@ public sealed class HomePageTests : HomePageTestContext
                 JSInterop.Invocations,
                 invocation => invocation.Identifier == "localStorage.setItem");
             Assert.Contains("Configuracao salva e aplicada", component.Markup);
+        });
+    }
+
+    [Fact]
+    public void settings_must_expose_focused_tabs_and_explain_autonomy()
+    {
+        RegisterPageServices(new FakeManager(), new FakeLlamaClient());
+
+        var component = Render<Nebula.App.Shared.Pages.Settings>();
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Modelos e IA", component.Markup);
+            Assert.Contains("Agente e Seguranca", component.Markup);
+            Assert.Contains("Execucao e Qualidade", component.Markup);
+            Assert.Contains("Pesquisa e Curiosidade", component.Markup);
+            Assert.Contains("Preferencias do Usuario", component.Markup);
+            Assert.Contains("Memoria e Dados", component.Markup);
+            Assert.Contains("O que cada parte da autonomia faz", component.Markup);
+            Assert.Contains("Perfis de autonomia", component.Markup);
+            Assert.Contains("Selecionar um perfil aqui nao liga o worker", component.Markup);
         });
     }
 
