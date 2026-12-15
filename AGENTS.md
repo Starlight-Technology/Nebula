@@ -21,6 +21,23 @@ the current code, project files, docs, tests, Docker files, and local validation
 commands. Do not treat roadmap notes as implemented behavior unless the current
 code also supports them.
 
+## Mandatory Sandbox Directive
+
+- Every command that builds, tests, restores, formats, lints, publishes, runs a
+  script, starts a service, or otherwise compiles or executes code from this
+  repository MUST run inside a sandboxed container, never directly on the host.
+- Preferred sandbox on this machine: the Fedora Toolbox container configured in
+  `opencode.json` (`dotnet-dev`). Wrap commands as
+  `toolbox run -c dotnet-dev -- bash -c '<command>'`. If it is missing, use an
+  equivalent Toolbox/Podman/Docker container with the required SDKs; do not fall
+  back to running on the host.
+- Read-only commands that do not execute project code (`git status`, `git diff`,
+  `git log`, listing/reading files) may run on the host.
+- If no sandbox is available or it fails to start, stop and ask the operator. Do
+  not build or execute the project on the host as a workaround.
+- Run from the repository root inside the sandbox so paths and `Nebula.slnx`
+  resolve normally.
+
 ## Table of Contents
 
 1. [Project Identity](#project-identity)
@@ -1167,7 +1184,10 @@ on them.
 
 ## Build, Test, and Run Commands
 
-Run commands from the repository root.
+Run commands from the repository root, always inside the sandbox described in the
+[Mandatory Sandbox Directive](#mandatory-sandbox-directive) (for example,
+`toolbox run -c dotnet-dev -- bash -c '<command>'`). The command payloads below
+must not be executed directly on the host.
 
 ### Restore
 
@@ -1766,6 +1786,8 @@ Before changing behavior:
 4. Run the narrowest useful tests, then broaden when touching shared paths.
 5. Clearly report whether a capability is implemented, partial, planned, legacy, or
    not found.
+6. Build, test, and execute all project code inside the sandbox (see
+   [Mandatory Sandbox Directive](#mandatory-sandbox-directive)); never on the host.
 
 Do not claim that Nebula can do something just because it appears in `plan.md` or
 README text. Verify it in code, tests, or working configuration first.
