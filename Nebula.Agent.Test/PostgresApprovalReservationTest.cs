@@ -12,8 +12,10 @@ namespace Nebula.Agent.Test;
 [Collection(nameof(PostgresTestDatabase))]
 public sealed class PostgresApprovalReservationTest
 {
-    [PostgresFact]
-    public async Task concurrent_approvals_and_restart_enqueue_only_once()
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task concurrent_approvals_and_restart_enqueue_only_once(bool queueFails)
     {
         var options = new DbContextOptionsBuilder<PostgresContext>()
             .UseNpgsql(PostgresTestDatabase.ConnectionString).Options;
@@ -46,8 +48,12 @@ public sealed class PostgresApprovalReservationTest
         }
 
         var queue = new Mock<IAgentRunQueue>();
+        Guid? queued = null;
         queue.Setup(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()))
-            .Returns(ValueTask.CompletedTask);
+            .Callback<AgentRunWorkItem, CancellationToken>((item, _) => queued = item.RunId)
+            .Returns(() => queueFails
+                ? ValueTask.FromException(new IOException("Queue unavailable"))
+                : ValueTask.CompletedTask);
         async Task<Guid?> Attempt(Guid conversationId, string target)
         {
             await using var context = new PostgresContext(options);
@@ -71,14 +77,32 @@ public sealed class PostgresApprovalReservationTest
 
         Assert.Null(await Attempt(Guid.NewGuid(), path));
         Assert.Null(await Attempt(conversation, path + ".bak"));
-        var attempts = await Task.WhenAll(Attempt(conversation, path), Attempt(conversation, path));
-        var accepted = Assert.Single(attempts, id => id.HasValue);
+        var attempts = new[] { Attempt(conversation, path), Attempt(conversation, path) };
+        if (queueFails)
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() => Task.WhenAll(attempts));
+            Assert.Equal("Queue unavailable", failure.Message);
+            Assert.Null(await Assert.Single(attempts, attempt => attempt.IsCompletedSuccessfully));
+        }
+        else
+        {
+            var accepted = Assert.Single(await Task.WhenAll(attempts), id => id.HasValue);
+            Assert.Equal(accepted, queued);
+        }
         Assert.Null(await Attempt(conversation, path));
         await using var reopened = new PostgresContext(options);
         var finalStore = new PostgresAgentRunStore(reopened);
         Assert.Null(await PendingReadApproval.FindAsync(finalStore, parentId, workspace.Path, CancellationToken.None));
         var children = await finalStore.GetRunsByParentAsync(parentId);
-        Assert.Equal(accepted, Assert.Single(children).Id);
+        var child = Assert.Single(children);
+        Assert.Equal(queued, child.Id);
+        if (queueFails)
+        {
+            Assert.Equal("Failed", child.Status);
+            Assert.NotNull(child.FinishedAt);
+            Assert.Empty(child.Steps);
+            Assert.Contains("enqueue", child.Response);
+        }
         queue.Verify(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

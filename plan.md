@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P0. Testar concorrência com falha na fila após reserva PostgreSQL e impedir reexecução ao reabrir.
+
 - [x] P0. Impedir reserva duplicada de aprovações no PostgreSQL entre instâncias do orquestrador.
 
 - [x] P1. Validar aprovação e retomada de FileRead na CLI com PostgreSQL e resposta exata.

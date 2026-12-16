@@ -149,6 +149,7 @@ the CLI. Always require a new Once confirmation. A three-process Podman test
 confirmed one linked child and one approval, then rejection on restart.
 PostgresApprovalReservationTest covers concurrent submissions. A committed
 child consumes the reservation even if enqueue or execution later fails.
+After adding the queue failure case, all 1,001 Agent tests passed with PostgreSQL.
 Do not reconstruct other action kinds from step records with missing payloads.
 
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.

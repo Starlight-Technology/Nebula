@@ -14,7 +14,7 @@ O build incremental da solução com Android passou sem avisos. Passaram 1.000 A
 
 ## Próxima prioridade
 
-Validar a falha entre a reserva e a fila com PostgreSQL. A política atual conserva a filha e exige novo pedido após falha. Verificar a reconciliação de uma filha interrompida durante a janela de inicialização. A retomada pela CLI abrange somente leituras, pois os registros de etapas não guardam todos os dados de escrita.
+A falha explícita da fila após reserva foi validada com PostgreSQL e 1.001 testes Agent. Verificar a reconciliação após queda abrupta. AgentRunBackgroundService ignora runs de menos de 30 segundos na inicialização e pode classificar como interrompidos runs antigos de outro processo ainda ativo. Evitar reexecutar ações já reservadas. A retomada pela CLI abrange somente leituras, pois os registros de etapas não guardam todos os dados de escrita.
 
 Permanecem pendentes Android em dispositivo, o aviso histórico de páginas de 16 KB do SkiaSharp e a validação conjunta com MongoDB e SearXNG. FullFlowIntegrationTest.create_folder_and_verify falhou em uma execução anterior e passou nas repetições. Sem bloqueio de autorização para os ensaios isolados.
 
