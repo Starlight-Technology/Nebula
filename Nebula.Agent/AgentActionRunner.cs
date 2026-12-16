@@ -95,6 +95,18 @@ public sealed class AgentActionRunner : IAgentActionRunner
         @"\bnode(?:\.js)?\b|\bnodejs\b|\bjavascript\b|\becmascript\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex VerbatimAnswerRequestRegex = new(
+        @"\b(?:responda|responder|resposta|reply|answer|retorne|devolva|output)\b[^.\n]{0,60}\b(?:apenas|somente|s[oó]|only)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex FileReadCommandRegex = new(
+        @"\b(?:read-file|cat|type|get-content)\b\s+(?:-path\s+|--path\s+)?[""']?(?<path>[^""'\r\n|;&]+)[""']?",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex AbsolutePathInTextRegex = new(
+        @"(?<path>(?:[A-Za-z]:[\\/]|/)[^""'\r\n|;&\s]+\.[A-Za-z0-9]{1,8})",
+        RegexOptions.Compiled);
+
     private static readonly HashSet<string> TechnologyFileNames = new(
         StringComparer.OrdinalIgnoreCase)
     {
@@ -1162,7 +1174,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
 
                 verificationFailures = 0;
                 await TryRunVisualVerificationAsync(session, cancellationToken);
-                var turn = session.Complete(decision.CompletionMessage);
+                var completionMessage = ResolveFinalCompletionMessage(
+                    session,
+                    decision.CompletionMessage,
+                    out var verbatimAnswer);
+                var turn = session.Complete(completionMessage);
                 await TryLearnFromPostTaskAsync(session, cancellationToken);
                 if (episodeMemoryService is not null)
                 {
@@ -1175,7 +1191,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
                         cancellationToken);
                 }
 
-                return await TranslateTurnResponseAsync(turn, cancellationToken);
+                return verbatimAnswer
+                    ? turn
+                    : await TranslateTurnResponseAsync(turn, cancellationToken);
             }
 
             if (session.StepLimitExceeded)
@@ -1269,6 +1287,54 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 cancellationToken,
                 isFinal: false);
         }
+    }
+
+    private string ResolveFinalCompletionMessage(
+        AgentActionSession session,
+        string completionMessage,
+        out bool verbatimAnswer)
+    {
+        verbatimAnswer = false;
+        if (!VerbatimAnswerRequestRegex.IsMatch(session.Request.Prompt))
+        {
+            return completionMessage;
+        }
+
+        var evidence = session.Evidence
+            .LastOrDefault(item =>
+                item.Success &&
+                item.OperationKind == OperationKind.FileRead &&
+                !string.IsNullOrWhiteSpace(item.StdOut));
+        if (evidence?.StdOut is null)
+        {
+            return completionMessage;
+        }
+
+        var content = evidence.StdOut.Trim();
+        if (content.Length == 0 ||
+            content.Length > 200 ||
+            content.Contains('\n') ||
+            content.Contains('\r'))
+        {
+            return completionMessage;
+        }
+
+        var fileName = Path.GetFileName(evidence.FilePath);
+        if (!string.IsNullOrWhiteSpace(fileName) &&
+            !session.Request.Prompt.Contains(fileName, StringComparison.OrdinalIgnoreCase))
+        {
+            return completionMessage;
+        }
+
+        verbatimAnswer = true;
+        if (string.Equals(completionMessage.Trim(), content, StringComparison.Ordinal))
+        {
+            return completionMessage;
+        }
+
+        logger.Log(
+            "[AGENT] Final answer normalized to the verbatim content requested by the user.");
+        return content;
     }
 
     private async Task TryLearnFromPostTaskAsync(
@@ -7413,6 +7479,31 @@ public sealed class AgentActionRunner : IAgentActionRunner
             : path.Replace('/', '\\');
     }
 
+    private static string? TryExtractFileReadTarget(
+        string? command,
+        string prompt)
+    {
+        if (!string.IsNullOrWhiteSpace(command))
+        {
+            var match = FileReadCommandRegex.Match(command);
+            if (match.Success)
+            {
+                var candidate = match.Groups["path"].Value
+                    .Trim()
+                    .Trim('\'', '"');
+                if (!string.IsNullOrWhiteSpace(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        var promptMatch = AbsolutePathInTextRegex.Match(prompt);
+        return promptMatch.Success
+            ? promptMatch.Groups["path"].Value.Trim()
+            : null;
+    }
+
     private static bool TryExtractFileWriteTarget(
         string? command,
         out string targetPath)
@@ -8763,6 +8854,19 @@ public sealed class AgentActionRunner : IAgentActionRunner
         decision.Action.WebUploadFieldName = string.IsNullOrWhiteSpace(decision.Action.WebUploadFieldName)
             ? null
             : decision.Action.WebUploadFieldName.Trim();
+        if (decision.Action.OperationKind == OperationKind.FileRead &&
+            string.IsNullOrWhiteSpace(decision.Action.TargetPath))
+        {
+            var inferredTarget = TryExtractFileReadTarget(
+                decision.Action.Command,
+                requestObjective);
+            if (!string.IsNullOrWhiteSpace(inferredTarget))
+            {
+                decision.Action.TargetPath = NormalizePathSeparators(
+                    inferredTarget.Trim());
+            }
+        }
+
         decision.Action.CalendarTitle = decision.Action.CalendarTitle?.Trim();
         decision.Action.CalendarDescription = decision.Action.CalendarDescription?.Trim();
         decision.Action.CalendarLocation = decision.Action.CalendarLocation?.Trim();

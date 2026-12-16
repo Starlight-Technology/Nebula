@@ -4862,6 +4862,151 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task verbatim_answer_request_normalizes_final_message_to_file_content()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("The code was found.", "O codigo encontrado e: CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal("CORAL-8397", result.Response.Trim());
+    }
+
+    [Fact]
+    public async Task verbatim_answer_request_replaces_meta_completion_with_file_content()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("The file was already read.", "Nao ha mais evidencias.")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal("CORAL-8397", result.Response.Trim());
+    }
+
+    [Fact]
+    public async Task file_read_target_is_inferred_from_command_when_missing()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                command: $"read-file \"{file}\""),
+            CompleteDecision("The code was found.", "CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read the file and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        var command = Assert.Single(
+            result.Commands,
+            item => item.OperationKind == OperationKind.FileRead);
+        Assert.True(command.Executed);
+        Assert.Contains("CORAL-8397", command.StandardOutput);
+    }
+
+    [Fact]
+    public async Task file_read_target_is_inferred_from_prompt_when_missing()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                command: "read-file"),
+            CompleteDecision("The code was found.", "CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest(
+                $"Read {file} and reply only the code.",
+                workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        var command = Assert.Single(
+            result.Commands,
+            item => item.OperationKind == OperationKind.FileRead);
+        Assert.True(command.Executed);
+        Assert.Contains("CORAL-8397", command.StandardOutput);
+    }
+
+    [Fact]
+    public async Task final_message_is_preserved_when_user_does_not_ask_for_verbatim_answer()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("The code was found.", "O codigo encontrado e: CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and explain the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Contains("O codigo encontrado e", result.Response);
+    }
+
+    [Fact]
     public async Task file_read_under_operating_system_root_must_request_approval()
     {
         var osRootFile = OperatingSystem.IsWindows()

@@ -65,6 +65,25 @@ before the content re-injection and final prompt rules, completed in 514.264 s
 without the marker; the first run failed after three unchanged re-reads when
 the model kept switching to `cat`. Treat these single samples as directional.
 
+Follow-up on final answers: when the request explicitly asks to reply or answer
+only with the code/content and the requested file name appears in the request,
+the completion message is replaced by the exact content of the last successful
+single-line FileRead (at most 200 characters). Translation is skipped for this
+verbatim answer so the value is preserved. A FileRead action without a
+`targetPath` now infers it from the action command (`read-file`, `cat`, `type`,
+`get-content`) or from an absolute path in the request before classification.
+Five `AgentActionRunnerTest` cases cover normalization, preservation without the
+"only" request, and both inference paths.
+
+A live rerun used marker `NEBULA-VERBATIM-6613` with the same model, CPU-only,
+a fresh disposable PostgreSQL 15 and the CLI request from the baseline. It
+completed in 294.032 s (first step 48.246 s after StartedAt) with one successful
+FileRead, one `cat` and two blocked duplicate reads; the stored answer was
+exactly `NEBULA-VERBATIM-6613`. The main decision prompt measured 2,050 tokens
+(2,046 evaluated in about 30 s) versus 5,307 tokens in the baseline, and the
+run used three main decisions instead of nine. Context size varies with the
+workspace and history, so treat the token reduction as directional.
+
 ## Validation notes
 
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
@@ -76,11 +95,13 @@ For the 2026-12-15 test baseline and current work see `docs/progress.md` and
 database and NEBULA_TEST_POSTGRES_CONNECTION. Without it the PostgreSQL
 integration tests in Agent and Autonomy are reported as skipped.
 
-2026-12-15 validation in dotnet-dev with disposable PostgreSQL 15 enabled:
-979 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,136 total).
-The four Agent PostgreSQL integration tests must run sequentially with a clean
-database (or separate databases); running them in parallel against one database
-races the migrations.
+2026-12-16 validation in dotnet-dev with disposable PostgreSQL 15 enabled:
+984 Agent (980 plus the four integration tests run sequentially on fresh
+databases), 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,141
+total). Without PostgreSQL, Agent reports 980 passed and 4 skipped, and
+Autonomy reports 63 passed and 5 skipped. The four Agent PostgreSQL integration
+tests must run sequentially with a clean database (or separate databases);
+running them in parallel against one database races the migrations.
 The solution build including Android passed with four existing CS8981 warnings.
 Android device testing remains pending.
 

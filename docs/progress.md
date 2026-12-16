@@ -14,7 +14,15 @@ O ensaio real foi repetido com `qwen2.5-coder:3b` (digest `f72c60cabf62`), CPU-o
 | 8822 | Completed | 514,264 s | 63,382 s | 3 FileRead + 3 terminal |
 | 9914 | Completed | 150,389 s | 45,117 s | 1 FileRead + 1 terminal |
 
-A execucao final nao gerou bloqueio de duplicata e recuperou o marcador (`O conteúdo de evidence.txt é: NEBULA-LIVE-9914`), mas a resposta ainda incluiu prefixo alem do codigo pedido. A primeira execucao falhou apos tres FileRead inalterados; a intermediaria concluiu sem o marcador. O custo em tokens do prompt de decisao nao foi medido; a reducao de 7 FileRead e 826,380 s para 1 FileRead e 150,389 s e direcional.
+A execucao final nao gerou bloqueio de duplicata e recuperou o marcador (`O conteúdo de evidence.txt é: NEBULA-LIVE-9914`), mas a resposta ainda incluiu prefixo alem do codigo pedido. A primeira execucao falhou apos tres FileRead inalterados; a intermediaria concluiu sem o marcador. A reducao de 7 FileRead e 826,380 s para 1 FileRead e 150,389 s e direcional.
+
+## Resposta verbatim e caminho do FileRead
+
+Pedidos explicitos para responder apenas com o codigo/conteudo agora passam por um guard deterministico no fechamento: quando o nome do arquivo aparece no pedido e ha um FileRead bem-sucedido de uma linha so (ate 200 caracteres), a resposta final e substituida pelo conteudo exato do arquivo e a traducao e ignorada. Um FileRead sem `targetPath` tambem passa a inferir o caminho a partir do comando (`read-file`, `cat`, `type`, `get-content`) ou de um caminho absoluto no pedido antes da classificacao; isso evita o encerramento Unsafe observado quando o modelo omitia o alvo.
+
+Cinco testes em `AgentActionRunnerTest` cobrem a normalizacao verbatim, a preservacao quando o pedido nao exige apenas o conteudo e as duas formas de inferencia de caminho. O ensaio real com o marcador `NEBULA-VERBATIM-6613` concluiu em 294,032 s (primeiro passo 48,246 s) com 1 FileRead bem-sucedido, 1 `cat` e 2 leituras duplicadas bloqueadas; o PostgreSQL registrou a resposta exata `NEBULA-VERBATIM-6613`.
+
+O prompt principal de decisao foi medido em 2.050 tokens (2.046 avaliados em cerca de 30 s) contra 5.307 tokens do baseline, e o run usou tres decisoes principais em vez de nove. O tamanho do contexto varia com workspace e historico, entao a reducao e direcional.
 
 ## Medição real com qwen2.5-coder:3b em CPU
 
