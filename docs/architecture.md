@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+A seleção inicial de FileRead também pode ser local. TryPlanSingleCodeRead exige pedido explícito, caminho absoluto de arquivo regular sem link diretamente na raiz, nome simples, ausência de execução pai e modo real. A decisão passa por ValidateDecision, classificação, política e validações comuns. Pedidos fora desse recorte continuam com o modelo.
+
 RunApprovedActionAsync trata o resultado terminal e depois falha ou ausência de progresso antes de criar o contexto de continuação. Uma falha preserva a observação e segue para a persistência final, sem repetir automaticamente a ação aprovada.
 
 Após o primeiro passo concluído, AgentActionRunner.TryCompleteSingleCodeRead pode produzir uma decisão de conclusão a partir de uma única evidência válida de FileRead. O despacho inicial passa pelo planejador, política e validação de resultado. A decisão local usa a mesma verificação final, persistência e memória do caminho normal. Não se aplica a prévias.

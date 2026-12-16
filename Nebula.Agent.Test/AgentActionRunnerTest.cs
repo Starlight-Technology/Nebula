@@ -4899,6 +4899,57 @@ public sealed class AgentActionRunnerTest
         Assert.Equal(3, result.Commands.Count(command => command.Skipped));
     }
 
+    [Fact]
+    public async Task direct_code_read_waits_for_approval_before_reading()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "value.txt");
+        await File.WriteAllTextAsync(file, "UNREAD-123");
+        var policy = new Mock<IOperationPolicyEngine>();
+        policy.Setup(p => p.EvaluateAsync(
+                It.Is<OperationPolicyRequest>(r => r.OperationKind == OperationKind.FileRead && r.TargetPath == file),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CommandSafetyDecision(CommandSafetyDecisionType.AskApproval,
+                CommandIntent.NeedsApproval, 1, ["Manual review"]));
+        var runner = CreateRunner(CreateLlamaClientMock(), operationPolicyEngine: policy.Object);
+        var result = await runner.RunAsync(CreateRequest(
+            $"Read {file} using FileRead and reply only with the code.", workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.AwaitingApproval, result.ActionStatus);
+        Assert.False(Assert.Single(result.Commands).Executed);
+        Assert.Empty(result.Evidence);
+        Assert.DoesNotContain("UNREAD-123", result.Response);
+    }
+
+    [Theory]
+    [InlineData("value.txt", ActionExecutionStatus.Completed)]
+    [InlineData("password.txt", ActionExecutionStatus.Unsafe)]
+    public async Task direct_code_read_uses_real_policy_without_planner(string name, ActionExecutionStatus status)
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, name);
+        await File.WriteAllTextAsync(file, "ABC-123\n");
+        var model = CreateLlamaClientMock();
+        var runner = CreateRunner(model, operationPolicyEngine: CreateRealOperationPolicyEngine());
+        var result = await runner.RunAsync(CreateRequest(
+            $"Leia o arquivo {file} usando FileRead e responda apenas o codigo encontrado. Nao altere arquivos.",
+            workspace.Path), progress: null);
+
+        Assert.Equal(status, result.ActionStatus);
+        model.Verify(client => client.GetStructuredResponseAsync(
+            It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()), Times.Never);
+        if (status == ActionExecutionStatus.Completed)
+        {
+            Assert.Equal("ABC-123", result.Response);
+            Assert.True(Assert.Single(result.Evidence).Success);
+        }
+        else
+        {
+            Assert.DoesNotContain("ABC-123", result.Response);
+            Assert.False(Assert.Single(result.Commands).Executed);
+        }
+    }
+
     [Theory]
     [InlineData("Leia o arquivo {0} usando FileRead e responda apenas o codigo encontrado. Nao altere arquivos.", "ABC-123\n", 1)]
     [InlineData("Read {0} using FileRead and reply only with the code.", "X_908", 1)]
@@ -4910,7 +4961,9 @@ public sealed class AgentActionRunnerTest
         string prompt, string content, int expectedDecisions)
     {
         using var workspace = new TempTestWorkspace();
-        var file = Path.Combine(workspace.Path, "value.txt");
+        // Nested files still use model planning. Exercise the evidence-based completion independently.
+        var folder = Directory.CreateDirectory(Path.Combine(workspace.Path, "nested"));
+        var file = Path.Combine(folder.FullName, "value.txt");
         await File.WriteAllTextAsync(file, content);
         var model = CreateLlamaClientMock();
         var prompts = new List<string>();

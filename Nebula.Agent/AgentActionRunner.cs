@@ -1086,12 +1086,16 @@ public sealed class AgentActionRunner : IAgentActionRunner
         session.EmitValidationStarted();
         var verificationFailures = 0;
 
-        await TranslateObjectiveToEnglish(session, cancellationToken);
-
         var requestValidation = await ValidateAsync(session.Request, cancellationToken);
         if (!requestValidation.IsValid)
         {
             return session.BlockUnsafeRequest(requestValidation.Reason);
+        }
+
+        var directRead = TryPlanSingleCodeRead(session);
+        if (directRead is null)
+        {
+            await TranslateObjectiveToEnglish(session, cancellationToken);
         }
 
         await TryIndexProjectDocumentationAsync(session, cancellationToken);
@@ -1108,6 +1112,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 cancellationToken);
 
             DecisionAttempt decisionAttempt;
+            var localDecision = directRead is not null;
             if (waitingForAction)
             {
                 attempts++;
@@ -1115,7 +1120,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 logger.Log($"[AGENT] Planning run={runId} attempt={attempts} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
                 try
                 {
-                    decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
+                    decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken, directRead);
+                    directRead = null;
                 }
                 finally
                 {
@@ -1126,6 +1132,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 // A failed deterministic verification must return to the planner.
                 checkSingleRead = false;
+                localDecision = true;
                 decisionAttempt = DecisionAttempt.Success(completion);
             }
             else
@@ -1145,8 +1152,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
             }
 
             var decision = decisionAttempt.Decision!;
-            var translatedReasoning = await TranslateToResponseLanguageAsync(
-                decision.ReasoningSummary, cancellationToken);
+            var translatedReasoning = localDecision
+                ? decision.ReasoningSummary
+                : await TranslateToResponseLanguageAsync(decision.ReasoningSummary, cancellationToken);
             session.EmitReasoning(translatedReasoning);
             session.ApplyArchitectureComparison(decision.ArchitectureComparison);
 
@@ -1308,6 +1316,37 @@ public sealed class AgentActionRunner : IAgentActionRunner
         }
     }
 
+    private static AgentActionDecision? TryPlanSingleCodeRead(AgentActionSession session)
+    {
+        if (session.IsDryRun || session.Request.ParentRunId.HasValue || session.Evidence.Count != 0)
+            return null;
+
+        var match = SingleCodeReadRequest.Match(session.Request.Prompt);
+        var path = match.Groups["path"].Value;
+        if (!match.Success || !Path.IsPathFullyQualified(path) ||
+            !string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(session.WorkingDirectory),
+                StringComparison.Ordinal) ||
+            !Regex.IsMatch(Path.GetFileName(path), @"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z") ||
+            !File.Exists(path) || new FileInfo(path).LinkTarget is not null)
+        {
+            return null;
+        }
+
+        return new AgentActionDecision
+        {
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase)
+                ? "Lendo o arquivo solicitado."
+                : "Reading the requested file.",
+            Action = new AgentToolAction
+            {
+                Objective = "Read the requested code",
+                OperationKind = OperationKind.FileRead,
+                TargetPath = path,
+                RequiresSafetyReview = true
+            }
+        };
+    }
+
     private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session)
     {
         if (session.Evidence is not [{ Success: true, OperationKind: OperationKind.FileRead,
@@ -1332,7 +1371,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
         {
             IsComplete = true,
             CompletionMessage = code,
-            ReasoningSummary = "The requested file yielded a single code."
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase)
+                ? "O arquivo contém um único código."
+                : "The requested file yielded a single code."
         };
     }
 
@@ -1517,7 +1558,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
 
     private async Task<DecisionAttempt> TryGenerateDecisionAsync(
         AgentActionSession session,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AgentActionDecision? directRead = null)
     {
         try
         {
@@ -1525,6 +1567,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 ApplyDecisionPlan(session, recoveryDecision!);
                 return DecisionAttempt.Success(recoveryDecision!);
+            }
+
+            if (directRead is not null)
+            {
+                ValidateDecision(directRead, session.Request.Prompt);
+                ApplyDecisionPlan(session, directRead);
+                return DecisionAttempt.Success(directRead);
             }
 
             var decision = await GenerateNextStepAsync(

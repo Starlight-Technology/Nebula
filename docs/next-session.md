@@ -1,5 +1,7 @@
 # Continuidade em 2026-12-15
 
+Após a seleção local de FileRead, três execuções com PostgreSQL 15 tiveram mediana de 379,053 ms. O valor vale para pedidos explícitos descritos no AGENTS.md. A etapa anterior de 188,780 s ainda usava o modelo para escolher a primeira ação.
+
 Falhas na execução de ações aprovadas encerram a tentativa antes da continuação de sucesso. Ver RunApprovedActionAsync e o teste failed_approved_migration_cannot_start_a_success_continuation. A aprovação real via CLI continua pendente.
 
 A suíte Agent pode rodar em uma única base PostgreSQL descartável por processo. A coleção PostgresTestDatabase serializa as quatro classes que disputavam migrações. Validação com 991 testes sem casos ignorados.

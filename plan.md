@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P1. Planejar localmente a leitura explícita de um código no workspace com a política de operação intacta. Três execuções concluídas em menos de 410 ms cada.
+
 - [x] P0. Impedir que uma ação aprovada malsucedida seja anunciada ao planejador como concluída.
 
 - [x] P0. Serializar as classes de integração Agent que migram o mesmo banco PostgreSQL descartável.

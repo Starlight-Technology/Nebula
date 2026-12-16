@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — seleção determinística de FileRead
+
+Três processos CLI usaram DELTA-6239, SUN-8092 e CLOUD_0942 com o pedido de referência. Os tempos registrados pelo PostgreSQL foram 406,571 ms, 368,565 ms e 379,053 ms. Cada execução teve uma leitura bem-sucedida, sem cat, e retornou exatamente o código. Ollama recebeu apenas GET /api/tags. Passaram 995 testes Agent com PostgreSQL 15, incluindo bloqueio, aprovação pendente sem evidência e leitura permitida.
+
 ## 2026-12-16 — ação aprovada com falha
 
 O teste failed_approved_migration_cannot_start_a_success_continuation reproduziu uma consulta ao planejador após falha do serviço de migração simulado. O runner agora devolve Failed, registra a causa e mantém a evidência sem anunciar sucesso ou consumir outra decisão. Passaram 992 testes Agent com PostgreSQL 15 descartável.

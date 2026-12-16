@@ -96,6 +96,27 @@ exactly `NEBULA-VERBATIM-6613`. The main decision prompt measured 2,050 tokens
 run used three main decisions instead of nine. Context size varies with the
 workspace and history, so treat the token reduction as directional.
 
+## Direct FileRead on 2026-12-16
+
+TryPlanSingleCodeRead recognizes explicit Portuguese or English requests for
+one code via FileRead with a simple absolute file path directly in the workspace.
+It skips model planning for this narrow case and retains action validation,
+policy, approvals and evidence checks. Keep the direct_code_read tests passing.
+Nested targets, dry runs and parent-linked runs stay on the planner path.
+
+Three separate CLI processes repeated the baseline prompt with a shared
+disposable PostgreSQL 15 server. Each persisted one allowed FileRead, exit 0
+and exactly the requested marker. Ollama received only GET /api/tags.
+
+| Marker | First step from run start | Run duration |
+| --- | ---: | ---: |
+| DELTA-6239 | 188.455 ms | 406.571 ms |
+| SUN-8092 | 177.320 ms | 368.565 ms |
+| CLOUD_0942 | 178.174 ms | 379.053 ms |
+
+Median run duration was 379.053 ms excluding CLI startup. These measurements
+cover deterministic routing only. Model-driven requests still incur inference.
+
 ## Single read follow-up on 2026-12-16
 
 For explicit single-code FileRead requests, TryCompleteSingleCodeRead can

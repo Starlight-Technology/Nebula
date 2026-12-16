@@ -1,5 +1,9 @@
 # Decisões de engenharia
 
+## 2026-12-16 — selecionar FileRead sem inferência
+
+A primeira decisão custou 169,140 s para escolher uma ferramenta e um caminho já especificados. Para pedidos simples e inequívocos basta montar AgentToolAction localmente. Preservamos as verificações de segurança e o retorno ao modelo se a evidência não for suficiente. O ensaio mede o fluxo determinístico e não representa a velocidade do modelo.
+
 ## 2026-12-16 — conclusão por evidência de leitura
 
 O agente pode concluir um pedido explícito de código quando a única leitura confirmada corresponde ao caminho absoluto, o arquivo continua com mesmo tamanho e horário de modificação e o plano não tem etapas pendentes. A correspondência é restrita a pedidos simples em português e inglês com FileRead e a um código de até 200 caracteres ASCII alfanuméricos, hífen ou sublinhado. A restrição evita interpretar frases ou conteúdo multilinha como códigos. A verificação final continua ativa e pode devolver o controle ao planejador.
