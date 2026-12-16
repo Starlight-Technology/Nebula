@@ -3640,6 +3640,44 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task failed_approved_migration_cannot_start_a_success_continuation()
+    {
+        using var workspace = new TempTestWorkspace();
+        var migration = new Mock<IMigrationService>();
+        migration.Setup(service => service.CreateMigrationAsync(
+                It.IsAny<MigrationRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MigrationResult(false, null, null, null, null, "Migration tool unavailable"));
+        var model = CreateLlamaClientMock();
+        var prompts = new List<string>();
+        SetupDecisionSequence(model, new Queue<string>(
+            [CompleteDecision("Migration created.", "Ready.")]), prompts);
+        var request = CreateRequest("Create the AddUsers migration.", workspace.Path);
+        request.ApprovedAction = new AgentApprovedAction
+        {
+            Objective = "Create AddUsers migration",
+            Command = "migration create AddUsers",
+            OperationKind = OperationKind.Migration,
+            TargetPath = workspace.Path,
+            MigrationAction = MigrationAction.Create,
+            MigrationFramework = MigrationFramework.EfCore,
+            MigrationName = "AddUsers",
+            Scope = ApprovalScope.Once
+        };
+
+        var turn = await CreateRunner(model, migrationService: migration.Object)
+            .RunAsync(request, progress: null);
+
+        Assert.Empty(prompts);
+        Assert.Equal(ActionExecutionStatus.Failed, turn.ActionStatus);
+        Assert.Contains("Migration tool unavailable", turn.Response);
+        Assert.DoesNotContain("Limite de retry", turn.Response);
+        Assert.False(Assert.Single(turn.Evidence).Success);
+        Assert.DoesNotContain("[approved_action_executed]", request.ChatHistoryContext ?? "");
+        migration.Verify(service => service.CreateMigrationAsync(
+            It.IsAny<MigrationRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task run_async_must_replay_approved_migration_without_llm_decision()
     {
         using var workspace = new TempTestWorkspace();

@@ -992,6 +992,14 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return terminal;
         }
 
+        // Approval covers this attempt only. Never tell the planner a failed action succeeded.
+        if (actionResult.RequiresRetry || actionResult.SkipStepCompletion)
+        {
+            var failed = session.FailApprovedAction(actionResult.Observation);
+            await PersistRunAsync(request, failed, cancellationToken);
+            return failed;
+        }
+
         if (approved.OperationKind is
             OperationKind.PlannedPatch or
             OperationKind.ProjectScaffold or
@@ -1028,10 +1036,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return continued;
         }
 
-        var result = actionResult.RequiresRetry
-            ? session.FailRetryLimit(actionResult.Observation)
-            : session.Complete(
-                $"Comando aprovado executado. {actionResult.Observation}");
+        var result = session.Complete(
+            $"Comando aprovado executado. {actionResult.Observation}");
 
         await PersistRunAsync(request, result, cancellationToken);
         return result;
@@ -2767,9 +2773,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.Output = execution.StandardOutput;
             execution.StandardError = result.Error ?? string.Empty;
             execution.Error = result.Error;
-            execution.Notes = result.Success
-                ? observation
-                : $"{observation} | {result.Error}";
+            execution.Notes = observation;
 
             var evidence = evidenceCollector.Collect(
                 new ExecutionEvidenceInput(

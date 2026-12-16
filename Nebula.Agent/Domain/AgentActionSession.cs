@@ -939,6 +939,13 @@ internal sealed class AgentActionSession
             response);
     }
 
+    public ConversationTurn FailApprovedAction(string observation) =>
+        Finish(
+            ActionExecutionEventKind.Failed,
+            ActionExecutionStatus.Failed,
+            "Approved action failed",
+            $"A ação aprovada não foi concluída. {observation}");
+
     public ConversationTurn FailRetryLimit(string failure)
     {
         var response =

@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+RunApprovedActionAsync trata o resultado terminal e depois falha ou ausência de progresso antes de criar o contexto de continuação. Uma falha preserva a observação e segue para a persistência final, sem repetir automaticamente a ação aprovada.
+
 Após o primeiro passo concluído, AgentActionRunner.TryCompleteSingleCodeRead pode produzir uma decisão de conclusão a partir de uma única evidência válida de FileRead. O despacho inicial passa pelo planejador, política e validação de resultado. A decisão local usa a mesma verificação final, persistência e memória do caminho normal. Não se aplica a prévias.
 
 LlamaClient preserva fragmentos de espaços na geração incremental. Texto parcial pode aparecer no progresso. Chat e decisões estruturadas compartilham a leitura que exige `done` verdadeiro para retornar o resultado final. A contabilização de bytes também ocorre em erro.

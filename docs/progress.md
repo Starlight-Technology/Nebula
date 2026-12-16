@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — ação aprovada com falha
+
+O teste failed_approved_migration_cannot_start_a_success_continuation reproduziu uma consulta ao planejador após falha do serviço de migração simulado. O runner agora devolve Failed, registra a causa e mantém a evidência sem anunciar sucesso ou consumir outra decisão. Passaram 992 testes Agent com PostgreSQL 15 descartável.
+
 ## 2026-12-16 — evitar migrações concorrentes nos testes
 
 As quatro classes Agent que usam o banco descartável compartilham uma coleção xUnit. Passaram 991 testes em um banco PostgreSQL 15 novo e 46 testes filtrados em outro banco limpo. Nenhum caso ignorado. A coleção não altera o paralelismo das demais classes.
