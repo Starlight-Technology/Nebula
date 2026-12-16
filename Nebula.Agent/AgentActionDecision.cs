@@ -20,6 +20,12 @@ public sealed class AgentActionDecisionRequest
 
     public IReadOnlyList<ExecutionHistoryEntry> ExecutionHistory { get; set; } = [];
 
+    /// <summary>
+    /// Files already read in this run, with the fingerprint captured at read time.
+    /// The planner uses it to avoid re-reading unchanged files.
+    /// </summary>
+    public IReadOnlyList<FileReadSnapshot> FilesRead { get; set; } = [];
+
     public int StepNumber { get; set; }
 
     public int RetryNumber { get; set; }

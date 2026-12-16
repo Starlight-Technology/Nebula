@@ -1258,7 +1258,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.ResetFailureCount(successEntry.ErrorSignature);
             }
 
-            session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
+            if (!actionResult.SkipStepCompletion)
+            {
+                session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
+            }
+
             await PersistRunAsync(
                 session.Request,
                 session.Snapshot(ActionExecutionStatus.Observing),
@@ -4139,6 +4143,36 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.BlockUnsafeCommand(execution));
         }
 
+        if (session.TryGetUnchangedFileRead(targetPath, out var previousRead))
+        {
+            var reason =
+                $"The file '{targetPath}' was already read in this run and is unchanged " +
+                $"({previousRead.Length} bytes, modified " +
+                $"{new DateTimeOffset(previousRead.LastWriteTimeUtcTicks, TimeSpan.Zero):O}). " +
+                "Its content is already available in the previous observation; do not read it " +
+                "again. Continue with a different action or update the file first.";
+            session.RecordDeduplicationBlocked(execution, reason);
+            if (!string.IsNullOrWhiteSpace(previousRead.ContentPreview))
+            {
+                session.RecordObservation(
+                    execution.Run,
+                    "Conteudo ja lido anteriormente neste run (reutilize; nao leia de novo):" +
+                    Environment.NewLine +
+                    ExternalContentPolicy.WrapForPrompt(
+                        previousRead.ContentPreview,
+                        $"file {Path.GetFileName(targetPath)}"));
+            }
+
+            var duplicateCount = session.RecordDuplicateFileRead();
+            if (duplicateCount > AgentActionSession.MaxConsecutiveDuplicateFileReads)
+            {
+                return ActionAttemptResult.Terminal(
+                    session.FailRepeatedFileRead(targetPath, reason));
+            }
+
+            return ActionAttemptResult.CompletedWithoutProgress(reason);
+        }
+
         if (decision.Decision == CommandSafetyDecisionType.AskApproval &&
             !await TryApplyApprovalOverrideAsync(
                 session,
@@ -4153,6 +4187,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         session.EmitActionStarted(execution);
         try
         {
+            var fingerprintBefore = AgentActionSession.CaptureFileSnapshot(targetPath);
             var content = await File.ReadAllTextAsync(
                 targetPath,
                 cancellationToken);
@@ -4197,7 +4232,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 execution.Run,
                 $"{observation}{Environment.NewLine}" +
                 TextTruncation.Truncate(untrustedContent, 12_000));
-            session.FilesReadThisSession.Add(Path.GetFullPath(targetPath));
+            var fingerprintAfter = AgentActionSession.CaptureFileSnapshot(targetPath);
+            if (fingerprintBefore is not null &&
+                fingerprintBefore.Equals(fingerprintAfter))
+            {
+                session.RecordFileRead(fingerprintBefore, content);
+            }
 
             // Result validation gate
             if (resultValidator is not null && runtimeSettings.EnableResultValidation)
@@ -8095,6 +8135,15 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {workspaceContext}
             """;
 
+        var filesReadSection = request.FilesRead.Count == 0
+            ? string.Empty
+            : $"""
+
+            Files already read in this run (do not read them again unless they changed on disk):
+            {AgentActionSession.BuildFilesReadContext(request.FilesRead)}
+            Reuse the content already returned in the observations; re-reading an unchanged file produces no new evidence.
+            """;
+
         var previousRunsSection = string.IsNullOrWhiteSpace(previousRunsContext)
             ? string.Empty
             : $"""
@@ -8202,6 +8251,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
             - To create or change file content, write the COMPLETE REAL content with PlannedPatch, FileWrite or ScriptContent. Never use TerminalCommand with echo/cat/redirection to create code files.
             - Placeholder text such as "HTML and JS code for calculator" or "complete calculator code" is INVALID and will be rejected. When the user asks for a calculator, write the actual working HTML/JS.
             - To inspect existing file content, use FileRead instead of running cat/type.
+            - Do not read a file that is already listed under "Files already read in this run" unless it changed on disk; reuse the previous observation instead of reading it again.
+            - If a read is blocked because the file was already read, do NOT switch to cat/type to read it. Reuse the content from the previous observation and set isComplete=true with the final answer, or take a genuinely different action.
+            - When the user asks for a file's content (or only a value found in it), the completionMessage MUST be that content/value exactly. Do not describe the actions or say the content is available in an observation.
             - Set isComplete=true ONLY after at least one action succeeded and its result was verified with real output.
             - Never set isComplete=true on the first response - you must execute steps first.
             - Never repeat the exact same failed command.
@@ -8210,6 +8262,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {{knowledgeSection}}
             {{previousRunsSection}}
             {{workspaceSection}}
+            {{filesReadSection}}
             {{templatesSection}}
             {{strategiesSection}}
             {{userPreferencesSection}}
@@ -9299,11 +9352,26 @@ public sealed class AgentActionRunner : IAgentActionRunner
         string Observation,
         bool RequiresRetry,
         ConversationTurn? TerminalTurn,
-        AgentToolAction? RecoveryAction = null)
+        AgentToolAction? RecoveryAction = null,
+        bool SkipStepCompletion = false)
     {
         public static ActionAttemptResult Completed(string observation)
         {
             return new ActionAttemptResult(observation, RequiresRetry: false, TerminalTurn: null);
+        }
+
+        /// <summary>
+        /// A non-progress action (for example, re-reading an unchanged file).
+        /// The observation is recorded so the model can adjust, but the step is
+        /// not completed, so no false progress is reported.
+        /// </summary>
+        public static ActionAttemptResult CompletedWithoutProgress(string observation)
+        {
+            return new ActionAttemptResult(
+                observation,
+                RequiresRetry: false,
+                TerminalTurn: null,
+                SkipStepCompletion: true);
         }
 
         public static ActionAttemptResult Retry(

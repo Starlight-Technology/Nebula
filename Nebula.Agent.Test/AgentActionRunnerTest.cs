@@ -4712,6 +4712,156 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task repeated_file_read_of_unchanged_file_is_blocked_without_new_evidence()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var prompts = new List<string>();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read the file again.",
+                "Read evidence.txt again",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("The code was found.", "CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions, prompts);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(2, result.Commands.Count);
+        Assert.True(result.Commands[0].Executed);
+        Assert.False(result.Commands[1].Executed);
+        Assert.True(result.Commands[1].Skipped);
+        Assert.Contains("already read", result.Commands[1].Notes, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(result.Evidence);
+        Assert.Contains(
+            result.ActionEvents,
+            item => item.Kind == ActionExecutionEventKind.DeduplicationBlocked);
+        Assert.Contains(
+            prompts,
+            prompt => prompt.Contains(
+                "Files already read in this run",
+                StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(
+            prompts,
+            prompt => prompt.Contains(
+                "Conteudo ja lido anteriormente neste run",
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task file_read_is_allowed_again_after_the_file_changes()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read the updated file.",
+                "Read evidence.txt again",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("The updated code was found.", "UPDATED-9911")
+        ]);
+        var call = 0;
+        var model = CreateLlamaClientMock();
+        model
+            .Setup(client => client.GetStructuredResponseAsync(
+                It.Is<string>(prompt => prompt.Contains(
+                    "task execution agent",
+                    StringComparison.OrdinalIgnoreCase)),
+                It.IsAny<object?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                call++;
+                if (call == 2)
+                {
+                    File.WriteAllText(file, "UPDATED-9911");
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+                }
+
+                return decisions.Dequeue();
+            });
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(2, result.Commands.Count);
+        Assert.All(result.Commands, command => Assert.True(command.Executed));
+        Assert.All(result.Commands, command => Assert.False(command.Skipped));
+        Assert.Contains("UPDATED-9911", result.Commands[1].Output);
+        Assert.DoesNotContain(
+            result.ActionEvents,
+            item => item.Kind == ActionExecutionEventKind.DeduplicationBlocked);
+    }
+
+    [Fact]
+    public async Task repeated_file_read_limit_fails_without_progress()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read again.",
+                "Read evidence.txt again",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read again.",
+                "Read evidence.txt again",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read again.",
+                "Read evidence.txt again",
+                OperationKind.FileRead,
+                targetPath: file)
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Failed, result.ActionStatus);
+        Assert.Contains("lido repetidamente", result.Response, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(result.Evidence);
+        Assert.Equal(3, result.Commands.Count(command => command.Skipped));
+    }
+
+    [Fact]
     public async Task file_read_under_operating_system_root_must_request_approval()
     {
         var osRootFile = OperatingSystem.IsWindows()

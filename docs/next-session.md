@@ -1,10 +1,10 @@
 # Continuidade em 2026-12-15
 
-Medição em 83c0de0 com Ollama local e PostgreSQL 15. Primeiro despacho em 223,754 s e conclusão em 826,380 s. Sete FileRead e um cat recuperaram o marcador, mas a resposta incluiu texto extra. A seção Live FileRead measurement em AGENTS.md contém o cenário e os intervalos. Testar também a correspondência exata da resposta final.
+Medição em 83c0de0 com Ollama local e PostgreSQL 15. Primeiro despacho em 223,754 s e conclusão em 826,380 s. Sete FileRead e um cat recuperaram o marcador, mas a resposta incluiu texto extra. A seção Live FileRead measurement em AGENTS.md contém o cenário e os intervalos. A repetição de FileRead sobre arquivo inalterado foi corrigida com bloqueio determinístico e tres testes em `AgentActionRunnerTest`. O ensaio real foi repetido em 2026-12-15: a execução final fez 1 FileRead + 1 cat, concluiu em 150,389 s (primeiro passo 45,117 s) e recuperou o marcador, mas a resposta ainda incluiu prefixo alem do codigo. A execução intermediária concluiu em 514,264 s sem o marcador e a primeira falhou apos tres FileRead inalterados. O custo em tokens do prompt de decisao ainda nao foi medido. Testar a correspondência exata da resposta final.
 
 ## Objetivo e estado
 
-Última validação no Toolbox com PostgreSQL 15 habilitado. Build incremental de Nebula.slnx incluindo Android sem erros e com quatro avisos CS8981 nas migrações antigas. Passaram 976 testes Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.133 sem casos ignorados.
+Última validação no Toolbox com PostgreSQL 15 habilitado. Build incremental de Nebula.slnx incluindo Android sem erros; a compilação anterior mantinha quatro avisos CS8981 nas migrações antigas. Passaram 979 testes Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.136. Os quatro testes de integração PostgreSQL do Agent passaram isoladamente com banco limpo; em paralelo no mesmo banco eles disputam as migrações.
 
 Fortalecer a continuidade das tarefas locais após falhas. Commits locais por etapa em master a partir de 46f5ece. Consultar `git log -5 --oneline`. Não houve push, deploy nem alteração interna do submódulo Corona.
 
@@ -14,7 +14,9 @@ Um ciclo anterior validou dois processos CLI no mesmo PostgreSQL 15, com criaç�
 
 ## Próxima prioridade
 
-Reproduzir em teste determinístico a repetição de FileRead sobre arquivo inalterado. Verificar como AgentActionRunner.ExecuteFileReadAsync e AgentActionSession levam a evidência à próxima decisão, inclusive a validação de resultado. Preservar a possibilidade de nova leitura quando o arquivo muda. Repetir o ensaio de AGENTS.md após a correção.
+A deduplicação de FileRead esta concluída e validada em ensaio real (1 FileRead + 1 cat, 150,389 s, marcador recuperado). O próximo foco e a correspondência exata da resposta final: o modelo devolveu `O conteúdo de evidence.txt é: NEBULA-LIVE-9914` quando o pedido exigia apenas o código. Investigar um guard determinístico de resposta ou um ajuste de prompt sem overfitting ao modelo 3B. Medir também o custo em tokens do prompt de decisão e reduzir o número de decisões.
+
+Validar a interação da deduplicação com `ResultValidator` quando o validador propõe uma ação corretiva que relê o mesmo arquivo; o bloqueio conta para o limite e não gera nova evidência. No ensaio real, o validador marcou `cat` como mismatch e impediu a conclusão do passo, o que manteve o contador de leituras; revisar essa interação.
 
 Validar o ciclo de aprovação e retomada com um modelo local e execução real no workspace isolado. No teste de processos, o resultado da continuação foi preparado por uma conexão de controle. Revisar Nebula.Postgres.Context/PostgresAutonomyObjectiveRecovery.cs, PostgresAutonomyJobStore.cs e Nebula.Autonomy.Test/PostgresAutonomyStoreIntegrationTest.cs.
 

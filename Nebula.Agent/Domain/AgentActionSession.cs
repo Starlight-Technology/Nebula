@@ -166,8 +166,12 @@ internal sealed class AgentActionSession
     public HashSet<string> ApprovedCommandsForConversation { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public HashSet<string> FilesReadThisSession { get; } =
+    public Dictionary<string, FileReadSnapshot> FilesReadThisSession { get; } =
         new(StringComparer.OrdinalIgnoreCase);
+
+    public const int MaxConsecutiveDuplicateFileReads = 2;
+
+    public int ConsecutiveDuplicateFileReads { get; private set; }
 
     private readonly Dictionary<string, int> _consecutiveFailuresBySignature = new();
 
@@ -177,6 +181,77 @@ internal sealed class AgentActionSession
     public void RecordFailure(string errorSignature)
         => _consecutiveFailuresBySignature[errorSignature] =
             _consecutiveFailuresBySignature.GetValueOrDefault(errorSignature, 0) + 1;
+
+    public static FileReadSnapshot? CaptureFileSnapshot(string path)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var info = new FileInfo(fullPath);
+            return info.Exists
+                ? new FileReadSnapshot(fullPath, info.Length, info.LastWriteTimeUtc.Ticks)
+                : null;
+        }
+        catch (Exception ex) when (
+            ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    public bool TryGetUnchangedFileRead(string path, out FileReadSnapshot snapshot)
+    {
+        snapshot = default!;
+        var current = CaptureFileSnapshot(path);
+        if (current is null ||
+            !FilesReadThisSession.TryGetValue(current.Path, out var previous))
+        {
+            return false;
+        }
+
+        if (previous.Length != current.Length ||
+            previous.LastWriteTimeUtcTicks != current.LastWriteTimeUtcTicks)
+        {
+            return false;
+        }
+
+        snapshot = previous;
+        return true;
+    }
+
+    public void RecordFileRead(FileReadSnapshot snapshot, string? content = null)
+    {
+        FilesReadThisSession[snapshot.Path] = string.IsNullOrEmpty(content)
+            ? snapshot
+            : snapshot with { ContentPreview = TextTruncation.Truncate(content, 12_000) };
+        ConsecutiveDuplicateFileReads = 0;
+    }
+
+    public int RecordDuplicateFileRead()
+    {
+        ConsecutiveDuplicateFileReads++;
+        return ConsecutiveDuplicateFileReads;
+    }
+
+    public static string BuildFilesReadContext(IReadOnlyList<FileReadSnapshot> filesRead)
+    {
+        if (filesRead.Count == 0)
+        {
+            return "No files read yet in this run.";
+        }
+
+        var builder = new StringBuilder();
+        foreach (var file in filesRead)
+        {
+            var modified = new DateTimeOffset(
+                file.LastWriteTimeUtcTicks,
+                TimeSpan.Zero);
+            builder.AppendLine(
+                $"- {file.Path} ({file.Length} bytes, modified {modified:O})");
+        }
+
+        return builder.ToString().TrimEnd();
+    }
 
     public void ResetFailureCount(string errorSignature)
         => _consecutiveFailuresBySignature.Remove(errorSignature);
@@ -216,6 +291,9 @@ internal sealed class AgentActionSession
             PreviousActionResult = PreviousActionResult,
             Observations = Observations.ToList(),
             ExecutionHistory = ExecutionHistory.Entries.ToList(),
+            FilesRead = FilesReadThisSession.Values
+                .OrderBy(snapshot => snapshot.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
             StepNumber = StepNumber,
             RetryNumber = RetryNumber,
             WorkspaceRoot = WorkspaceRoot.Root,
@@ -572,6 +650,7 @@ internal sealed class AgentActionSession
         MarkPlanStepCompleted(objective);
         StepNumber++;
         RetryNumber = 0;
+        ConsecutiveDuplicateFileReads = 0;
     }
 
     public void ApplyPlan(IReadOnlyList<AgentPlanStep>? plan)
@@ -890,6 +969,20 @@ internal sealed class AgentActionSession
             "Repeated error limit reached",
             response,
             failure.Command);
+    }
+
+    public ConversationTurn FailRepeatedFileRead(string path, string reason)
+    {
+        var response =
+            $"A execucao automatica foi interrompida porque o arquivo {path} foi lido " +
+            "repetidamente sem mudar e sem gerar progresso. " +
+            $"Motivo: {reason} Reutilize a evidencia ja obtida ou altere o arquivo antes de ler novamente.";
+        return Finish(
+            ActionExecutionEventKind.Failed,
+            ActionExecutionStatus.Failed,
+            "Repeated file read without progress",
+            response,
+            $"read-file \"{path}\"");
     }
 
     public ConversationTurn FailCommandNotFoundAlternative(

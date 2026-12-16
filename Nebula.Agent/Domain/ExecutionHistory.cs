@@ -30,6 +30,12 @@ public sealed class ExecutionHistoryEntry
     public string ErrorSignature { get; init; } = string.Empty;
 }
 
+public sealed record FileReadSnapshot(
+    string Path,
+    long Length,
+    long LastWriteTimeUtcTicks,
+    string ContentPreview = "");
+
 public sealed class ExecutionHistory
 {
     public const int DefaultCapacity = 12;

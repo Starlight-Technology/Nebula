@@ -44,6 +44,27 @@ answer was `Leia o conteúdo de evidence.txt: CORAL-8397`. Marker retrieval
 passed, but exact output failed because the request required only `CORAL-8397`.
 Track both criteria and repeated reads when comparing future runs.
 
+Follow-up on the repeated reads: `AgentActionSession` records each file's
+size and last-write time, `ExecuteFileReadAsync` blocks a re-read of an
+unchanged file without creating new evidence, and the decision prompt lists
+"Files already read in this run" so the planner reuses the prior observation.
+A re-read is allowed after the file changes; the third consecutive duplicate
+fails the run with "Repeated file read without progress". Covered by three
+`AgentActionRunnerTest` cases.
+
+The live measurement was repeated on 2026-12-15 with the same
+`qwen2.5-coder:3b` digest (`f72c60cabf62`), CPU-only, a reused local Ollama
+volume and a fresh disposable PostgreSQL 15. Three consecutive runs used
+markers 7741, 8822 and 9914. The final run did one FileRead and one `cat`,
+produced no duplicate-read block, and reached Completed in 150.389 s (first
+step 45.117 s after StartedAt), versus seven FileReads and 826.380 s in the
+baseline. The stored answer was `O conteúdo de evidence.txt é:
+NEBULA-LIVE-9914`: marker retrieval passed, exact output still failed because
+the request asked only for the code. The intermediate run, after the guard but
+before the content re-injection and final prompt rules, completed in 514.264 s
+without the marker; the first run failed after three unchanged re-reads when
+the model kept switching to `cat`. Treat these single samples as directional.
+
 ## Validation notes
 
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
@@ -56,7 +77,10 @@ database and NEBULA_TEST_POSTGRES_CONNECTION. Without it the PostgreSQL
 integration tests in Agent and Autonomy are reported as skipped.
 
 2026-12-15 validation in dotnet-dev with disposable PostgreSQL 15 enabled:
-976 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,133 total).
+979 Agent, 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,136 total).
+The four Agent PostgreSQL integration tests must run sequentially with a clean
+database (or separate databases); running them in parallel against one database
+races the migrations.
 The solution build including Android passed with four existing CS8981 warnings.
 Android device testing remains pending.
 

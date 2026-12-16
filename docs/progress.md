@@ -1,5 +1,21 @@
 # Progresso em 2026-12-15
 
+## Leitura repetida de arquivo inalterado
+
+O ensaio real havia registrado sete FileRead do mesmo arquivo. `AgentActionSession` agora guarda tamanho e data de modificacao de cada arquivo lido no run; `ExecuteFileReadAsync` bloqueia nova leitura quando o arquivo nao mudou, registra `DeduplicationBlocked` sem criar evidencia e devolve o controle ao planner. O decision prompt lista "Files already read in this run" para o modelo reutilizar a observacao. Se o arquivo mudar (tamanho ou mtime), a leitura e permitida e a impressao digital e atualizada. Duas tentativas repetidas ainda sao toleradas; a terceira encerra o run com "Repeated file read without progress".
+
+Tres testes em `AgentActionRunnerTest` cobrem: bloqueio sem nova evidencia e prompt com a lista; liberacao apos alteracao do arquivo; limite que falha o run. `Nebula.Agent.Test` passou com 975 casos e 4 integracoes PostgreSQL ignoradas (979 no total). Com PostgreSQL 15 descartavel, os quatro testes de integracao passaram quando executados isoladamente com banco limpo; executa-los em paralelo no mesmo banco disputa as migracoes (3 falhas), portanto rode-os em sequencia ou com bancos separados. Autonomy 70, App 47, Web 24 e Habitat 16 passaram. Build de `Nebula.slnx` com Android via Toolbox concluiu sem erros.
+
+O ensaio real foi repetido com `qwen2.5-coder:3b` (digest `f72c60cabf62`), CPU-only, volume Ollama local e PostgreSQL 15 descartavel. Tres execucoes:
+
+| Marcador | Resultado | Tempo total | Primeiro passo | Comandos |
+| --- | --- | ---: | ---: | --- |
+| 7741 | Failed | 409,002 s | 66,394 s | 4 FileRead + 2 terminal |
+| 8822 | Completed | 514,264 s | 63,382 s | 3 FileRead + 3 terminal |
+| 9914 | Completed | 150,389 s | 45,117 s | 1 FileRead + 1 terminal |
+
+A execucao final nao gerou bloqueio de duplicata e recuperou o marcador (`O conteúdo de evidence.txt é: NEBULA-LIVE-9914`), mas a resposta ainda incluiu prefixo alem do codigo pedido. A primeira execucao falhou apos tres FileRead inalterados; a intermediaria concluiu sem o marcador. O custo em tokens do prompt de decisao nao foi medido; a reducao de 7 FileRead e 826,380 s para 1 FileRead e 150,389 s e direcional.
+
 ## Medição real com qwen2.5-coder:3b em CPU
 
 No commit 83c0de0, a CLI compilou no Toolbox com quatro avisos CS8981 e executou em Podman sem rede externa. O despacho levou 223,754 s, dos quais 171,315 s foram avaliação do prompt. O primeiro FileRead já retornou o marcador correto. Após sete FileRead, um cat e uma nova decisão por divergência na validação, o PostgreSQL registrou Completed em 826,380 s. A resposta incluiu uma frase além do marcador. O ensaio confirma recuperação e falha no formato exato. AGENTS.md contém os tempos, o pedido e o método de verificação. Os contêineres de ensaio foram encerrados.

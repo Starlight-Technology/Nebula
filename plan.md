@@ -9,7 +9,8 @@
 - [x] P1. Exigir conclusão dos checkpoints antes de finalizar a execução e preservar o marcador em revisões.
 
 - [x] P1. Medir a primeira ação real com qwen2.5-coder:3b em CPU. Despacho em 223,754 s e FileRead confirmado pelo PostgreSQL. Ver AGENTS.md.
-- [ ] P1. Evitar leituras repetidas sem progresso e avaliar o custo do prompt de decisão de 5.307 tokens.
+- [x] P1. Evitar leituras repetidas sem progresso: FileRead de arquivo inalterado e ja lido no run e bloqueado sem gerar nova evidencia, e o planner recebe a lista de arquivos ja lidos; nova leitura continua permitida quando o arquivo muda. Coberto por tres testes deterministas em AgentActionRunnerTest. Ensaio real de 2026-12-15: 1 FileRead + 1 cat, 150,389 s (primeiro passo 45,117 s) contra 7 FileRead e 826,380 s do baseline; marcador recuperado, mas a resposta ainda incluiu prefixo alem do codigo.
+- [ ] P1. Avaliar o custo do prompt de decisao de 5.307 tokens e reduzir o numero de decisoes por tarefa no ensaio real.
 
 - [x] P0. Encerrar o turno da CLI em SIGTERM com registro de cancelamento confirmado em PostgreSQL e Ollama local.
 
