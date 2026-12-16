@@ -15,20 +15,25 @@ namespace Nebula.Agent.Infrastructure.Execution;
 public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueue
 {
     private readonly Channel<AgentRunWorkItem> _queue = Channel.CreateBounded<AgentRunWorkItem>(64);
-    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _running = new();
+    private sealed record ActiveRun(CancellationTokenSource Cancellation, CancellationTokenSource Deadline);
+    private static readonly TimeSpan RenewalDeadline = TimeSpan.FromSeconds(60);
+    private readonly ConcurrentDictionary<Guid, ActiveRun> _running = new();
     private readonly ConcurrentDictionary<Guid, bool> _pendingCancellation = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly IAgentRunEventPublisher _eventPublisher;
     private readonly ILogger<AgentRunBackgroundService> _logger;
+    private readonly TimeProvider _clock;
 
     public AgentRunBackgroundService(
         IServiceProvider serviceProvider,
         IAgentRunEventPublisher eventPublisher,
-        ILogger<AgentRunBackgroundService> logger)
+        ILogger<AgentRunBackgroundService> logger,
+        TimeProvider? clock = null)
     {
         _serviceProvider = serviceProvider;
         _eventPublisher = eventPublisher;
         _logger = logger;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public async ValueTask EnqueueAsync(AgentRunWorkItem workItem, CancellationToken cancellationToken = default)
@@ -56,11 +61,11 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
             return true;
         }
 
-        if (_running.TryGetValue(runId, out var cancellation))
+        if (_running.TryGetValue(runId, out var active))
         {
             try
             {
-                cancellation.Cancel();
+                active.Cancellation.Cancel();
                 return true;
             }
             catch (ObjectDisposedException)
@@ -100,13 +105,16 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
     private async Task ProcessWorkItemAsync(AgentRunWorkItem workItem, CancellationToken stoppingToken)
     {
         var runId = workItem.RunId;
-        var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(workItem.CancellationToken, stoppingToken);
-        _running[runId] = linkedCts;
+        using var scope = _serviceProvider.CreateScope();
+        var runStore = scope.ServiceProvider.GetService<IAgentRunStore>();
+        using var deadline = new CancellationTokenSource(
+            runStore is IAgentRunRecoveryStore ? RenewalDeadline : Timeout.InfiniteTimeSpan, _clock);
+        var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+            workItem.CancellationToken, stoppingToken, deadline.Token);
+        _running[runId] = new ActiveRun(linkedCts, deadline);
 
         _logger.LogInformation("Processing agent run {RunId}", runId);
 
-        using var scope = _serviceProvider.CreateScope();
-        var runStore = scope.ServiceProvider.GetService<IAgentRunStore>();
         var identityService = scope.ServiceProvider.GetService<NebulaIdentityService>();
         var presenceService = scope.ServiceProvider.GetService<NebulaPresenceService>();
         using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(linkedCts.Token);
@@ -137,10 +145,10 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 return;
             }
 
-            if (runStore is IAgentRunRecoveryStore recovery &&
-                await recovery.RefreshRunsAsync([runId], linkedCts.Token) != 1)
+            if (runStore is IAgentRunRecoveryStore recovery)
             {
-                throw new InvalidOperationException($"Run {runId} is no longer active. Execution refused.");
+                if (await recovery.RefreshRunsAsync([runId], linkedCts.Token) != 1)
+                    throw new InvalidOperationException($"Run {runId} is no longer active. Execution refused.");
             }
 
             await PersistPresenceAsync(
@@ -153,7 +161,9 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
             var progress = new AgentRunTypedProgressReporter(_eventPublisher, runId);
 
+            linkedCts.Token.ThrowIfCancellationRequested();
             var turn = await runner.RunAsync(workItem.Request, progress, linkedCts.Token);
+            deadline.Token.ThrowIfCancellationRequested();
 
             if (turn.IsCancelled || turn.ActionStatus == ActionExecutionStatus.Cancelled)
             {
@@ -244,6 +254,13 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
             _eventPublisher.Publish(new AgentRunCompletedEvent(runId, DateTimeOffset.UtcNow, turn));
             _logger.LogInformation("Agent run {RunId} completed with status {Status}", runId, turn.ActionStatus);
         }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            const string reason = "Worker could not confirm the run heartbeat within 60 seconds.";
+            _logger.LogError("Run {RunId} stopped: {Reason}", runId, reason);
+            _eventPublisher.Publish(new AgentRunFailedEvent(runId, DateTimeOffset.UtcNow, reason, null));
+            await PersistTerminalStatusAsync(runStore, runId, "Failed", reason, false, overwriteFinished: true);
+        }
         catch (OperationCanceledException) when (linkedCts.Token.IsCancellationRequested)
         {
             await PersistTerminalStatusAsync(
@@ -296,7 +313,7 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
 
     private async Task MonitorRunsAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15), _clock);
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -321,17 +338,33 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
             {
                 // Snapshot the queue first. Dequeue adds to _running before
                 // removing from _pendingCancellation, so transitions are covered.
-                var local = _pendingCancellation.Keys.Union(_running.Keys).ToArray();
+                var pending = _pendingCancellation.Keys;
+                var active = _running.ToArray();
+                var local = pending.Union(active.Select(pair => pair.Key)).ToArray();
+                var started = _clock.GetTimestamp();
                 var refreshed = await recovery.RefreshRunsAsync(local, cancellationToken);
-                if (refreshed < local.Length)
+                foreach (var (id, run) in active)
                 {
-                    // Queued items are checked again before dispatch. Only an
-                    // in-flight tool needs cooperative cancellation now.
-                    foreach (var id in local.Where(_running.ContainsKey))
+                    if (refreshed < local.Length)
                     {
-                        var run = await runStore.GetRunAsync(id, cancellationToken);
-                        if (run is null || run.IsCancelled || run.Status == "Failed")
+                        var saved = await runStore.GetRunAsync(id, cancellationToken);
+                        if (saved is null || saved.IsCancelled || saved.Status == "Failed")
                             Cancel(id);
+                        if (saved is null || saved.FinishedAt is not null ||
+                            !AgentRunStates.IsInterruptedCandidate(saved.Status))
+                            continue;
+                    }
+
+                    // A slow database response must not extend ownership past
+                    // the heartbeat's original timestamp.
+                    var remaining = RenewalDeadline - _clock.GetElapsedTime(started);
+                    try
+                    {
+                        run.Deadline.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Completion raced this heartbeat.
                     }
                 }
 

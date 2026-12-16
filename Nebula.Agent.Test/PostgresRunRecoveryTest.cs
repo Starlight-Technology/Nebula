@@ -30,7 +30,10 @@ public sealed class PostgresRunRecoveryTest
             await owner.SaveRunAsync(run);
 
         var token = CancellationToken.None;
-        Assert.Equal(0, await observer.FailAbandonedRunsAsync(token));
+        // A reused disposable database may contain stale rows from earlier runs.
+        await observer.FailAbandonedRunsAsync(token);
+        foreach (var run in runs)
+            Assert.Equal(run.Status, (await observer.GetRunAsync(run.Id))!.Status);
         var ids = runs.Select(run => run.Id).ToArray();
         await observerContext.AgentRuns.Where(row => ids.Contains(row.Id))
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.LastHeartbeatAt, now.AddMinutes(-5)));

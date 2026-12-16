@@ -17,6 +17,62 @@ namespace Nebula.Agent.Test;
 public sealed class AgentRunBackgroundServiceTest
 {
     [Fact]
+    public async Task missed_renewal_deadline_stops_running_tool_and_reports_failure()
+    {
+        var store = new Mock<IAgentRunStore>();
+        store.As<IAgentRunRecoveryStore>()
+            .Setup(value => value.RefreshRunsAsync(It.IsAny<Guid[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        var clock = new Mock<TimeProvider>();
+        var expire = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        clock.Setup(value => value.CreateTimer(It.IsAny<TimerCallback>(), It.IsAny<object?>(),
+                It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
+            .Returns<TimerCallback, object?, TimeSpan, TimeSpan>((callback, state, due, _) =>
+            {
+                if (due == TimeSpan.FromSeconds(60))
+                    expire.TrySetResult(() => callback(state));
+                return Mock.Of<ITimer>();
+            });
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new Mock<IAgentActionRunner>();
+        runner.Setup(value => value.RunAsync(It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(), It.IsAny<CancellationToken>()))
+            .Returns<AgentActionRunRequest, IProgress<ConversationTurn>?, CancellationToken>(
+                async (_, _, token) =>
+                {
+                    started.SetResult(token);
+                    await Task.Delay(Timeout.Infinite, token);
+                    throw new InvalidOperationException("Unexpected completion.");
+                });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton(clock.Object);
+        services.AddSingleton(store.Object);
+        services.AddSingleton(runner.Object);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            var id = await orchestrator.RunAsync(CreateRequest());
+            var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(token.IsCancellationRequested);
+            (await expire.Task.WaitAsync(TimeSpan.FromSeconds(5)))();
+            var events = await CollectUntilTerminalAsync(orchestrator, id);
+            var failure = Assert.IsType<AgentRunFailedEvent>(events.Last());
+            Assert.Contains("heartbeat", failure.ErrorMessage);
+            Assert.True(token.IsCancellationRequested);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task recovered_queued_run_must_not_reach_the_runner()
     {
         var store = new Mock<IAgentRunStore>();

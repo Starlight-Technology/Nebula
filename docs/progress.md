@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — perda de conexão durante inferência
+
+Após renovação aos 14,9 s, o banco descartável recusou novas conexões e desconectou a CLI. Quatro ciclos de manutenção falharam. O worker sinalizou falha aos 60 s sem confirmação e o Ollama cancelou a tarefa. O banco indisponível impossibilitou a gravação terminal imediata. Outro worker marcou Failed aos 100,5 s da última atividade, com zero etapas executadas. Um teste reutilizando o banco revelou que execuções antigas interferiam na contagem inicial de recuperações. O teste agora verifica seus próprios registros na primeira varredura. Passaram 1.168 testes com PostgreSQL 15 e o build incremental da solução incluindo Android.
+
 ## 2026-12-16 — queda durante inferência local
 
 No ensaio Podman com PostgreSQL 15 e Ollama em CPU, o segundo worker iniciou quando o run tinha 35,8 s. O run permaneceu Running e renovou a atividade aos 44,9 s e 59,9 s. A CLI de teste terminou abruptamente com saída 137. Sem reinício, o segundo worker marcou Failed e FinishedAt após 99,7 s desde a última renovação. O banco manteve um run e nenhuma etapa. PostgresRunRecoveryTest também verificou preservação de aprovações e rejeição de gravações tardias por contextos novos e antigos. O EF confirmou que o modelo corresponde à migração.

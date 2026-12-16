@@ -135,8 +135,8 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 ## Validation notes
 
 2026-12-16 latest validation in dotnet-dev. Incremental solution build including
-Android passed. With disposable PostgreSQL 15, 1,003 Agent, 70 Autonomy, 54 App,
-24 Web and 16 Habitat tests passed (1,167 total, no skips). A live CLI test
+Android passed. With disposable PostgreSQL 15, 1,004 Agent, 70 Autonomy, 54 App,
+24 Web and 16 Habitat tests passed (1,168 total, no skips). A live CLI test
 used a synthetic file in /etc inside a disposable container. FileRead stopped
 at AwaitingApproval before reading. Simulated Once approval created a linked
 Completed child with the exact code and one manual approval record. The
@@ -157,6 +157,11 @@ InterruptedAt. Upgrade all workers together. Older workers do not renew runs.
 PostgreSQL workers refresh queued and executing IDs every 15 s. Startup and
 periodic recovery mark unfinished active runs Failed after 90 s without a
 heartbeat. InterruptedAt fences late saves. Recovery never replays a tool.
+The local worker requests cooperative cancellation after 60 s without a
+confirmed renewal. This is independent of Ollama inference duration. A live
+database outage test cancelled generation and recovered the row 100.5 s
+after the last heartbeat. Non-cooperative external tools can still outlive
+the cancellation request.
 An isolated two-process test observed recovery after 99.7 s from the last
 heartbeat. A database outage longer than the grace period can also expire a run.
 

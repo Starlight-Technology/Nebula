@@ -10,11 +10,11 @@ A leitura explícita de um código no diretório raiz do workspace teve mediana 
 
 A última etapa preservou o pedido original de uma leitura aprovada. O ensaio de CLI com Ollama e PostgreSQL 15 confirmou AwaitingApproval sem leitura, aprovação simulada Once e execução filha Completed com resposta exata. Ver AgentRunOrchestrator.RunApprovedCommandAsync, AgentActionRunner.RunApprovedActionAsync e approved_read_returns_exact_code_only_for_matching_parent. Falhas aprovadas já encerram a tentativa antes da continuação de sucesso.
 
-O build incremental da solução com Android passou sem avisos. Passaram 1.003 Agent, 70 Autonomy, 54 App, 24 Web e 16 Habitat, total de 1.167 sem casos ignorados. A coleção PostgresTestDatabase serializa as classes Agent com migrações. Usar um banco descartável por processo. Contêineres temporários encerrados.
+O build incremental da solução com Android passou sem avisos. Passaram 1.004 Agent, 70 Autonomy, 54 App, 24 Web e 16 Habitat, total de 1.168 sem casos ignorados. A coleção PostgresTestDatabase serializa as classes Agent com migrações. Usar um banco descartável por processo. Contêineres temporários encerrados.
 
 ## Próxima prioridade
 
-A migração 20261216154026_add_agent_run_heartbeat e AgentRunBackgroundService foram validados com duas instâncias. O segundo worker preservou a execução ativa e detectou a queda após 99,7 s sem atividade. Ver PostgresRunRecoveryTest. Atualizar workers juntos. Próxima prioridade é verificar perda de conexão prolongada do worker com o banco durante execução e o comportamento do cancelamento cooperativo quando outro worker recupera o run. Não repetir ferramentas automaticamente.
+A migração 20261216154026_add_agent_run_heartbeat e AgentRunBackgroundService foram validados com duas instâncias. Atualizar workers juntos. O segundo worker preservou a execução ativa e detectou a queda após 99,7 s sem atividade. Na perda prolongada do banco, o prazo local de 60 s cancelou a geração e a reconciliação ocorreu aos 100,5 s. Ver PostgresRunRecoveryTest e missed_renewal_deadline_stops_running_tool_and_reports_failure. Próxima prioridade é testar uma falha curta de conexão durante um run ativo e garantir que a renovação subsequente mantenha a execução original sem duplicar ferramentas.
 
 Permanecem pendentes Android em dispositivo, o aviso histórico de páginas de 16 KB do SkiaSharp e a validação conjunta com MongoDB e SearXNG. FullFlowIntegrationTest.create_folder_and_verify falhou em uma execução anterior e passou nas repetições. Sem bloqueio de autorização para os ensaios isolados.
 
