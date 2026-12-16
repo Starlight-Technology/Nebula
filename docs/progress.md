@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — evitar migrações concorrentes nos testes
+
+As quatro classes Agent que usam o banco descartável compartilham uma coleção xUnit. Passaram 991 testes em um banco PostgreSQL 15 novo e 46 testes filtrados em outro banco limpo. Nenhum caso ignorado. A coleção não altera o paralelismo das demais classes.
+
 ## 2026-12-16 — leitura única com resposta exata
 
 A execução 25205ae7-3b05-43ee-93f3-bf9e127a2b8e com qwen2.5-coder:3b, contexto 8192 e PostgreSQL 15 descartável confirmou um FileRead, saída 0, Allow, sem aprovação automática e resposta exatamente ORBIT-5728. Primeiro despacho em 185,639 s e total de 188,780 s. O modelo recebeu 5.427 tokens, portanto o número de 2.050 da medição anterior não se repetiu. CLI compilada e 987 testes Agent passaram com quatro integrações ignoradas. Seis novos casos cobrem pedidos simples, tarefas adicionais, conteúdo ambíguo e caminho diferente.

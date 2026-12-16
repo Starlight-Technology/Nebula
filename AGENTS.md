@@ -127,8 +127,11 @@ integration tests in Agent and Autonomy are reported as skipped.
 databases), 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,141
 total). Without PostgreSQL, Agent reports 980 passed and 4 skipped, and
 Autonomy reports 63 passed and 5 skipped. The four Agent PostgreSQL integration
-tests must run sequentially with a clean database (or separate databases);
-running them in parallel against one database races the migrations.
+tests now share the xUnit collection `[Collection(nameof(PostgresTestDatabase))]`.
+Apply it to new test classes using the same database. The subsequent full Agent
+suite passed with 991 tests against one fresh PostgreSQL 15 database. Use separate
+disposable databases for concurrent processes because collections only serialize
+within an assembly.
 The solution build including Android passed with four existing CS8981 warnings.
 Android device testing remains pending.
 

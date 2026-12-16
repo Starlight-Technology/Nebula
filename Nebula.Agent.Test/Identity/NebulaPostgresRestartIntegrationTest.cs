@@ -7,6 +7,7 @@ using Nebula.Services.Identity;
 
 namespace Nebula.Agent.Test.Identity;
 
+[Collection(nameof(PostgresTestDatabase))]
 public sealed class NebulaPostgresRestartIntegrationTest
 {
     [PostgresFact]

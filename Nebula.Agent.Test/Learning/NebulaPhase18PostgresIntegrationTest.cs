@@ -5,6 +5,7 @@ using Nebula.Postgres.Context;
 
 namespace Nebula.Agent.Test.Learning;
 
+[Collection(nameof(PostgresTestDatabase))]
 public sealed class NebulaPhase18PostgresIntegrationTest
 {
     [PostgresFact]

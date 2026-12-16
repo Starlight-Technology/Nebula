@@ -6,6 +6,7 @@ using Nebula.Services.Learning;
 
 namespace Nebula.Agent.Test.Learning;
 
+[Collection(nameof(PostgresTestDatabase))]
 public sealed class PostgresNebulaOpenQuestionStoreIntegrationTest
 {
     [PostgresFact]

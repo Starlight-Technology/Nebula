@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P0. Serializar as classes de integração Agent que migram o mesmo banco PostgreSQL descartável.
+
 - [x] P1. Concluir leitura explícita de código com a evidência do primeiro FileRead. Validado com uma ação e resposta exata em PostgreSQL 15.
 
 - [x] P0. Preservar indentação e rejeitar gerações Ollama interrompidas ou com fragmentos JSON inválidos.

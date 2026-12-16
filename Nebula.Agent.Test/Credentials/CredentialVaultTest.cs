@@ -10,6 +10,7 @@ using Nebula.Services.Credentials;
 
 namespace Nebula.Agent.Test.Credentials;
 
+[Collection(nameof(PostgresTestDatabase))]
 public sealed class CredentialVaultTest
 {
     private const string SecretText = "super-secret-value";

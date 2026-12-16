@@ -1,5 +1,7 @@
 # Continuidade em 2026-12-15
 
+A suíte Agent pode rodar em uma única base PostgreSQL descartável por processo. A coleção PostgresTestDatabase serializa as quatro classes que disputavam migrações. Validação com 991 testes sem casos ignorados.
+
 ## Atualização de 2026-12-16
 
 O ensaio real de leitura única com resposta exata passou em 188,780 s, sem cat. Ver AGENTS.md. O próximo gargalo é o primeiro planejamento. O teste de aprovação e retomada também segue pendente. Os registros de 15 de dezembro abaixo são históricos.
