@@ -114,6 +114,8 @@ public sealed class AgentActionRunRequest
 
 public sealed class AgentApprovedAction
 {
+    internal string? OriginalReadPrompt { get; init; }
+
     public string Objective { get; set; } = string.Empty;
 
     public string Command { get; set; } = string.Empty;

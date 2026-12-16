@@ -134,6 +134,15 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 
 ## Validation notes
 
+2026-12-16 latest validation in dotnet-dev. Incremental solution build including
+Android passed. With disposable PostgreSQL 15, 999 Agent, 70 Autonomy, 47 App,
+24 Web and 16 Habitat tests passed (1,156 total, no skips). A live CLI test
+used a synthetic file in /etc inside a disposable container. FileRead stopped
+at AwaitingApproval before reading. Simulated Once approval created a linked
+Completed child with the exact code and one manual approval record. The
+original run remained AwaitingApproval. Keep the parent, conversation, step
+and target checks when handling approved reads.
+
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
 
 2026-12-15 indexing update. ProjectDocumentationIndexer prioritizes root README.md and docs, skips nested build outputs and links, and caps discovery at 256 directories and 10,000 entries. Run ProjectDocumentationIndexerTest in Toolbox when changing discovery.

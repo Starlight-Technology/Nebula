@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — retomada de FileRead na CLI
+
+Em contêiner isolado, o modelo pediu acesso a um arquivo sintético em /etc. A aprovação Once simulada gerou uma filha Completed com stdout correto e resposta genérica. Após recuperar o pedido da etapa original, repetimos o ensaio em banco novo. A filha d3b162d1-8ba5-422f-9669-2abc3308ec75 referenciou 4cfad8ca-4468-40ab-88d3-1f44763ee0b7 e armazenou exatamente CLOUD_0942. Houve um registro de aprovação e nenhum auto-approve. Build completo incremental sem avisos. 1.156 testes passaram com PostgreSQL 15.
+
 ## 2026-12-16 — seleção determinística de FileRead
 
 Três processos CLI usaram DELTA-6239, SUN-8092 e CLOUD_0942 com o pedido de referência. Os tempos registrados pelo PostgreSQL foram 406,571 ms, 368,565 ms e 379,053 ms. Cada execução teve uma leitura bem-sucedida, sem cat, e retornou exatamente o código. Ollama recebeu apenas GET /api/tags. Passaram 995 testes Agent com PostgreSQL 15, incluindo bloqueio, aprovação pendente sem evidência e leitura permitida.

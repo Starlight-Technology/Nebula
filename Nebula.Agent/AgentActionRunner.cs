@@ -1036,7 +1036,11 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return continued;
         }
 
-        var result = session.Complete(
+        var readCompletion = approved.OriginalReadPrompt is { } prompt &&
+                             approved.OperationKind == OperationKind.FileRead
+            ? TryCompleteSingleCodeRead(session, prompt)
+            : null;
+        var result = session.Complete(readCompletion?.CompletionMessage ??
             $"Comando aprovado executado. {actionResult.Observation}");
 
         await PersistRunAsync(request, result, cancellationToken);
@@ -1128,7 +1132,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     logger.Log($"[AGENT] Decision run={runId} attempt={attempts} durationMs={(long)Stopwatch.GetElapsedTime(decisionStarted).TotalMilliseconds} cancelled={cancellationToken.IsCancellationRequested}");
                 }
             }
-            else if (checkSingleRead && TryCompleteSingleCodeRead(session) is { } completion)
+            else if (checkSingleRead && TryCompleteSingleCodeRead(session, session.Request.Prompt) is { } completion)
             {
                 // A failed deterministic verification must return to the planner.
                 checkSingleRead = false;
@@ -1347,7 +1351,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         };
     }
 
-    private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session)
+    private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session, string prompt)
     {
         if (session.Evidence is not [{ Success: true, OperationKind: OperationKind.FileRead,
                 FilePath: { } file, StdOut: { } output }] ||
@@ -1356,7 +1360,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return null;
         }
 
-        var request = SingleCodeReadRequest.Match(session.Request.Prompt);
+        var request = SingleCodeReadRequest.Match(prompt);
         var code = output.Trim();
         if (!request.Success || !Path.IsPathFullyQualified(file) ||
             !string.Equals(request.Groups["path"].Value, file, StringComparison.Ordinal) ||
@@ -1371,7 +1375,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         {
             IsComplete = true,
             CompletionMessage = code,
-            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase)
+            ReasoningSummary = prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase)
                 ? "O arquivo contém um único código."
                 : "The requested file yielded a single code."
         };

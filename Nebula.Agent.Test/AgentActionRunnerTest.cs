@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Moq;
 using Nebula.Agent.Application;
+using Nebula.Agent.Application.Events;
 using Nebula.Agent.Data;
 using Nebula.Core.Agent;
 using Nebula.Core.Configuration;
@@ -4897,6 +4898,50 @@ public sealed class AgentActionRunnerTest
         Assert.Contains("lido repetidamente", result.Response, StringComparison.OrdinalIgnoreCase);
         Assert.Single(result.Evidence);
         Assert.Equal(3, result.Commands.Count(command => command.Skipped));
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task approved_read_returns_exact_code_only_for_matching_parent(
+        bool sameConversation, bool sameStep, bool samePath)
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "value.txt");
+        await File.WriteAllTextAsync(file, "CODE-718\n");
+        var id = Guid.NewGuid();
+        var conversation = Guid.NewGuid();
+        var command = new CommandExecution
+        {
+            Objective = "Read value.txt", OperationKind = OperationKind.FileRead,
+            TargetPath = file, WorkingDirectory = workspace.Path, Run = $"read-file \"{file}\""
+        };
+        var step = new AgentStepRecord(sameStep ? command.StepId : Guid.NewGuid(), id, 1, 1,
+            OperationKind.FileRead, command.Objective, command.Run, workspace.Path,
+            samePath ? file : file + ".bak", null, false, DateTimeOffset.UtcNow, null, null,
+            SafetyDecision: CommandSafetyDecisionType.AskApproval);
+        var parent = new AgentRun(id, sameConversation ? conversation : Guid.NewGuid(),
+            Guid.NewGuid(), $"Read {file} using FileRead and reply only with the code.",
+            "test", "AwaitingApproval", DateTimeOffset.UtcNow, null, null, false, [step]);
+        var store = new Mock<IAgentRunStore>();
+        store.Setup(s => s.GetRunIdByStepIdAsync(command.StepId, It.IsAny<CancellationToken>())).ReturnsAsync(id);
+        store.Setup(s => s.GetRunAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(parent);
+        var queue = new Mock<IAgentRunQueue>();
+        AgentRunWorkItem? queued = null;
+        queue.Setup(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRunWorkItem, CancellationToken>((item, _) => queued = item)
+            .Returns(ValueTask.CompletedTask);
+        var orchestrator = new AgentRunOrchestrator(queue.Object, Mock.Of<IAgentRunEventPublisher>(), store.Object);
+        await orchestrator.RunApprovedCommandAsync(command, ApprovalScope.Once, conversation, Guid.NewGuid());
+
+        var result = await CreateRunner(CreateLlamaClientMock()).RunAsync(queued!.Request, progress: null);
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        if (sameConversation && sameStep && samePath)
+            Assert.Equal("CODE-718", result.Response);
+        else
+            Assert.DoesNotContain("CODE-718", result.Response);
     }
 
     [Fact]

@@ -160,6 +160,18 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
         var parentRunId = _runStore is null
             ? null
             : await _runStore.GetRunIdByStepIdAsync(command.StepId, cancellationToken);
+        string? originalReadPrompt = null;
+        if (command.OperationKind == OperationKind.FileRead &&
+            parentRunId is { } id && _runStore is not null &&
+            await _runStore.GetRunAsync(id, cancellationToken) is
+                { Status: "AwaitingApproval", Steps: [var step] } parent &&
+            parent.ConversationId == conversationId &&
+            step.Id == command.StepId && step.OperationKind == OperationKind.FileRead &&
+            step.SafetyDecision == CommandSafetyDecisionType.AskApproval &&
+            !step.Success && step.TargetPath == command.TargetPath)
+        {
+            originalReadPrompt = parent.Prompt;
+        }
         var request = new AgentActionRunRequest
         {
             ConversationId = conversationId,
@@ -180,6 +192,7 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             ParentRunId = parentRunId,
             ApprovedAction = new AgentApprovedAction
             {
+                OriginalReadPrompt = originalReadPrompt,
                 Objective = command.Objective,
                 Command = command.Run,
                 OperationKind = command.OperationKind,
