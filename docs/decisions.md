@@ -1,5 +1,9 @@
 # Decisões de engenharia
 
+## 2026-12-16 — aprovações concorrentes
+
+A reserva no PostgreSQL precede o envio à fila. O bloqueio termina antes da execução da ferramenta. Uma queda entre o commit e a fila pode deixar a ação sem execução, mas não concede repetição automática. A recuperação de runs interrompidos e uma nova solicitação explícita são necessárias nesse caso. A garantia cobre o orquestrador com PostgreSQL, não implementações sem armazenamento durável.
+
 ## 2026-12-16 — selecionar FileRead sem inferência
 
 A primeira decisão custou 169,140 s para escolher uma ferramenta e um caminho já especificados. Para pedidos simples e inequívocos basta montar AgentToolAction localmente. Preservamos as verificações de segurança e o retorno ao modelo se a evidência não for suficiente. O ensaio mede o fluxo determinístico e não representa a velocidade do modelo.

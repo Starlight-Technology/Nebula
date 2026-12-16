@@ -10,6 +10,9 @@ using Nebula.Core.Safety;
 
 namespace Nebula.Agent.Application;
 
+public sealed class ApprovalUnavailableException() : InvalidOperationException(
+    "A aprovação não corresponde a uma etapa pendente ou já possui continuação.");
+
 public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
 {
     private readonly IAgentRunQueue _queue;
@@ -27,7 +30,11 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
         _runStore = runStore;
     }
 
-    public async Task<Guid> RunAsync(AgentActionRunRequest request, CancellationToken cancellationToken = default)
+    public Task<Guid> RunAsync(AgentActionRunRequest request, CancellationToken cancellationToken = default) =>
+        SubmitAsync(request, null, cancellationToken);
+
+    private async Task<Guid> SubmitAsync(
+        AgentActionRunRequest request, Guid? approvalStepId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var runId = Guid.NewGuid();
@@ -66,7 +73,19 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
                 Approvals: [],
                 WorkspaceRoot: request.WorkspaceRoot,
                 ParentRunId: request.ParentRunId);
-            await _runStore.SaveRunAsync(agentRun, CancellationToken.None);
+            if (request.ApprovedAction is { } approved && _runStore is IAgentApprovalReservationStore reservations)
+            {
+                if (approvalStepId is not { } stepId ||
+                    !await reservations.TryReserveApprovalAsync(agentRun, stepId, approved.OperationKind,
+                        approved.Command, approved.TargetPath, cancellationToken))
+                {
+                    throw new ApprovalUnavailableException();
+                }
+            }
+            else
+            {
+                await _runStore.SaveRunAsync(agentRun, CancellationToken.None);
+            }
         }
 
         _statusCache[runId] = initial;
@@ -224,7 +243,7 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
                 Scope = scope
             }
         };
-        return await RunAsync(request, cancellationToken);
+        return await SubmitAsync(request, command.StepId, cancellationToken);
     }
 
     public Task CancelAsync(Guid runId)

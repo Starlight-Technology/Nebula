@@ -11,8 +11,39 @@ using AgentApprovalEntity = Nebula.Postgres.Context.Entities.AgentApprovalEntity
 
 namespace Nebula.Postgres.Context;
 
-public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunStore
+public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunStore, IAgentApprovalReservationStore
 {
+    public async Task<bool> TryReserveApprovalAsync(
+        AgentRun child, Guid stepId, OperationKind kind, string command, string? targetPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (child.ParentRunId is not { } parentId || stepId == Guid.Empty)
+            return false;
+
+        // Each approval pauses its run. A continuation needing another approval
+        // creates its own pending step and becomes the next parent.
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM agent_runs WHERE \"Id\" = {parentId} FOR UPDATE", cancellationToken);
+        var parent = await GetRunAsync(parentId, cancellationToken);
+        if (parent is not { Status: "AwaitingApproval", IsCancelled: false } ||
+            parent.ConversationId != child.ConversationId ||
+            !parent.Steps.Any(step => step.Id == stepId && step.OperationKind == kind &&
+                step.SafetyDecision == CommandSafetyDecisionType.AskApproval &&
+                !step.Success && !step.ApprovedByUser && !step.AutoApproved &&
+                step.Command == command && step.TargetPath == targetPath) ||
+            await context.AgentRuns.AnyAsync(run => run.ParentRunId == parentId, cancellationToken))
+        {
+            return false;
+        }
+
+        context.AgentRuns.Add(Map(child));
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     public async Task SaveRunAsync(
         AgentRun run,
         CancellationToken cancellationToken = default)

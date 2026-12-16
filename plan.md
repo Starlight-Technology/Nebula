@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P0. Impedir reserva duplicada de aprovações no PostgreSQL entre instâncias do orquestrador.
+
 - [x] P1. Validar aprovação e retomada de FileRead na CLI com PostgreSQL e resposta exata.
 - [x] P1. Retirar controles ao vivo de execuções encerradas em AwaitingApproval e limpar a retomada em eventos finais.
 - [ ] P1. Validar aprovação pendente entre processos e impedir reexecução da mesma aprovação.

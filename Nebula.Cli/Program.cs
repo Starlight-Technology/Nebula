@@ -709,10 +709,19 @@ static async Task RunInteractiveAsync(IServiceProvider services, CancellationTok
                 }
 
                 approvalRounds++;
-                turn = await manager.RunApprovedCommandAsync(
-                    command,
-                    progress: null,
-                    cancellationToken: cancellationSource.Token);
+                try
+                {
+                    turn = await manager.RunApprovedCommandAsync(
+                        command,
+                        progress: null,
+                        cancellationToken: cancellationSource.Token);
+                }
+                catch (ApprovalUnavailableException ex)
+                {
+                    Console.WriteLine(ex.Message);
+                    declinedCommands.Add(command.StepId);
+                    continue;
+                }
                 PrintPlan(turn, ref lastDisplayedPlan);
                 PrintTurn(turn);
                 approvedAny = true;

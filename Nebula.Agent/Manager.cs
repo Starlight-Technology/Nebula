@@ -235,13 +235,15 @@ public class Manager : IManager
             $"[AGENT] User approved command for ConversationId '{activeConversationId}' " +
             $"(scope {scope}): {command.Run}");
 
-        var normalized = CommandNormalization.Normalize(command.Run);
-        if (scope == ApprovalScope.Conversation)
+        var approvalConversation = activeConversationId;
+        void RememberAcceptedApproval()
         {
+            if (scope != ApprovalScope.Conversation)
+                return;
             approvedCommandsByConversation
-                .GetOrAdd(activeConversationId, static _ => new HashSet<string>(
+                .GetOrAdd(approvalConversation, static _ => new HashSet<string>(
                     StringComparer.OrdinalIgnoreCase))
-                .Add(normalized);
+                .Add(CommandNormalization.Normalize(command.Run));
         }
 
         var requestId = Guid.NewGuid();
@@ -257,12 +259,12 @@ public class Manager : IManager
         // Prepare conversation context for memory update
         var userMessage = new UserMessage(prompt, InteractionMode.Agent);
         var conversationRequest = new ConversationRequest(
-            activeConversationId,
+            approvalConversation,
             requestId,
             userMessage,
             llamaClient.SelectedModel);
         var conversationContext = await conversationContextService.PrepareAsync(
-            activeConversationId,
+            approvalConversation,
             prompt,
             InteractionMode.Agent,
             cancellationToken);
@@ -271,7 +273,7 @@ public class Manager : IManager
         {
             var fallbackTurn = await actionRunner.RunAsync(new AgentActionRunRequest
             {
-                ConversationId = activeConversationId,
+                ConversationId = approvalConversation,
                 RequestId = requestId,
                 Prompt = prompt,
                 Mode = InteractionMode.Agent,
@@ -313,6 +315,7 @@ public class Manager : IManager
                     Scope = scope
                 }
             }, progress, cancellationToken);
+            RememberAcceptedApproval();
             await conversationContextService.CompleteAsync(
                 conversationContext,
                 prompt,
@@ -324,9 +327,10 @@ public class Manager : IManager
         var runId = await orchestrator.RunApprovedCommandAsync(
             command,
             scope,
-            activeConversationId,
+            approvalConversation,
             requestId,
             cancellationToken);
+        RememberAcceptedApproval();
         return await BridgeTypedEventsToLegacyProgress(
             runId,
             progress,

@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — reserva de aprovação
+
+PostgresApprovalReservationTest abriu contextos independentes no PostgreSQL 15. Conversa e caminho incorretos foram rejeitados. Duas aprovações concorrentes produziram uma única filha e uma entrada na fila. Outra tentativa após reabrir o contexto foi rejeitada. CLI compilada e 1.000 testes Agent passaram sem casos ignorados.
+
 ## 2026-12-16 — estado da execução no histórico
 
 A tela ao vivo e o histórico usavam apenas o status, mesmo após FinishedAt. IsLiveRun agora considera término e cancelamento. Eventos finais desativam a retomada. Sete casos de AgentRunStateTests cobrem os estados, sem ensaio visual em dispositivo. A validação final passou com 1.163 testes e PostgreSQL 15. Build incremental da solução incluindo Android sem erros nem avisos.

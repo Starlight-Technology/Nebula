@@ -1,5 +1,7 @@
 # Continuidade em 2026-12-16
 
+A reserva de aprovação anterior à fila foi validada no PostgreSQL 15. Ver PostgresApprovalReservationTest e TryReserveApprovalAsync. A próxima etapa é reabrir uma leitura pendente pela CLI em outro processo.
+
 ## Objetivo e estado
 
 Reduzir o tempo até uma ação útil e preservar a evidência e o formato da resposta em aprovações. O histórico de ensaios e commits está em docs/progress.md e AGENTS.md. Usar `git log -6 --oneline`. Nenhum push ou deploy.

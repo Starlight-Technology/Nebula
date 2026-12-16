@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+O PostgresAgentRunStore implementa IAgentApprovalReservationStore. Sob READ COMMITTED, bloqueia a linha da execução pai com FOR UPDATE, confere conversa, estado, etapa, operação, comando e alvo e cria a filha antes da fila. Qualquer filha existente impede outra reserva. Uma nova aprovação da continuação tem a própria execução pai.
+
 Para uma leitura aprovada com uma única etapa pendente, AgentRunOrchestrator confere conversa, identificador da etapa, caminho e decisão AskApproval antes de associar o pedido original à ação. Após a execução, o runner usa esse pedido somente para formatar uma resposta de código com evidência correspondente. Sem correspondência, mantém a mensagem de execução padrão.
 
 A seleção inicial de FileRead também pode ser local. TryPlanSingleCodeRead exige pedido explícito, caminho absoluto de arquivo regular sem link diretamente na raiz, nome simples, ausência de execução pai e modo real. A decisão passa por ValidateDecision, classificação, política e validações comuns. Pedidos fora desse recorte continuam com o modelo.
