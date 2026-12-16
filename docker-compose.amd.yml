@@ -5,8 +5,8 @@ services:
       - /dev/kfd
       - /dev/dri
     group_add:
-      - render
-      - video
+      - "${RENDER_GID:-992}"
+      - "${VIDEO_GID:-44}"
     environment:
       OLLAMA_ACCELERATION_MODE: amd-rocm
       OLLAMA_GPU_VENDOR: AMD
@@ -18,5 +18,5 @@ services:
       - /dev/kfd
       - /dev/dri
     group_add:
-      - render
-      - video
+      - "${RENDER_GID:-992}"
+      - "${VIDEO_GID:-44}"

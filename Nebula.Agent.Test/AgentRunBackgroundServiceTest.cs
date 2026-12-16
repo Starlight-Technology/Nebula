@@ -17,6 +17,92 @@ namespace Nebula.Agent.Test;
 public sealed class AgentRunBackgroundServiceTest
 {
     [Fact]
+    public async Task transient_heartbeat_failure_renews_deadline_without_restarting_the_runner()
+    {
+        var store = new Mock<IAgentRunStore>();
+        var recovery = store.As<IAgentRunRecoveryStore>();
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        recovery.Setup(r => r.RefreshRunsAsync(It.IsAny<Guid[]>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid[], CancellationToken>((ids, _) =>
+            {
+                if (started.Task.IsCompleted && Interlocked.Increment(ref calls) == 1)
+                {
+                    failed.TrySetResult();
+                    throw new IOException("Temporary connection failure");
+                }
+                return Task.FromResult(ids.Length);
+            });
+        var persisted = new RecordingRunStore();
+        store.Setup(s => s.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .Returns<AgentRun, CancellationToken>(persisted.SaveRunAsync);
+        store.Setup(s => s.GetRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, CancellationToken>(persisted.GetRunAsync);
+        var tick = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deadline = new Mock<ITimer>();
+        deadline.Setup(t => t.Change(TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan))
+            .Callback(() => renewed.TrySetResult()).Returns(true);
+        var clock = new Mock<TimeProvider>();
+        clock.SetupGet(c => c.TimestampFrequency).Returns(TimeSpan.TicksPerSecond);
+        clock.Setup(c => c.CreateTimer(It.IsAny<TimerCallback>(), It.IsAny<object?>(),
+                It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
+            .Returns<TimerCallback, object?, TimeSpan, TimeSpan>((callback, state, due, _) =>
+            {
+                if (due == TimeSpan.FromSeconds(60))
+                    return deadline.Object;
+                tick.TrySetResult(() => callback(state));
+                return Mock.Of<ITimer>();
+            });
+        var runner = new Mock<IAgentActionRunner>();
+        runner.Setup(r => r.RunAsync(It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(), It.IsAny<CancellationToken>()))
+            .Returns<AgentActionRunRequest, IProgress<ConversationTurn>?, CancellationToken>(
+                async (request, _, token) =>
+                {
+                    started.SetResult();
+                    await renewed.Task.WaitAsync(token);
+                    return new ConversationTurn
+                    {
+                        ConversationId = request.ConversationId, RequestId = request.RequestId,
+                        Prompt = request.Prompt, Mode = request.Mode, ModelName = request.ModelName,
+                        ActionStatus = ActionExecutionStatus.Completed, Response = "Done"
+                    };
+                });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton(clock.Object);
+        services.AddSingleton(store.Object);
+        services.AddSingleton(runner.Object);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            var id = await orchestrator.RunAsync(CreateRequest());
+            var timeout = TimeSpan.FromSeconds(5);
+            await started.Task.WaitAsync(timeout);
+            var heartbeat = await tick.Task.WaitAsync(timeout);
+            heartbeat();
+            await failed.Task.WaitAsync(timeout);
+            Assert.False(renewed.Task.IsCompleted);
+            heartbeat();
+            await renewed.Task.WaitAsync(timeout);
+            Assert.IsType<AgentRunCompletedEvent>((await CollectUntilTerminalAsync(orchestrator, id)).Last());
+            runner.Verify(r => r.RunAsync(It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task missed_renewal_deadline_stops_running_tool_and_reports_failure()
     {
         var store = new Mock<IAgentRunStore>();
