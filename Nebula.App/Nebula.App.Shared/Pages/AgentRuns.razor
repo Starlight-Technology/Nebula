@@ -216,7 +216,7 @@
         <div class="nebula-runs-list">
             @foreach (var run in WorkspaceState.AgentRuns)
             {
-                var isActive = IsRunActive(run.Status);
+                var isActive = NebulaWorkspaceState.IsLiveRun(run);
                 var cardClass = isActive ? "nebula-runs-card nebula-runs-card--active" : "nebula-runs-card";
                 <div class="nebula-runs-card-clickable"
                      role="button"
@@ -311,12 +311,6 @@
     private void HandleWorkspaceChanged()
     {
         _ = InvokeAsync(StateHasChanged);
-    }
-
-    private static bool IsRunActive(string status)
-    {
-        return status.Equals("Running", StringComparison.OrdinalIgnoreCase) ||
-               status.Equals("AwaitingApproval", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

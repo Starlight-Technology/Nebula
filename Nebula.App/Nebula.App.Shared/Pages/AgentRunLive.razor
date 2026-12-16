@@ -221,7 +221,7 @@
 
             if (Run != null)
             {
-                IsRunning = IsRunActive(Run.Status);
+                IsRunning = NebulaWorkspaceState.IsLiveRun(Run);
                 IsResumable = NebulaWorkspaceState.IsResumableRun(Run);
                 CurrentPlan = ParsePlan(Run.CurrentPlan);
                 ArchitectureComparison = Run.ArchitectureOptions?.ToList() ?? [];
@@ -359,6 +359,7 @@
 
             case AgentRunCompletedEvent completed:
                 IsRunning = false;
+                IsResumable = false;
                 Run = completed.FinalTurn != null ? BuildRunFromTurn(completed.FinalTurn) : Run;
                 if (completed.FinalTurn?.IsCancelled == true ||
                     completed.FinalTurn?.ActionStatus == ActionExecutionStatus.Cancelled)
@@ -366,6 +367,10 @@
                     TerminalRef?.AddCommandOutput(
                         "[CANCELADO] Execucao cancelada pelo usuario.",
                         true);
+                }
+                else if (completed.FinalTurn?.ActionStatus == ActionExecutionStatus.AwaitingApproval)
+                {
+                    TerminalRef?.AddCommandOutput($"[AGUARDANDO APROVACAO] {completed.FinalTurn.Response}");
                 }
                 else
                 {
@@ -376,6 +381,7 @@
 
             case AgentRunFailedEvent failed:
                 IsRunning = false;
+                IsResumable = false;
                 Run = failed.PartialTurn != null
                     ? BuildRunFromTurn(failed.PartialTurn) with
                     {
@@ -395,6 +401,7 @@
 
             case AgentRunCancelledEvent cancelled:
                 IsRunning = false;
+                IsResumable = false;
                 Run = cancelled.FinalTurn != null
                     ? BuildRunFromTurn(cancelled.FinalTurn) with
                     {
@@ -670,12 +677,6 @@
             "awaitingapproval" => CoronaColorSemantic.Warning,
             _ => CoronaColorSemantic.Neutral
         };
-    }
-
-    private bool IsRunActive(string status)
-    {
-        return status.Equals("Running", StringComparison.OrdinalIgnoreCase) ||
-               status.Equals("AwaitingApproval", StringComparison.OrdinalIgnoreCase);
     }
 
     private void HandleWorkspaceChanged()

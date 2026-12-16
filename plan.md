@@ -1,7 +1,8 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
 - [x] P1. Validar aprovação e retomada de FileRead na CLI com PostgreSQL e resposta exata.
-- [ ] P1. Verificar se o histórico oferece novamente aprovações já atendidas após reinício.
+- [x] P1. Retirar controles ao vivo de execuções encerradas em AwaitingApproval e limpar a retomada em eventos finais.
+- [ ] P1. Validar aprovação pendente entre processos e impedir reexecução da mesma aprovação.
 
 - [x] P1. Planejar localmente a leitura explícita de um código no workspace com a política de operação intacta. Três execuções concluídas em menos de 410 ms cada.
 

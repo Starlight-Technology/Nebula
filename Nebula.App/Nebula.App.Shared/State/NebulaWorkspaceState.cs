@@ -1340,6 +1340,11 @@ public sealed class NebulaWorkspaceState(
             : $"{Math.Max(0, (int)duration.TotalMinutes)}min {Math.Max(0, duration.Seconds)}s";
     }
 
+    public static bool IsLiveRun(AgentRun? run) =>
+        run is { FinishedAt: null, IsCancelled: false } &&
+        (AgentRunStates.InterruptedCandidates.Contains(run.Status, StringComparer.OrdinalIgnoreCase) ||
+         string.Equals(run.Status, nameof(ActionExecutionStatus.AwaitingApproval), StringComparison.OrdinalIgnoreCase));
+
     public static bool IsResumableRun(AgentRun? run)
     {
         if (run is null)
@@ -1347,7 +1352,7 @@ public sealed class NebulaWorkspaceState(
             return false;
         }
 
-        return run.FinishedAt is null &&
+        return !run.IsCancelled && run.FinishedAt is null &&
                run.Status != nameof(ActionExecutionStatus.Completed) &&
                run.Status != nameof(ActionExecutionStatus.Failed) &&
                run.Status != nameof(ActionExecutionStatus.Unsafe) &&

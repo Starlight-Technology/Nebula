@@ -8,11 +8,11 @@ A leitura explícita de um código no diretório raiz do workspace teve mediana 
 
 A última etapa preservou o pedido original de uma leitura aprovada. O ensaio de CLI com Ollama e PostgreSQL 15 confirmou AwaitingApproval sem leitura, aprovação simulada Once e execução filha Completed com resposta exata. Ver AgentRunOrchestrator.RunApprovedCommandAsync, AgentActionRunner.RunApprovedActionAsync e approved_read_returns_exact_code_only_for_matching_parent. Falhas aprovadas já encerram a tentativa antes da continuação de sucesso.
 
-O build incremental da solução com Android passou sem avisos. Passaram 999 Agent, 70 Autonomy, 47 App, 24 Web e 16 Habitat, total de 1.156 sem casos ignorados. A coleção PostgresTestDatabase serializa as quatro classes Agent com migrações. Usar um banco descartável por processo. Contêineres temporários encerrados.
+O build incremental da solução com Android passou sem avisos. Passaram 999 Agent, 70 Autonomy, 54 App, 24 Web e 16 Habitat, total de 1.163 sem casos ignorados. A coleção PostgresTestDatabase serializa as quatro classes Agent com migrações. Usar um banco descartável por processo. Contêineres temporários encerrados.
 
 ## Próxima prioridade
 
-Verificar a apresentação de aprovações já atendidas após reinicialização. No ensaio, a execução pai permaneceu AwaitingApproval com uma filha Completed. Antes de alterar estados, revisar GetUnfinishedRunsAsync e os consumidores de ParentRunId. Preservar histórico e evitar oferecer novamente uma ação já concluída.
+O histórico e a tela ao vivo passaram a conferir FinishedAt e IsCancelled. Ver AgentRunStateTests. A próxima prioridade é validar a retomada de uma aprovação pendente após reiniciar a CLI. O ensaio atual cobriu a aprovação durante o mesmo processo. Conferir o comportamento do Manager, o vínculo ParentRunId e a prevenção de reexecução após uma aprovação já atendida.
 
 Permanecem pendentes Android em dispositivo, o aviso histórico de páginas de 16 KB do SkiaSharp e a validação conjunta com MongoDB e SearXNG. FullFlowIntegrationTest.create_folder_and_verify falhou em uma execução anterior e passou nas repetições. Sem bloqueio de autorização para os ensaios isolados.
 

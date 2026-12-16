@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — estado da execução no histórico
+
+A tela ao vivo e o histórico usavam apenas o status, mesmo após FinishedAt. IsLiveRun agora considera término e cancelamento. Eventos finais desativam a retomada. Sete casos de AgentRunStateTests cobrem os estados, sem ensaio visual em dispositivo. A validação final passou com 1.163 testes e PostgreSQL 15. Build incremental da solução incluindo Android sem erros nem avisos.
+
 ## 2026-12-16 — retomada de FileRead na CLI
 
 Em contêiner isolado, o modelo pediu acesso a um arquivo sintético em /etc. A aprovação Once simulada gerou uma filha Completed com stdout correto e resposta genérica. Após recuperar o pedido da etapa original, repetimos o ensaio em banco novo. A filha d3b162d1-8ba5-422f-9669-2abc3308ec75 referenciou 4cfad8ca-4468-40ab-88d3-1f44763ee0b7 e armazenou exatamente CLOUD_0942. Houve um registro de aprovação e nenhum auto-approve. Build completo incremental sem avisos. 1.156 testes passaram com PostgreSQL 15.
