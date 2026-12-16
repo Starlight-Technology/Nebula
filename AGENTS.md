@@ -135,14 +135,21 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 ## Validation notes
 
 2026-12-16 latest validation in dotnet-dev. Incremental solution build including
-Android passed. With disposable PostgreSQL 15, 999 Agent, 70 Autonomy, 54 App,
-24 Web and 16 Habitat tests passed (1,163 total, no skips). A live CLI test
+Android passed. With disposable PostgreSQL 15, 1,000 Agent, 70 Autonomy, 54 App,
+24 Web and 16 Habitat tests passed (1,164 total, no skips). A live CLI test
 used a synthetic file in /etc inside a disposable container. FileRead stopped
 at AwaitingApproval before reading. Simulated Once approval created a linked
 Completed child with the exact code and one manual approval record. The
 original run remained AwaitingApproval. The live UI checks FinishedAt and
 IsCancelled before treating historical runs as active. Keep the parent, conversation, step
 and target checks when handling approved reads.
+
+Use `/retomar-leitura <run-id>` to reopen a pending FileRead after restarting
+the CLI. Always require a new Once confirmation. A three-process Podman test
+confirmed one linked child and one approval, then rejection on restart.
+PostgresApprovalReservationTest covers concurrent submissions. A committed
+child consumes the reservation even if enqueue or execution later fails.
+Do not reconstruct other action kinds from step records with missing payloads.
 
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
 
@@ -157,7 +164,7 @@ integration tests in Agent and Autonomy are reported as skipped.
 984 Agent (980 plus the four integration tests run sequentially on fresh
 databases), 70 Autonomy, 47 App, 24 Web and 16 Habitat tests passed (1,141
 total). Without PostgreSQL, Agent reports 980 passed and 4 skipped, and
-Autonomy reports 63 passed and 5 skipped. The four Agent PostgreSQL integration
+Autonomy reports 63 passed and 5 skipped. The Agent PostgreSQL integration
 tests now share the xUnit collection `[Collection(nameof(PostgresTestDatabase))]`.
 Apply it to new test classes using the same database. The subsequent full Agent
 suite passed with 991 tests against one fresh PostgreSQL 15 database. Use separate

@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — retomada entre processos
+
+Com qwen2.5-coder:3b e PostgreSQL 15 isolados, o primeiro processo deixou a execução 7517dcdf-acf4-4137-95a2-96350c25345f em AwaitingApproval sem leitura. O segundo usou /retomar-leitura e confirmou uma vez o arquivo sintético em /etc. A filha 93f23385-4ef5-4d06-9bc9-a31facbed8fe concluiu com ZENITH-7351, saída zero e aprovação manual. Outra tentativa no mesmo processo e uma no terceiro processo foram recusadas. O banco manteve uma filha e uma aprovação. A solução compilou e passaram 1.164 testes sem casos ignorados.
+
 ## 2026-12-16 — reserva de aprovação
 
 PostgresApprovalReservationTest abriu contextos independentes no PostgreSQL 15. Conversa e caminho incorretos foram rejeitados. Duas aprovações concorrentes produziram uma única filha e uma entrada na fila. Outra tentativa após reabrir o contexto foi rejeitada. CLI compilada e 1.000 testes Agent passaram sem casos ignorados.

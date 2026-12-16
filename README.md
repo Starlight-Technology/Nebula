@@ -238,6 +238,16 @@ novo run que reproduz a ação aprovada sem consultar o LLM; se a continuação 
 aprovação, o card aparece novamente. No CLI, o loop de aprovação continua por até 10
 rodadas por turno.
 
+Para retomar um pedido de leitura depois de fechar a CLI, use
+`/retomar-leitura <id-da-execução>` com o identificador mostrado antes da
+confirmação. Abra a CLI com o mesmo banco e workspace. Confira o caminho e
+responda `s` para aprovar uma única vez. Qualquer outra resposta deixa a
+leitura sem execução. A CLI restaura a conversa anterior ao terminar.
+
+A retomada por ID aceita apenas uma etapa FileRead pendente, sem continuação.
+Quando o PostgreSQL já registrou uma filha, uma nova tentativa é recusada,
+inclusive se a filha falhou. Confira o histórico antes de fazer um novo pedido.
+
 Cada continuação guarda `ParentRunId` (migração `add_agent_run_parent_run_id`) e o
 histórico em `/agent-runs` e `/agent-run/{id}` mostra o link "Continuação de Run ...".
 Runs retomados também apontam para o run original.

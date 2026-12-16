@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+A CLI usa PendingReadApproval.FindAsync para reconstruir apenas uma confirmação de FileRead pendente. A seleção exige caminho absoluto, comando canônico e ausência de filha. A conversa original é selecionada temporariamente após confirmação Once. A checagem anterior à confirmação não substitui a reserva transacional do orquestrador.
+
 O PostgresAgentRunStore implementa IAgentApprovalReservationStore. Sob READ COMMITTED, bloqueia a linha da execução pai com FOR UPDATE, confere conversa, estado, etapa, operação, comando e alvo e cria a filha antes da fila. Qualquer filha existente impede outra reserva. Uma nova aprovação da continuação tem a própria execução pai.
 
 Para uma leitura aprovada com uma única etapa pendente, AgentRunOrchestrator confere conversa, identificador da etapa, caminho e decisão AskApproval antes de associar o pedido original à ação. Após a execução, o runner usa esse pedido somente para formatar uma resposta de código com evidência correspondente. Sem correspondência, mantém a mensagem de execução padrão.

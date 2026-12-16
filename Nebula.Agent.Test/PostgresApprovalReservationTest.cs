@@ -29,7 +29,20 @@ public sealed class PostgresApprovalReservationTest
             await initial.Database.MigrateAsync();
             await new PostgresAgentRunStore(initial).SaveRunAsync(new AgentRun(parentId, conversation,
                 Guid.NewGuid(), "Read value", "test", "AwaitingApproval", DateTimeOffset.UtcNow,
-                DateTimeOffset.UtcNow, null, false, [step]));
+                DateTimeOffset.UtcNow, null, false, [step], WorkspaceRoot: workspace.Path));
+        }
+
+        await using (var restarted = new PostgresContext(options))
+        {
+            var store = new PostgresAgentRunStore(restarted);
+            Assert.Null(await PendingReadApproval.FindAsync(store, parentId,
+                Path.Combine(workspace.Path, "other"), CancellationToken.None));
+            var pending = await PendingReadApproval.FindAsync(store, parentId, workspace.Path, CancellationToken.None);
+            Assert.NotNull(pending);
+            Assert.Equal(conversation, pending.ConversationId);
+            Assert.Equal(step.Id, pending.Command.StepId);
+            Assert.Equal(step.Command, pending.Command.Run);
+            Assert.False(pending.Command.ApprovedByUser);
         }
 
         var queue = new Mock<IAgentRunQueue>();
@@ -62,7 +75,9 @@ public sealed class PostgresApprovalReservationTest
         var accepted = Assert.Single(attempts, id => id.HasValue);
         Assert.Null(await Attempt(conversation, path));
         await using var reopened = new PostgresContext(options);
-        var children = await new PostgresAgentRunStore(reopened).GetRunsByParentAsync(parentId);
+        var finalStore = new PostgresAgentRunStore(reopened);
+        Assert.Null(await PendingReadApproval.FindAsync(finalStore, parentId, workspace.Path, CancellationToken.None));
+        var children = await finalStore.GetRunsByParentAsync(parentId);
         Assert.Equal(accepted, Assert.Single(children).Id);
         queue.Verify(q => q.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()), Times.Once);
     }

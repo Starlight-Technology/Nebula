@@ -624,6 +624,51 @@ static async Task RunInteractiveAsync(IServiceProvider services, CancellationTok
             break;
         }
 
+        const string resumeRead = "/retomar-leitura";
+        if (prompt.StartsWith(resumeRead, StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = prompt.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2 || !parts[0].Equals(resumeRead, StringComparison.OrdinalIgnoreCase) ||
+                !Guid.TryParse(parts[1], out var runId))
+            {
+                Console.WriteLine("Uso de /retomar-leitura <id-da-execução>");
+                continue;
+            }
+
+            var pendingRead = await PendingReadApproval.FindAsync(
+                scope.ServiceProvider.GetRequiredService<IAgentRunStore>(), runId,
+                runtimeSettings.WorkspaceRoot, stopping);
+            if (pendingRead is null)
+            {
+                Console.WriteLine("Nenhuma leitura pendente disponível para esta execução.");
+                continue;
+            }
+
+            Console.Write($"Aprovar uma vez [s/N] {pendingRead.Command.Run}? ");
+            if (!IsApproval(await Task.Run(Console.ReadLine, stopping).WaitAsync(stopping)))
+            {
+                Console.WriteLine("Leitura não executada.");
+                continue;
+            }
+
+            var previousConversation = manager.ActiveConversationId;
+            try
+            {
+                manager.SelectConversation(pendingRead.ConversationId);
+                PrintTurn(await manager.RunApprovedCommandAsync(pendingRead.Command, null,
+                    ApprovalScope.Once, stopping));
+            }
+            catch (ApprovalUnavailableException ex)
+            {
+                Console.WriteLine(ex.Message);
+            }
+            finally
+            {
+                manager.SelectConversation(previousConversation);
+            }
+            continue;
+        }
+
         using var cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         var progressLock = new object();
         var lastDisplayedPlan = string.Empty;
@@ -699,6 +744,12 @@ static async Task RunInteractiveAsync(IServiceProvider services, CancellationTok
             var approvedAny = false;
             foreach (var command in pending)
             {
+                if (command.OperationKind == OperationKind.FileRead &&
+                    await scope.ServiceProvider.GetRequiredService<IAgentRunStore>()
+                        .GetRunIdByStepIdAsync(command.StepId, stopping) is { } parentId)
+                {
+                    Console.WriteLine($"Para retomar depois use /retomar-leitura {parentId}");
+                }
                 Console.Write($"Executar aprovado? [s/N] {command.Run}: ");
                 var answer = await Task.Run(Console.ReadLine, stopping).WaitAsync(stopping);
                 if (!IsApproval(answer))
