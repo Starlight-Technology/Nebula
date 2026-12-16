@@ -4980,6 +4980,66 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task redundant_corrected_file_read_is_skipped_after_successful_read()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "CORAL-8397");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the requested file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            StructuredActionDecision(
+                "Read the file with cat.",
+                "Read evidence.txt with cat",
+                OperationKind.TerminalCommand,
+                command: $"cat \"{file}\""),
+            CompleteDecision("The code was found.", "CORAL-8397")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+
+        var executor = new Mock<IShellExecutor>();
+        executor
+            .Setup(item => item.RunCommandAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync("CORAL-8397");
+        var outputVerification = new Mock<IOutputVerificationService>();
+        outputVerification
+            .Setup(service => service.VerifyAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OutputVerification(
+                OutputVerdict.Mismatch,
+                "The objective requested FileRead.",
+                $"FileRead {file}"));
+
+        var result = await CreateRunner(
+            model,
+            executor,
+            outputVerificationService: outputVerification.Object).RunAsync(
+            CreateRequest("Read evidence.txt and reply only the code.", workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(2, result.Commands.Count);
+        Assert.Single(
+            result.Commands,
+            item => item.OperationKind == OperationKind.FileRead);
+        Assert.DoesNotContain(
+            result.ActionEvents,
+            item => item.Kind == ActionExecutionEventKind.DeduplicationBlocked);
+    }
+
+    [Fact]
     public async Task final_message_is_preserved_when_user_does_not_ask_for_verbatim_answer()
     {
         using var workspace = new TempTestWorkspace();
@@ -5981,6 +6041,7 @@ public sealed class AgentActionRunnerTest
         ICommandAllowlistService? commandAllowlistService = null,
         IWorkspaceCategoryPolicyService? workspaceCategoryPolicyService = null,
         IResultValidator? resultValidator = null,
+        IOutputVerificationService? outputVerificationService = null,
         IEnvironmentValidator? environmentValidator = null,
         IPortDetectionService? portDetectionService = null,
         ISmokeTestService? smokeTestService = null,
@@ -6022,6 +6083,7 @@ public sealed class AgentActionRunnerTest
             commandAllowlistService: commandAllowlistService,
             workspaceCategoryPolicyService: workspaceCategoryPolicyService,
             resultValidator: resultValidator,
+            outputVerificationService: outputVerificationService,
             environmentValidator: environmentValidator,
             portDetectionService: portDetectionService,
             smokeTestService: smokeTestService,

@@ -12,6 +12,7 @@
 - [x] P1. Evitar leituras repetidas sem progresso: FileRead de arquivo inalterado e ja lido no run e bloqueado sem gerar nova evidencia, e o planner recebe a lista de arquivos ja lidos; nova leitura continua permitida quando o arquivo muda. Coberto por tres testes deterministas em AgentActionRunnerTest. Ensaio real de 2026-12-15: 1 FileRead + 1 cat, 150,389 s (primeiro passo 45,117 s) contra 7 FileRead e 826,380 s do baseline; marcador recuperado, mas a resposta ainda incluiu prefixo alem do codigo.
 - [x] P1. Avaliar o custo do prompt de decisao de 5.307 tokens e reduzir o numero de decisoes por tarefa no ensaio real. O prompt principal mediu 2.050 tokens e o ensaio usou tres decisoes em vez de nove.
 - [x] P1. Garantir resposta final verbatim quando o pedido exige apenas o codigo/conteudo e inferir o caminho de FileRead sem `targetPath`. Ensaio `NEBULA-VERBATIM-6613` armazenou exatamente o marcador em 294,032 s; cinco testes cobrem normalizacao e inferencia.
+- [x] P1. Ignorar correcao redundante do verificador para FileRead de arquivo ja lido e inalterado, evitando retry bloqueado pela deduplicacao e contagem de leitura repetida; um teste cobre o fluxo.
 
 - [x] P0. Encerrar o turno da CLI em SIGTERM com registro de cancelamento confirmado em PostgreSQL e Ollama local.
 

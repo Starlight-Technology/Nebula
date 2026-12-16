@@ -24,6 +24,12 @@ Cinco testes em `AgentActionRunnerTest` cobrem a normalizacao verbatim, a preser
 
 O prompt principal de decisao foi medido em 2.050 tokens (2.046 avaliados em cerca de 30 s) contra 5.307 tokens do baseline, e o run usou tres decisoes principais em vez de nove. O tamanho do contexto varia com workspace e historico, entao a reducao e direcional.
 
+## Leitura corretiva redundante
+
+No ensaio `NEBULA-VERBATIM-6613` o verificador de saida marcou o `cat` como `Mismatch` e propos `FileRead` como correcao, mas o arquivo ja havia sido lido e estava inalterado. O retry corretivo era bloqueado pela deduplicacao, consumia tentativas e podia encerrar o run por leitura repetida sem progresso. O runner agora reconhece uma correcao de FileRead para um arquivo ja lido e inalterado, ignora o retry impossivel e conclui o passo com a evidencia existente, registrando a decisao na observacao.
+
+`TryExtractFileReadTarget` tambem reconhece `FileRead`, `file-read` e `fileread`, formatos usados pelo validador. Um teste em `AgentActionRunnerTest` cobre o `cat` corrigido para FileRead e confirma a conclusao, exige apenas um FileRead e nenhum evento `DeduplicationBlocked`. Sem codigo de persistencia alterado, nao houve nova execucao das quatro integracoes PostgreSQL: Agent passou com 981 aprovados e 4 ignorados (985), Autonomy 63 aprovados e 5 ignorados, App 47, Web 24 e Habitat 16. O build de `Nebula.slnx` com Android concluiu com zero avisos e zero erros.
+
 ## Medição real com qwen2.5-coder:3b em CPU
 
 No commit 83c0de0, a CLI compilou no Toolbox com quatro avisos CS8981 e executou em Podman sem rede externa. O despacho levou 223,754 s, dos quais 171,315 s foram avaliação do prompt. O primeiro FileRead já retornou o marcador correto. Após sete FileRead, um cat e uma nova decisão por divergência na validação, o PostgreSQL registrou Completed em 826,380 s. A resposta incluiu uma frase além do marcador. O ensaio confirma recuperação e falha no formato exato. AGENTS.md contém os tempos, o pedido e o método de verificação. Os contêineres de ensaio foram encerrados.

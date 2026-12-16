@@ -75,6 +75,18 @@ verbatim answer so the value is preserved. A FileRead action without a
 Five `AgentActionRunnerTest` cases cover normalization, preservation without the
 "only" request, and both inference paths.
 
+The output verifier could correct a successful `cat` to `FileRead` and trigger a
+retry that the unchanged-file deduplication immediately blocked. When the corrected
+FileRead targets a file already read unchanged in the run, the runner now skips the
+impossible retry, completes the step with the existing evidence and notes the skip
+in the observation. `FileRead`, `file-read` and `fileread` command forms are parsed
+as read targets. One `AgentActionRunnerTest` case covers the flow (completion, a
+single FileRead, no `DeduplicationBlocked`). After the change: Agent 981 passed and
+4 PostgreSQL integration tests skipped (985), Autonomy 63 passed and 5 skipped,
+App 47, Web 24, Habitat 16; full solution and Android build with 0 warnings and
+0 errors. Persistence code was untouched, so the PostgreSQL integration tests were
+not rerun.
+
 A live rerun used marker `NEBULA-VERBATIM-6613` with the same model, CPU-only,
 a fresh disposable PostgreSQL 15 and the CLI request from the baseline. It
 completed in 294.032 s (first step 48.246 s after StartedAt) with one successful

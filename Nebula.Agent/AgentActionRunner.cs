@@ -100,7 +100,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex FileReadCommandRegex = new(
-        @"\b(?:read-file|cat|type|get-content)\b\s+(?:-path\s+|--path\s+)?[""']?(?<path>[^""'\r\n|;&]+)[""']?",
+        @"\b(?:read-file|file-read|fileread|read|cat|type|get-content)\b\s+(?:-path\s+|--path\s+)?[""']?(?<path>[^""'\r\n|;&]+)[""']?",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex AbsolutePathInTextRegex = new(
@@ -3270,6 +3270,20 @@ public sealed class AgentActionRunner : IAgentActionRunner
                             !verifyResult.CorrectedCommand.Equals(
                                 execution.Run, StringComparison.OrdinalIgnoreCase))
                         {
+                            if (TrySkipRedundantCorrectedFileRead(
+                                session,
+                                verifyResult.CorrectedCommand,
+                                execution.WorkingDirectory))
+                            {
+                                logger.Log(
+                                    "[AGENT] Skipping corrected file read: the file was " +
+                                    "already read and is unchanged.");
+                                observationMessage +=
+                                    "\n[Verification] Corrected read skipped because the " +
+                                    "file was already read and is unchanged.";
+                                return ActionAttemptResult.Completed(observationMessage);
+                            }
+
                             logger.Log(
                                 $"[AGENT] Auto-correcting with: {verifyResult.CorrectedCommand}");
                             return ActionAttemptResult.Retry(
@@ -7502,6 +7516,22 @@ public sealed class AgentActionRunner : IAgentActionRunner
         return promptMatch.Success
             ? promptMatch.Groups["path"].Value.Trim()
             : null;
+    }
+
+    private static bool TrySkipRedundantCorrectedFileRead(
+        AgentActionSession session,
+        string correctedCommand,
+        string workingDirectory)
+    {
+        var target = TryExtractFileReadTarget(correctedCommand, string.Empty);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        var resolved = ResolveOperationPath(target, workingDirectory);
+        return !string.IsNullOrWhiteSpace(resolved) &&
+               session.TryGetUnchangedFileRead(resolved, out _);
     }
 
     private static bool TryExtractFileWriteTarget(
