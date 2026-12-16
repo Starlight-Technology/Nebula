@@ -11,8 +11,30 @@ using AgentApprovalEntity = Nebula.Postgres.Context.Entities.AgentApprovalEntity
 
 namespace Nebula.Postgres.Context;
 
-public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunStore, IAgentApprovalReservationStore
+public sealed class PostgresAgentRunStore(PostgresContext context) :
+    IAgentRunStore, IAgentApprovalReservationStore, IAgentRunRecoveryStore
 {
+    private IQueryable<AgentRunEntity> ActiveRuns => context.AgentRuns.Where(run =>
+        run.FinishedAt == null && !run.IsCancelled && run.InterruptedAt == null &&
+        AgentRunStates.InterruptedCandidates.Contains(run.Status));
+
+    public Task<int> RefreshRunsAsync(Guid[] runIds, CancellationToken cancellationToken) =>
+        runIds.Length == 0 ? Task.FromResult(0) : ActiveRuns
+            .Where(run => runIds.Contains(run.Id))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(run => run.LastHeartbeatAt, run => DateTimeOffset.UtcNow), cancellationToken);
+
+    // Npgsql translates UtcNow to the database clock. PostgreSQL rechecks the
+    // predicate after concurrent updates, including a renewal or final write.
+    public Task<int> FailAbandonedRunsAsync(CancellationToken cancellationToken) =>
+        ActiveRuns.Where(run => run.LastHeartbeatAt < DateTimeOffset.UtcNow.AddSeconds(-90))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(run => run.Status, "Failed")
+                .SetProperty(run => run.InterruptedAt, run => DateTimeOffset.UtcNow)
+                .SetProperty(run => run.FinishedAt, run => DateTimeOffset.UtcNow)
+                .SetProperty(run => run.Response, "Agent run interrupted: worker heartbeat expired."),
+                cancellationToken);
+
     public async Task<bool> TryReserveApprovalAsync(
         AgentRun child, Guid stepId, OperationKind kind, string command, string? targetPath,
         CancellationToken cancellationToken = default)
@@ -59,6 +81,11 @@ public sealed class PostgresAgentRunStore(PostgresContext context) : IAgentRunSt
             context.AgentRuns.Add(entity);
             await context.SaveChangesAsync(cancellationToken);
             return;
+        }
+
+        if (existing.InterruptedAt is not null)
+        {
+            throw new DbUpdateConcurrencyException($"Run {run.Id} was already recovered as interrupted.");
         }
 
         existing.Status = entity.Status;

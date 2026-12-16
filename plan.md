@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P0. Recuperar tarefas abandonadas por expiração da atividade do worker e preservar execuções longas de outra instância. Ensaio de queda real em contêineres concluído.
+
 - [x] P0. Testar concorrência com falha na fila após reserva PostgreSQL e impedir reexecução ao reabrir.
 
 - [x] P0. Impedir reserva duplicada de aprovações no PostgreSQL entre instâncias do orquestrador.

@@ -16,6 +16,38 @@ namespace Nebula.Agent.Test;
 
 public sealed class AgentRunBackgroundServiceTest
 {
+    [Fact]
+    public async Task recovered_queued_run_must_not_reach_the_runner()
+    {
+        var store = new Mock<IAgentRunStore>();
+        var recovery = store.As<IAgentRunRecoveryStore>();
+        recovery.Setup(value => value.RefreshRunsAsync(It.IsAny<Guid[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0);
+        var runner = new Mock<IAgentActionRunner>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAgentRunProcessing();
+        services.AddSingleton(store.Object);
+        services.AddSingleton(runner.Object);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var orchestrator = scope.ServiceProvider.GetRequiredService<IAgentRunOrchestrator>();
+        var id = await orchestrator.RunAsync(CreateRequest());
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            var events = await CollectUntilTerminalAsync(orchestrator, id);
+            Assert.IsType<AgentRunFailedEvent>(events.Last());
+            runner.Verify(value => value.RunAsync(It.IsAny<AgentActionRunRequest>(),
+                It.IsAny<IProgress<ConversationTurn>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

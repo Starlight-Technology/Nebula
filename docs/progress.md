@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — queda durante inferência local
+
+No ensaio Podman com PostgreSQL 15 e Ollama em CPU, o segundo worker iniciou quando o run tinha 35,8 s. O run permaneceu Running e renovou a atividade aos 44,9 s e 59,9 s. A CLI de teste terminou abruptamente com saída 137. Sem reinício, o segundo worker marcou Failed e FinishedAt após 99,7 s desde a última renovação. O banco manteve um run e nenhuma etapa. PostgresRunRecoveryTest também verificou preservação de aprovações e rejeição de gravações tardias por contextos novos e antigos. O EF confirmou que o modelo corresponde à migração.
+
 ## 2026-12-16 — falha da fila após reserva
 
 Com PostgreSQL 15 real, duas instâncias disputaram a mesma aprovação enquanto a fila de teste lançou IOException. Uma única filha foi persistida como Failed, com FinishedAt, sem etapas. A outra instância e uma tentativa após reabrir o contexto não enfileiraram a ação novamente. Passaram os 1.001 testes Agent. O cenário cobre falha observável da fila, não queda abrupta do processo.

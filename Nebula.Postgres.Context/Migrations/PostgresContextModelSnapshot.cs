@@ -112,10 +112,19 @@ namespace Nebula.Postgres.Context.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("InterruptedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsCancelled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset>("LastHeartbeatAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<string>("ModelName")
                         .IsRequired()
@@ -149,6 +158,9 @@ namespace Nebula.Postgres.Context.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ConversationId");
+
+                    b.HasIndex("LastHeartbeatAt")
+                        .HasFilter("\"FinishedAt\" IS NULL");
 
                     b.HasIndex("ParentRunId");
 

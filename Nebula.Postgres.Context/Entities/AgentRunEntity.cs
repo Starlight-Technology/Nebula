@@ -18,6 +18,10 @@ public class AgentRunEntity
 
     public DateTimeOffset? FinishedAt { get; set; }
 
+    public DateTimeOffset LastHeartbeatAt { get; set; }
+
+    public DateTimeOffset? InterruptedAt { get; set; }
+
     public string? Response { get; set; }
 
     public bool IsCancelled { get; set; }

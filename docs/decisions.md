@@ -1,5 +1,9 @@
 # Decisões de engenharia
 
+## 2026-12-16 — recuperação por atividade do worker
+
+A idade do pedido não distingue inferência lenta de processo morto. O PostgreSQL usa seu relógio para renovar LastHeartbeatAt e comparar o prazo de 90 s, equivalente a seis intervalos de 15 s. O índice parcial restringe a busca aos registros sem término. InterruptedAt é um token de concorrência para impedir que um contexto antigo regrave o resultado recuperado. A migração inicializa linhas existentes com a hora do banco. Atualizar os workers em conjunto, pois versões antigas não renovam atividade. Uma partição de rede prolongada pode provocar expiração mesmo com o processo vivo. A recuperação não reexecuta ferramentas.
+
 ## 2026-12-16 — aprovações concorrentes
 
 A reserva no PostgreSQL precede o envio à fila. O bloqueio termina antes da execução da ferramenta. Uma queda entre o commit e a fila pode deixar a ação sem execução, mas não concede repetição automática. A recuperação de runs interrompidos e uma nova solicitação explícita são necessárias nesse caso. A garantia cobre o orquestrador com PostgreSQL, não implementações sem armazenamento durável.

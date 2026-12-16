@@ -77,12 +77,21 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
     {
         _logger.LogInformation("Agent run background service started");
 
-        await ReconcileInterruptedRunsAsync(DateTimeOffset.UtcNow, stoppingToken);
-        await PersistHostPresenceAsync(NebulaPresenceStatus.Idle, "The agent run worker started.");
-
-        await foreach (var workItem in _queue.Reader.ReadAllAsync(stoppingToken))
+        using var maintenance = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        await ReconcileInterruptedRunsAsync(true, stoppingToken);
+        var monitor = MonitorRunsAsync(maintenance.Token);
+        try
         {
-            await ProcessWorkItemAsync(workItem, stoppingToken);
+            await PersistHostPresenceAsync(NebulaPresenceStatus.Idle, "The agent run worker started.");
+            await foreach (var workItem in _queue.Reader.ReadAllAsync(stoppingToken))
+            {
+                await ProcessWorkItemAsync(workItem, stoppingToken);
+            }
+        }
+        finally
+        {
+            maintenance.Cancel();
+            await monitor;
         }
 
         _logger.LogInformation("Agent run background service stopped");
@@ -126,6 +135,12 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                 _eventPublisher.Publish(new AgentRunCancelledEvent(runId, DateTimeOffset.UtcNow));
                 _logger.LogInformation("Agent run {RunId} cancelled before execution", runId);
                 return;
+            }
+
+            if (runStore is IAgentRunRecoveryStore recovery &&
+                await recovery.RefreshRunsAsync([runId], linkedCts.Token) != 1)
+            {
+                throw new InvalidOperationException($"Run {runId} is no longer active. Execution refused.");
             }
 
             await PersistPresenceAsync(
@@ -279,22 +294,61 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
         }
     }
 
+    private async Task MonitorRunsAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await ReconcileInterruptedRunsAsync(false, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
     private async Task ReconcileInterruptedRunsAsync(
-        DateTimeOffset startupUtc,
+        bool startup,
         CancellationToken cancellationToken)
     {
         try
         {
             using var scope = _serviceProvider.CreateScope();
             var runStore = scope.ServiceProvider.GetService<IAgentRunStore>();
-            if (runStore is null)
+            if (runStore is IAgentRunRecoveryStore recovery)
+            {
+                // Snapshot the queue first. Dequeue adds to _running before
+                // removing from _pendingCancellation, so transitions are covered.
+                var local = _pendingCancellation.Keys.Union(_running.Keys).ToArray();
+                var refreshed = await recovery.RefreshRunsAsync(local, cancellationToken);
+                if (refreshed < local.Length)
+                {
+                    // Queued items are checked again before dispatch. Only an
+                    // in-flight tool needs cooperative cancellation now.
+                    foreach (var id in local.Where(_running.ContainsKey))
+                    {
+                        var run = await runStore.GetRunAsync(id, cancellationToken);
+                        if (run is null || run.IsCancelled || run.Status == "Failed")
+                            Cancel(id);
+                    }
+                }
+
+                var expired = await recovery.FailAbandonedRunsAsync(cancellationToken);
+                if (expired > 0)
+                    _logger.LogWarning("Marked {Count} runs with expired heartbeats as failed", expired);
+                return;
+            }
+
+            if (!startup || runStore is null)
             {
                 return;
             }
 
             var runningRuns = await runStore.GetInterruptedRunsAsync(cancellationToken);
             var interrupted = 0;
-            var cutoff = startupUtc - TimeSpan.FromSeconds(30);
+            var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(30);
             foreach (var run in runningRuns)
             {
                 if (run.StartedAt >= cutoff)
@@ -320,9 +374,13 @@ public sealed class AgentRunBackgroundService : BackgroundService, IAgentRunQueu
                     interrupted);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to reconcile interrupted agent runs on startup");
+            _logger.LogError(ex, "Failed to reconcile interrupted agent runs");
         }
     }
 

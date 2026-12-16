@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+No PostgreSQL, AgentRunBackgroundService atualiza os IDs em fila e em execução em lote a cada 15 s usando um escopo separado. A execução também confirma o estado ativo antes de iniciar o runner. A varredura no início e nos ciclos seguintes marca como Failed apenas registros ativos sem renovação há mais de 90 s. A atualização condicional preserva o histórico e o vínculo de aprovação. Stores sem IAgentRunRecoveryStore conservam a reconciliação antiga na inicialização.
+
 A CLI usa PendingReadApproval.FindAsync para reconstruir apenas uma confirmação de FileRead pendente. A seleção exige caminho absoluto, comando canônico e ausência de filha. A conversa original é selecionada temporariamente após confirmação Once. A checagem anterior à confirmação não substitui a reserva transacional do orquestrador.
 
 O PostgresAgentRunStore implementa IAgentApprovalReservationStore. Sob READ COMMITTED, bloqueia a linha da execução pai com FOR UPDATE, confere conversa, estado, etapa, operação, comando e alvo e cria a filha antes da fila. Qualquer filha existente impede outra reserva. Uma nova aprovação da continuação tem a própria execução pai.

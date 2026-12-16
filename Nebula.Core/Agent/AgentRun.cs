@@ -92,6 +92,12 @@ public sealed record AgentApprovalRecord(
     bool AutoApproved,
     DateTimeOffset CreatedAt);
 
+public interface IAgentRunRecoveryStore
+{
+    Task<int> RefreshRunsAsync(Guid[] runIds, CancellationToken cancellationToken);
+    Task<int> FailAbandonedRunsAsync(CancellationToken cancellationToken);
+}
+
 public interface IAgentApprovalReservationStore
 {
     Task<bool> TryReserveApprovalAsync(

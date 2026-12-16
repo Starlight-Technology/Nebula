@@ -251,6 +251,9 @@ public class PostgresContext : DbContext
             b.Property(x => x.CurrentPlan);
             b.Property(x => x.WorkspaceRoot);
             b.Property(x => x.ParentRunId);
+            b.Property(x => x.LastHeartbeatAt).HasDefaultValueSql("now()");
+            b.Property(x => x.InterruptedAt).IsConcurrencyToken();
+            b.HasIndex(x => x.LastHeartbeatAt).HasFilter("\"FinishedAt\" IS NULL");
             b.Property(x => x.IsCancelled).HasDefaultValue(false);
             b.Property(x => x.StartedAt).HasDefaultValueSql("now()");
 
