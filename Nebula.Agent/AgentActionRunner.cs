@@ -95,6 +95,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         @"\bnode(?:\.js)?\b|\bnodejs\b|\bjavascript\b|\becmascript\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex SingleCodeReadRequest = new(
+        @"\A\s*(?:Leia (?:o arquivo )?(?<path>\S+) usando FileRead e responda (?:apenas|somente) o c[oó]digo(?: encontrado)?[.]?(?: N[aã]o altere arquivos[.]?)?|Read (?:the file )?(?<path>\S+) using FileRead and (?:reply|answer) only (?:with )?the code[.]?(?: Do not modify files[.]?)?)\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static readonly Regex VerbatimAnswerRequestRegex = new(
         @"\b(?:responda|responder|resposta|reply|answer|retorne|devolva|output)\b[^.\n]{0,60}\b(?:apenas|somente|s[oó]|only)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1070,6 +1074,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
     {
         var started = Stopwatch.GetTimestamp();
         var waitingForAction = !session.IsDryRun;
+        var checkSingleRead = false;
         var attempts = 0;
         var runId = session.Request.RunId?.ToString("N") ?? "unbound";
         session.EmitValidationStarted();
@@ -1111,8 +1116,15 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     logger.Log($"[AGENT] Decision run={runId} attempt={attempts} durationMs={(long)Stopwatch.GetElapsedTime(decisionStarted).TotalMilliseconds} cancelled={cancellationToken.IsCancellationRequested}");
                 }
             }
+            else if (checkSingleRead && TryCompleteSingleCodeRead(session) is { } completion)
+            {
+                // A failed deterministic verification must return to the planner.
+                checkSingleRead = false;
+                decisionAttempt = DecisionAttempt.Success(completion);
+            }
             else
             {
+                checkSingleRead = false;
                 decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
             }
             if (!decisionAttempt.Succeeded)
@@ -1279,6 +1291,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             if (!actionResult.SkipStepCompletion)
             {
                 session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
+                checkSingleRead = !session.IsDryRun && session.StepNumber == 2;
             }
 
             await PersistRunAsync(
@@ -1287,6 +1300,34 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 cancellationToken,
                 isFinal: false);
         }
+    }
+
+    private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session)
+    {
+        if (session.Evidence is not [{ Success: true, OperationKind: OperationKind.FileRead,
+                FilePath: { } file, StdOut: { } output }] ||
+            session.Plan.Any(step => step.Status != "completed"))
+        {
+            return null;
+        }
+
+        var request = SingleCodeReadRequest.Match(session.Request.Prompt);
+        var code = output.Trim();
+        if (!request.Success || !Path.IsPathFullyQualified(file) ||
+            !string.Equals(request.Groups["path"].Value, file, StringComparison.Ordinal) ||
+            code.Length is 0 or > 200 ||
+            code.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_') ||
+            !session.TryGetUnchangedFileRead(file, out _))
+        {
+            return null;
+        }
+
+        return new AgentActionDecision
+        {
+            IsComplete = true,
+            CompletionMessage = code,
+            ReasoningSummary = "The requested file yielded a single code."
+        };
     }
 
     private string ResolveFinalCompletionMessage(
@@ -1315,6 +1356,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
             content.Length > 200 ||
             content.Contains('\n') ||
             content.Contains('\r'))
+        {
+            return completionMessage;
+        }
+
+        var explicitRead = SingleCodeReadRequest.Match(session.Request.Prompt);
+        if (explicitRead.Success &&
+            !string.Equals(explicitRead.Groups["path"].Value, evidence.FilePath, StringComparison.Ordinal))
         {
             return completionMessage;
         }

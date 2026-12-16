@@ -1,5 +1,9 @@
 # Decisões de engenharia
 
+## 2026-12-16 — conclusão por evidência de leitura
+
+O agente pode concluir um pedido explícito de código quando a única leitura confirmada corresponde ao caminho absoluto, o arquivo continua com mesmo tamanho e horário de modificação e o plano não tem etapas pendentes. A correspondência é restrita a pedidos simples em português e inglês com FileRead e a um código de até 200 caracteres ASCII alfanuméricos, hífen ou sublinhado. A restrição evita interpretar frases ou conteúdo multilinha como códigos. A verificação final continua ativa e pode devolver o controle ao planejador.
+
 ## Fluxo de geração local
 
 O marcador `done` do Ollama delimita o fim da resposta. O fechamento do transporte por si só não confirma conclusão. Rejeitar JSON inválido impede que fragmentos separados por dados perdidos sejam unidos como uma ação válida. O erro de formato omite o conteúdo recebido.

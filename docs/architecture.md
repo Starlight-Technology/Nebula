@@ -1,5 +1,7 @@
 # Arquitetura operacional do Nebula
 
+Após o primeiro passo concluído, AgentActionRunner.TryCompleteSingleCodeRead pode produzir uma decisão de conclusão a partir de uma única evidência válida de FileRead. O despacho inicial passa pelo planejador, política e validação de resultado. A decisão local usa a mesma verificação final, persistência e memória do caminho normal. Não se aplica a prévias.
+
 LlamaClient preserva fragmentos de espaços na geração incremental. Texto parcial pode aparecer no progresso. Chat e decisões estruturadas compartilham a leitura que exige `done` verdadeiro para retornar o resultado final. A contabilização de bytes também ocorre em erro.
 
 AgentActionRunner mede com Stopwatch a preparação e as tentativas até o primeiro despacho de cada ciclo real de planejamento. First dispatch ocorre após detectar o tipo e antes da política e da execução. Não indica sucesso.

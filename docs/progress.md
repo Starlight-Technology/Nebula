@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — leitura única com resposta exata
+
+A execução 25205ae7-3b05-43ee-93f3-bf9e127a2b8e com qwen2.5-coder:3b, contexto 8192 e PostgreSQL 15 descartável confirmou um FileRead, saída 0, Allow, sem aprovação automática e resposta exatamente ORBIT-5728. Primeiro despacho em 185,639 s e total de 188,780 s. O modelo recebeu 5.427 tokens, portanto o número de 2.050 da medição anterior não se repetiu. CLI compilada e 987 testes Agent passaram com quatro integrações ignoradas. Seis novos casos cobrem pedidos simples, tarefas adicionais, conteúdo ambíguo e caminho diferente.
+
 ## Leitura repetida de arquivo inalterado
 
 O ensaio real havia registrado sete FileRead do mesmo arquivo. `AgentActionSession` agora guarda tamanho e data de modificacao de cada arquivo lido no run; `ExecuteFileReadAsync` bloqueia nova leitura quando o arquivo nao mudou, registra `DeduplicationBlocked` sem criar evidencia e devolve o controle ao planner. O decision prompt lista "Files already read in this run" para o modelo reutilizar a observacao. Se o arquivo mudar (tamanho ou mtime), a leitura e permitida e a impressao digital e atualizada. Duas tentativas repetidas ainda sao toleradas; a terceira encerra o run com "Repeated file read without progress".

@@ -1,5 +1,9 @@
 # Continuidade em 2026-12-15
 
+## Atualização de 2026-12-16
+
+O ensaio real de leitura única com resposta exata passou em 188,780 s, sem cat. Ver AGENTS.md. O próximo gargalo é o primeiro planejamento. O teste de aprovação e retomada também segue pendente. Os registros de 15 de dezembro abaixo são históricos.
+
 Medição em 83c0de0 com Ollama local e PostgreSQL 15. Primeiro despacho em 223,754 s e conclusão em 826,380 s. Sete FileRead e um cat recuperaram o marcador, mas a resposta incluiu texto extra. A seção Live FileRead measurement em AGENTS.md contém o cenário e os intervalos. A repetição de FileRead sobre arquivo inalterado foi corrigida com bloqueio determinístico e tres testes em `AgentActionRunnerTest`. O ensaio real foi repetido em 2026-12-15: a execução final fez 1 FileRead + 1 cat, concluiu em 150,389 s (primeiro passo 45,117 s) e recuperou o marcador, mas a resposta ainda incluiu prefixo alem do codigo. A execução intermediária concluiu em 514,264 s sem o marcador e a primeira falhou apos tres FileRead inalterados. A correspondência exata foi corrigida com um guard deterministico e validada no ensaio `NEBULA-VERBATIM-6613`: 294,032 s, primeiro passo 48,246 s, 1 FileRead + 1 cat e resposta armazenada exatamente `NEBULA-VERBATIM-6613`. O prompt principal de decisao mediu 2.050 tokens contra 5.307 do baseline, com tres decisoes principais em vez de nove.
 
 ## Objetivo e estado

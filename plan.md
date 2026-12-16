@@ -1,5 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
+- [x] P1. Concluir leitura explícita de código com a evidência do primeiro FileRead. Validado com uma ação e resposta exata em PostgreSQL 15.
+
 - [x] P0. Preservar indentação e rejeitar gerações Ollama interrompidas ou com fragmentos JSON inválidos.
 
 - [x] Instrumentar a latência até o primeiro despacho no runner.

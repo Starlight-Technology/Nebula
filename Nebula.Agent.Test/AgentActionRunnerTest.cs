@@ -4861,6 +4861,39 @@ public sealed class AgentActionRunnerTest
         Assert.Equal(3, result.Commands.Count(command => command.Skipped));
     }
 
+    [Theory]
+    [InlineData("Leia o arquivo {0} usando FileRead e responda apenas o codigo encontrado. Nao altere arquivos.", "ABC-123\n", 1)]
+    [InlineData("Read {0} using FileRead and reply only with the code.", "X_908", 1)]
+    [InlineData("Read {0} using FileRead and reply only with the code. Also run tests.", "X_908", 2)]
+    [InlineData("Read {0} using FileRead and reply only with the code.", "one\ntwo", 2)]
+    [InlineData("Read {0} using FileRead and reply only with the code.", "code is ABC", 2)]
+    [InlineData("Read {0}.bak using FileRead and reply only with the code.", "X_908", 2)]
+    public async Task single_code_read_requires_exact_request_and_unambiguous_evidence(
+        string prompt, string content, int expectedDecisions)
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "value.txt");
+        await File.WriteAllTextAsync(file, content);
+        var model = CreateLlamaClientMock();
+        var prompts = new List<string>();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            StructuredActionDecision("Inspect file.", "Read value.txt", OperationKind.FileRead, targetPath: file),
+            CompleteDecision("Inspected.", "Done.")
+        ]), prompts);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest(string.Format(prompt, file), workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(expectedDecisions, prompts.Count);
+        Assert.Equal(OperationKind.FileRead, Assert.Single(result.Evidence).OperationKind);
+        if (expectedDecisions == 1)
+            Assert.Equal(content.Trim(), result.Response);
+        if (prompt.Contains(".bak", StringComparison.Ordinal))
+            Assert.Equal("Done.", result.Response);
+    }
+
     [Fact]
     public async Task verbatim_answer_request_normalizes_final_message_to_file_content()
     {

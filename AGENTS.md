@@ -96,6 +96,21 @@ exactly `NEBULA-VERBATIM-6613`. The main decision prompt measured 2,050 tokens
 run used three main decisions instead of nine. Context size varies with the
 workspace and history, so treat the token reduction as directional.
 
+## Single read follow-up on 2026-12-16
+
+For explicit single-code FileRead requests, TryCompleteSingleCodeRead can
+finish from the first successful read when the absolute path matches, the
+file snapshot is unchanged and no plan step is pending. Keep final verification
+and the normal approval path intact. Run the single_code_read tests on changes.
+
+Run `25205ae7-3b05-43ee-93f3-bf9e127a2b8e` repeated the baseline request with
+the same model digest, a fresh server, context 8192 and three CPUs. PostgreSQL
+15 recorded one FileRead, Allow, exit 0, no approvals, no cat and an exact
+`ORBIT-5728` answer. Preparation took 13.276 s and the first decision took
+169.140 s with 5,427 input tokens. First dispatch took 185.639 s from runner
+entry. The persisted first step was at 185.798 s and completion at 188.780 s
+from run start. The earlier 2,050-token measurement did not reproduce here.
+
 ## Validation notes
 
 CLI SIGTERM cancellation was exercised during local Ollama inference. Plan revisions preserve checkpoints and normal completion requires observed checkpoint success.
