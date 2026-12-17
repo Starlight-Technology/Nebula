@@ -392,7 +392,7 @@ A ordem acima e intencional: primeiro construir o ser operacional; depois dar-lh
 - [x] Criar tela `/audit` para auditoria de aprovacoes.
 - [x] Criar worker de execucao para nao prender o ciclo de renderizacao da UI (`AgentRunBackgroundService`).
 - [x] Criar eventos de progresso fortemente tipados em vez de depender de texto (`AgentRunEvent` hierarchy).
-- [~] Criar fixture de projeto temporario para testes end-to-end do agente: `TempTestProject` gera e valida .NET console, API (inclui chamada HTTP via TestServer), Python script e import/execução do pacote; `AgentActionRunner` já cria um console via scaffold e o build/test passa. Falta cenário de edição de projeto existente e runner pytest do pacote.
+- [~] Criar fixture de projeto temporario para testes end-to-end do agente: `TempTestProject` gera e valida .NET console, API (inclui chamada HTTP via TestServer), Python script e import/execução do pacote; `AgentActionRunner` scaffolda e edita `Program.cs`, e o build/test/executável passam. Falta executar o runner pytest do pacote e validar templates Node quando runtime estiver disponível.
 
 ## Marcos de Entrega
 

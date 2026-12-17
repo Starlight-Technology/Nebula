@@ -4046,7 +4046,7 @@ public sealed class AgentActionRunnerTest
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task run_async_must_create_a_dotnet_project_that_builds_and_passes_its_tests()
+    public async Task run_async_must_create_and_edit_a_dotnet_project_that_builds_and_passes_its_tests()
     {
         using var project = new TempTestProject();
         var decisions = new Queue<string>(
@@ -4057,9 +4057,17 @@ public sealed class AgentActionRunnerTest
                 OperationKind.ProjectScaffold,
                 templateId: "dotnet-console",
                 targetPath: project.Path),
+            StructuredActionDecision(
+                "I will customize the generated program entry point.",
+                "Write the customized Program.cs",
+                OperationKind.FileWrite,
+                command: "FileWrite",
+                content: "Console.WriteLine(\"Edited by Nebula\");",
+                targetPath: Path.Combine(project.Path, "src", "App", "Program.cs"),
+                workingDirectory: project.Path),
             CompleteDecision(
-                "The project is ready and verified.",
-                "Created the console project from the curated template.")
+                "The project is customized and verified.",
+                "Created the console project and customized Program.cs.")
         ]);
         var llamaClientMock = CreateLlamaClientMock();
         SetupDecisionSequence(llamaClientMock, decisions);
@@ -4088,6 +4096,10 @@ public sealed class AgentActionRunnerTest
 
         var tests = await project.RunGeneratedTestsAsync();
         Assert.True(tests.ExitCode == 0, tests.Output);
+
+        var execution = await project.RunApplicationAsync();
+        Assert.True(execution.ExitCode == 0, execution.Output);
+        Assert.Contains("Edited by Nebula", execution.Output, StringComparison.Ordinal);
     }
 
     [Fact]

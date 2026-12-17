@@ -58,6 +58,22 @@ internal sealed class TempTestProject : IDisposable
             cancellationToken);
     }
 
+    public async Task<(int ExitCode, string Output)> RunApplicationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await RunDotNetAsync(
+            [
+                "run",
+                "--project",
+                "src/App/App.csproj",
+                "--no-build",
+                "--no-restore",
+                "--",
+                "Nebula"
+            ],
+            cancellationToken);
+    }
+
     public async Task<(int ExitCode, string Output)> RunGeneratedApiTestsAsync(
         CancellationToken cancellationToken = default)
     {

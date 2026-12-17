@@ -20,6 +20,8 @@ O template `python-package` ganhou smoke test sem dependências externas: import
 
 Adicionado um E2E pelo loop real do `AgentActionRunner`: decisão estruturada solicita scaffold .NET, o `ProjectScaffolder` de produção grava no workspace temporário, o runner conclui com evidência de scaffold e a fixture executa `dotnet build` + `dotnet test` no resultado. Teste focal passou (1/1); suíte Agent passou com 1.033 aprovados e 8 integrações ignoradas. A seleção da decisão é determinística, sem chamada a modelo externo.
 
+O mesmo cenário agora usa a segunda decisão para editar `src/App/Program.cs`, valida build e xUnit, e executa o binário por `dotnet run --no-build`, confirmando a saída escrita pela edição. Teste focal e suíte Agent passaram (1.033 aprovados, 8 integrações ignoradas). O runner de autonomia/LLM não é chamado; a sequência controlada percorre o AgentActionRunner real.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
