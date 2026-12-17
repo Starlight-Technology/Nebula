@@ -204,7 +204,8 @@ public sealed class AgentRunOrchestratorTest
             IsCancelled: false,
             Steps: new List<AgentStepRecord>
             {
-                new(Guid.NewGuid(), Guid.NewGuid(), 1, 1, OperationKind.TerminalCommand, "obj", "cmd", "/tmp", null, 0, true, DateTimeOffset.UtcNow, "out", null, "bash", CommandSafetyDecisionType.Allow, false, false)
+                new(Guid.NewGuid(), Guid.NewGuid(), 1, 1, OperationKind.TerminalCommand, "obj", "cmd", "/tmp", null, 0, true, DateTimeOffset.UtcNow, "out", null, "bash", CommandSafetyDecisionType.Allow, false, false),
+                new(Guid.NewGuid(), Guid.NewGuid(), 2, 1, OperationKind.FileWrite, "write config", null, "/tmp", "/tmp/config", null, false, DateTimeOffset.UtcNow, null, "connection interrupted")
             },
             CurrentPlan: "#1 [completed] do thing",
             Artifacts: [],
@@ -216,6 +217,11 @@ public sealed class AgentRunOrchestratorTest
 
         Assert.NotNull(captured);
         Assert.Contains("[resumed_task]", captured!.Request.ChatHistoryContext);
+        Assert.Contains("Previously completed actions", captured.Request.ChatHistoryContext);
+        Assert.Contains("Step 1.1: TerminalCommand completed successfully", captured.Request.ChatHistoryContext);
+        Assert.Contains("do not repeat these actions", captured.Request.ChatHistoryContext);
+        Assert.Contains("Inspect the current state and evidence before retrying", captured.Request.ChatHistoryContext);
+        Assert.Contains("does not prove that a write or external side effect did not occur", captured.Request.ChatHistoryContext);
         Assert.Contains("original prompt", captured.Request.Prompt);
         Assert.Equal(InteractionMode.Agent, captured.Request.Mode);
         Assert.Equal("/tmp/ws", captured.Request.WorkspaceRoot);

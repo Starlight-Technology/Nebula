@@ -295,6 +295,31 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             sb.AppendLine();
         }
 
+        var completedSteps = run.Steps
+            .Where(step => step.Success)
+            .OrderBy(step => step.Step)
+            .ThenBy(step => step.Attempt)
+            .TakeLast(12)
+            .ToArray();
+        if (completedSteps.Length > 0)
+        {
+            sb.AppendLine("Previously completed actions (do not repeat these actions):");
+            foreach (var step in completedSteps)
+            {
+                sb.AppendLine($"- Step {step.Step}.{step.Attempt}: {step.OperationKind} completed successfully.");
+            }
+
+            sb.AppendLine();
+        }
+
+        if (run.Steps.Any(step => !step.Success))
+        {
+            sb.AppendLine(
+                "At least one persisted action did not confirm success. Inspect the current state and evidence before retrying; " +
+                "a failed response does not prove that a write or external side effect did not occur.");
+            sb.AppendLine();
+        }
+
         var lastStep = run.Steps.LastOrDefault();
         if (lastStep is not null)
         {

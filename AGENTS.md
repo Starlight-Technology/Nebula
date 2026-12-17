@@ -141,7 +141,10 @@ regression `generate_next_step_must_reject_experiment_without_required_hypothesi
 and `generate_next_step_must_reject_feedback_without_required_target_kind`
 pass, and the complete Agent suite passed with PostgreSQL 15 (1,007 tests,
 no skips). Incremental full solution and Android build passed with zero
-warnings and errors.
+warnings and errors. Resume context now lists the latest 12 persisted successful
+actions and warns that an unsuccessful operation may still have produced a
+side effect; `resume_async_must_build_resume_context_and_enqueue` covers both.
+Agent again passed 1,007 tests with PostgreSQL after this continuation change.
 
 2026-12-16 heartbeat renewal validation in `dotnet-dev`: full solution build
 including Android passed with four existing CS8981 migration-name warnings.
