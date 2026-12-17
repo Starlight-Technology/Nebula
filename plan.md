@@ -193,10 +193,10 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 
 ## Fase 11 - Avaliacao e benchmarks
 
-> Nao ha harness de avaliacao/benchmark no repositorio atual; os itens abaixo continuam planejados.
+> O repositorio possui benchmark de prompts versionados e agora avalia deterministamente execucoes Agent persistidas. Ainda nao existe corpus executavel, comparacao automatica de estrategias/modelos ou dashboard de qualidade.
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
-- [ ] Medir taxa de sucesso, numero de tentativas, comandos bloqueados, tempo total e qualidade do resultado.
+- [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
 - [ ] Registrar falhas comuns para alimentar melhorias do planner e do policy engine.
 - [ ] Comparar execucoes com e sem memoria, com e sem auto-aprovacao, e com modelos diferentes.
