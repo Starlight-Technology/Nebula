@@ -24,6 +24,8 @@ O mesmo cenário agora usa a segunda decisão para editar `src/App/Program.cs`, 
 
 O template Python package declara `pytest>=8` no extra opcional `test` e README documenta venv/instalação/teste em Linux/macOS e PowerShell. A prova valida a metadata com `tomllib` e encontrou BOM UTF-8 nos arquivos gerados; o parser rejeitou `pyproject.toml`. `ProjectScaffolder` agora grava UTF-8 sem BOM. O smoke Python e a suíte Agent passaram (1.034 aprovados, 8 integrações ignoradas). O runner pytest ainda não foi executado porque pytest não está instalado no Toolbox.
 
+Validação integral subsequente: `dotnet build Nebula.slnx --no-restore` compilou Core, Services, Agent, CLI, Web e testes, mas o target Android falhou com XA0030 porque o Toolbox só tem JDK 25.0.4.1; o SDK Android exige JDK 21. `sudo` requer senha e não foi usado. A tentativa de substituir globalmente os targets por `net10.0` também falhou (NETSDK1005: assets MAUI não contêm esse target, além de conflito de cache Static Web Assets), portanto não é uma validação válida. O build Android precisa ser repetido em container com JDK 21.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
