@@ -73,7 +73,22 @@ internal sealed class TempTestProject : IDisposable
             cancellationToken);
     }
 
+    public async Task<(int ExitCode, string Output)> CompilePythonScriptAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await RunProcessAsync(
+            "python3",
+            ["-m", "py_compile", "main.py"],
+            cancellationToken);
+    }
+
     private async Task<(int ExitCode, string Output)> RunDotNetAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken) =>
+        await RunProcessAsync("dotnet", arguments, cancellationToken);
+
+    private async Task<(int ExitCode, string Output)> RunProcessAsync(
+        string fileName,
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken)
     {
@@ -81,7 +96,7 @@ internal sealed class TempTestProject : IDisposable
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = "dotnet",
+                FileName = fileName,
                 WorkingDirectory = Path,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

@@ -40,6 +40,23 @@ public sealed class ProjectScaffolderTest
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    public async Task scaffolded_python_script_must_compile_with_python()
+    {
+        using var project = new TempTestProject();
+
+        var scaffold = await project.ScaffoldAsync("python-script");
+        Assert.True(scaffold.Success, scaffold.Error);
+
+        var compilation = await project.CompilePythonScriptAsync();
+
+        Assert.True(compilation.ExitCode == 0, compilation.Output);
+        Assert.NotEmpty(Directory.GetFiles(
+            Path.Combine(project.Path, "__pycache__"),
+            "main.*.pyc"));
+    }
+
+    [Fact]
     public async Task scaffold_async_must_create_all_template_files()
     {
         using var workspace = new TempTestWorkspace();
