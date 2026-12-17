@@ -197,6 +197,7 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
+- [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
 - [ ] Registrar falhas comuns para alimentar melhorias do planner e do policy engine.
 - [ ] Comparar execucoes com e sem memoria, com e sem auto-aprovacao, e com modelos diferentes.

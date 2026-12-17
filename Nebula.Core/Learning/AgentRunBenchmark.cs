@@ -46,6 +46,23 @@ public sealed record AgentRunBenchmarkSummary(
     TimeSpan? AverageDuration,
     IReadOnlyList<AgentRunBenchmarkResult> Results);
 
+public sealed record AgentRunBenchmarkSelection(string CaseId, Guid RunId);
+
+public sealed record AgentRunBenchmarkReport(
+    int SchemaVersion,
+    Guid Id,
+    DateTimeOffset CreatedAt,
+    AgentRunBenchmarkSummary Summary);
+
+public interface IAgentRunBenchmarkService
+{
+    Task<AgentRunBenchmarkReport> EvaluateAsync(
+        string workspaceRoot,
+        IReadOnlyList<AgentRunBenchmarkCase> cases,
+        IReadOnlyList<AgentRunBenchmarkSelection> selections,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Deterministic checks over persisted agent runs. Human checklist items are
 /// reported separately and never inferred from model output.

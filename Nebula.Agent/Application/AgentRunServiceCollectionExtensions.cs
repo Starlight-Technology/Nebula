@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nebula.Agent.Application.Events;
 using Nebula.Agent.Infrastructure.Events;
 using Nebula.Agent.Infrastructure.Execution;
+using Nebula.Core.Learning;
 
 namespace Nebula.Agent.Application;
 
@@ -17,6 +18,7 @@ public static class AgentRunServiceCollectionExtensions
         services.AddHostedService<AgentRunBackgroundService>(provider =>
             provider.GetRequiredService<AgentRunBackgroundService>());
         services.AddScoped<IAgentRunOrchestrator, AgentRunOrchestrator>();
+        services.AddScoped<IAgentRunBenchmarkService, AgentRunBenchmarkService>();
         return services;
     }
 }

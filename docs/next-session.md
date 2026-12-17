@@ -2,9 +2,9 @@
 
 ## Atividade atual
 
-Implementado e validado: `Nebula.Core/Learning/AgentRunBenchmark.cs` avalia deterministicamente resultados `AgentRun` persistidos; `Nebula.Agent.Test/Learning/AgentRunBenchmarkEvaluatorTest.cs` cobre sucesso, critérios reprovados e agregação. Duração invertida não pode satisfazer nem o critério de timestamp nem o limite máximo. Build completo incluindo Android passou sem avisos/erros. Com PostgreSQL 15 passaram Agent 1.014, Autonomy 70, App 54, Web 24, Habitat 16 (1.178 total, sem falhas/skips). Este estágio está documentado e pronto para commit.
+Implementado e validado: `AgentRunBenchmarkEvaluator` define critérios e métricas determinísticas; `AgentRunBenchmarkService` recebe IDs explícitos, filtra por modo/workspace, limita lote e salva relatório versionado atomicamente, sem incluir resposta completa. Seis testes de benchmark passaram. Build completo incluindo Android passou sem avisos/erros. Com PostgreSQL 15 passaram Agent 1.017, Autonomy 70, App 54, Web 24 e Habitat 16 (1.181 total, sem falhas/skips). Este estágio está documentado e pronto para commit.
 
-Após o commit, a próxima prioridade é tornar essa avaliação reproduzível sobre uma coleção pequena de runs e casos: primeiro definir carregamento seguro/seleção de registros persistidos e formato versionado de relatório, sem executar ferramentas nem inferir qualidade semântica. Corpus de tarefas e comparações de modelos permanecem planejados.
+Após o commit, a próxima prioridade é criar um corpus curado, pequeno e versionado de tarefas verificáveis que possa relacionar execuções reais a critérios de aceitação, sem disparar automaticamente ferramentas em dados do operador. O serviço atual só avalia runs concluídos anteriormente. Comparações de modelos/estratégias e dashboard permanecem planejados.
 
 A reserva anterior à fila e a retomada de FileRead foram validadas com PostgreSQL 15 e três processos da CLI. Ver PendingReadApproval, PostgresApprovalReservationTest e TryReserveApprovalAsync. Use `/retomar-leitura <id-da-execução>` no mesmo banco e workspace, confira o alvo e confirme uma vez.
 

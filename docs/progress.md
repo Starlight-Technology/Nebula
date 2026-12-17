@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — relatórios reproduzíveis para benchmarks de AgentRun
+
+`IAgentRunBenchmarkService` recebe casos e pares explícitos de case/run ID, limita cada lote a 100, rejeita IDs de run duplicados, exige execução em modo Agent dentro do workspace escolhido e grava JSON com schema versionado por arquivo temporário + rename atômico em `.nebula/benchmarks/agent-runs`. O relatório contém resultados e métricas, não as respostas completas persistidas no histórico. Três testes cobrem round-trip/ausência de resposta, escopo entre workspaces e rejeição de run duplicado antes de carregar ou gravar. Testes focados: 6 passaram. Build completo, Android incluso: zero avisos/erros. Suítes com PostgreSQL 15: Agent 1.017, Autonomy 70, App 54, Web 24, Habitat 16; 1.181 no total, sem falhas/skips. Corpus executável, comparação de estratégias/modelos e dashboard seguem pendentes.
+
 ## 2026-12-16 — avaliação determinística de execuções do agente
 
 `AgentRunBenchmarkEvaluator` agora mede runs persistidos com critérios declarativos: status de conclusão e timestamps válidos, prompt exato, operações bem-sucedidas, termos obrigatórios/proibidos, limites de ações, retries e duração, bloqueios e pedidos de aprovação. O resumo separa conclusão de aprovação, agregando qualidade dos critérios, ações, retries, eventos de segurança/aprovação e duração. Checklists são expostas como revisão humana pendente, sem serem marcadas como aprovadas pelo modelo. O avaliador é puro e não executa tarefas nem persiste relatórios; corpus, comparação de estratégias e dashboard seguem pendentes. O teste de falha combina prompt divergente, timestamp invertido e todos os limites para garantir rejeição de duração negativa. O build completo da solução incluindo Android passou com zero avisos e erros. PostgreSQL 15 e as suítes passaram: Agent 1.014, Autonomy 70, App 54, Web 24 e Habitat 16; total 1.178, zero falhas ou skips.
