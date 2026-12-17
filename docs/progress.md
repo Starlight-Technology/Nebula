@@ -4,6 +4,8 @@
 
 `.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. A execução local equivalente passou: Agent 1.029, Autonomy 70, App 54, Web 24, Habitat 16; 1.193 no total, zero falhas/skips. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
 
+Build integral posterior da solução e Android passou em 44 s com zero erros e quatro avisos CS8981 já existentes nos tipos lowercase de migrations PostgreSQL.
+
 ## 2026-12-16 — integração real do supervisor com Podman
 
 Adicionado teste de integração opt-in que executa escrita/leitura real através de `NebulaComputerProcessSupervisor`, `DockerCommandSandbox` e runtime CLI, usando imagem local configurada por `NEBULA_TEST_COMPUTER_SANDBOX_IMAGE`; verifica estado, exit code, stdout e arquivo no computador isolado. Passou com Docker CLI 29.8.2 usando API rootless Podman 6.2.1, imagem `mcr.microsoft.com/dotnet/sdk:10.0`, rede desativada e limites do perfil IsolatedLab. Os sete testes unitários do supervisor mais integração passaram (8 total, 0 falhas/ignorados). O teste opt-in fica ignorado por padrão se nenhuma imagem local for configurada. A comunicação usou somente socket local; nenhum daemon foi reconfigurado.
