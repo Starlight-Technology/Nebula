@@ -1,5 +1,9 @@
 # Continuidade em 2026-12-16
 
+## Última atualização
+
+Fixture .NET 10 executado com sucesso pelo socket da API rootless do Podman (exit 0, marcador correto; rede `none`, 512 MiB, 0,5 CPU, 64 PIDs, capacidades removidas). Container e diretório temporário removidos. As tentativas iniciais foram limpas; corrigidos relabel SELinux `:z` e fonte C# gerada. Isso valida runtime/opções do container, não o caminho de produção do `NebulaComputerProcessSupervisor`. A próxima prioridade é tornar o supervisor testável de ponta a ponta com sandbox real no ambiente de desenvolvimento (por exemplo, backend que use o socket/API ou CI com CLI), sem reduzir as garantias de segurança.
+
 ## Atividade atual
 
 Implementado e validado: `AgentRunBenchmarkEvaluator` define critérios e métricas determinísticas; `AgentRunBenchmarkService` recebe IDs explícitos, filtra por modo/workspace, limita lote e salva relatório versionado atomicamente, sem incluir resposta completa. Seis testes de benchmark passaram. Build completo incluindo Android passou sem avisos/erros. Com PostgreSQL 15 passaram Agent 1.017, Autonomy 70, App 54, Web 24 e Habitat 16 (1.181 total, sem falhas/skips). Este estágio está documentado e pronto para commit.

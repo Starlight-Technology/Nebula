@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — smoke test de runtime via API Podman rootless
+
+Como `dotnet-dev` não tem CLI Docker/Podman, usei a API compatível com Docker no socket rootless já montado para criar um container descartável com a imagem local `mcr.microsoft.com/dotnet/sdk:10.0`. Um fixture .NET 10 foi executado com sucesso e imprimiu `NEBULA-CORPUS-BUILD-001` (exit 0), com rede `none`, 512 MiB, 0,5 CPU, 64 PIDs, capacidades removidas e `no-new-privileges`. A montagem temporária exigiu relabel SELinux `:z`; container e diretório de fixture foram removidos. Duas tentativas anteriores falharam antes da validação (rótulo SELinux e escape na fonte C# gerada) e também foram limpas. Isso confirma runtime e opções do container nesse smoke test, mas não passa pelo `NebulaComputerProcessSupervisor` nem pelo backend de produção; integração end-to-end segue pendente.
+
 ## 2026-12-16 — build e execução do fixture .NET do corpus
 
 Um teste agora materializa as fixtures do corpus em workspace temporário e executa apenas o sample local de `PassingBuild` com `dotnet run`, timeout de 90 s e encerramento da árvore de processos no timeout. O processo imprimiu `NEBULA-CORPUS-BUILD-001`, saiu com código 0 e o workspace foi removido. Teste focado passou. Build completo e as cinco suítes com PostgreSQL 15 passaram: Agent 1.028, Autonomy 70, App 54, Web 24, Habitat 16 (1.192 no total, sem falhas/skips); solução/Android com zero avisos/erros. Essa execução ocorreu dentro do Toolbox e não valida o backend Docker/Podman do computador virtual.
