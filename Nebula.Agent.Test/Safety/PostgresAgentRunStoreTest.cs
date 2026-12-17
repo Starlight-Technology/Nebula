@@ -314,6 +314,30 @@ public sealed class PostgresAgentRunStoreTest
         Assert.False(step.AutoApproved);
     }
 
+    [Fact]
+    public async Task save_and_get_run_must_round_trip_uncertain_action_fields()
+    {
+        var context = CreateContext();
+        var store = new PostgresAgentRunStore(context);
+        var run = CreateRun();
+        var uncertain = run.Steps[0] with
+        {
+            Success = false,
+            ExitCode = null,
+            OutcomeUnknown = true,
+            ToolIdempotent = false
+        };
+        run = run with { Steps = [uncertain] };
+
+        await store.SaveRunAsync(run);
+        var loaded = await store.GetRunAsync(run.Id);
+
+        var persisted = Assert.Single(loaded!.Steps);
+        Assert.True(persisted.OutcomeUnknown);
+        Assert.False(persisted.ToolIdempotent);
+        Assert.False(persisted.Success);
+    }
+
     private static AgentRun CreateRun(
         string status = "Completed",
         int minutesAgo = 10)

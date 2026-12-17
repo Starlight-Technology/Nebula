@@ -485,6 +485,7 @@ internal sealed class AgentActionSession
 
     public void EmitActionCompleted(CommandExecution execution)
     {
+        execution.OutcomeUnknown = false;
         Emit(
             ActionExecutionEventKind.ActionCompleted,
             ActionExecutionStatus.Executing,
@@ -1321,6 +1322,7 @@ internal sealed class AgentActionSession
             ToolRisk = execution.ToolRisk,
             ToolTimeoutSeconds = execution.ToolTimeoutSeconds,
             ToolIdempotent = execution.ToolIdempotent,
+            OutcomeUnknown = execution.OutcomeUnknown,
             ToolProvenance = execution.ToolProvenance,
             IsDryRun = execution.IsDryRun,
             Required = execution.Required,

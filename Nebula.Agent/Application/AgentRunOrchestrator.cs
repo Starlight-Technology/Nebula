@@ -152,6 +152,16 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
 
     public async Task<Guid> ResumeAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
+        var unresolvedAction = run.Steps
+            .LastOrDefault(step => step.OutcomeUnknown && step.ToolIdempotent != true);
+        if (unresolvedAction is not null)
+        {
+            throw new InvalidOperationException(
+                $"Run {run.Id} cannot resume automatically: step {unresolvedAction.Step}.{unresolvedAction.Attempt} " +
+                $"({unresolvedAction.OperationKind}) was dispatched but its outcome was not persisted. " +
+                "Inspect the target and external system before starting a new task.");
+        }
+
         var request = new AgentActionRunRequest
         {
             ConversationId = run.ConversationId,
@@ -317,6 +327,16 @@ public sealed class AgentRunOrchestrator : IAgentRunOrchestrator
             sb.AppendLine(
                 "At least one persisted action did not confirm success. Inspect the current state and evidence before retrying; " +
                 "a failed response does not prove that a write or external side effect did not occur.");
+            sb.AppendLine();
+        }
+
+        var unresolvedIdempotent = run.Steps
+            .LastOrDefault(step => step.OutcomeUnknown && step.ToolIdempotent == true);
+        if (unresolvedIdempotent is not null)
+        {
+            sb.AppendLine(
+                $"Step {unresolvedIdempotent.Step}.{unresolvedIdempotent.Attempt} ({unresolvedIdempotent.OperationKind}) " +
+                "was interrupted with no persisted result. Recheck the target before repeating this idempotent read.");
             sb.AppendLine();
         }
 

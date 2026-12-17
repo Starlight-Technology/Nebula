@@ -486,19 +486,22 @@ public sealed class AgentActionRunnerTest
             progress: null);
 
         Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
-        Assert.Equal(2, runStore.SavedRuns.Count);
+        Assert.Equal(3, runStore.SavedRuns.Count);
         var checkpoint = runStore.SavedRuns[0];
         Assert.Equal(result.RequestId, checkpoint.Id);
         Assert.Null(checkpoint.FinishedAt);
         Assert.False(checkpoint.IsCancelled);
-        var run = runStore.SavedRuns[1];
+        Assert.Contains(runStore.SavedRuns, run => run.Steps.Any(step => step.OutcomeUnknown));
+        Assert.Contains(runStore.SavedRuns, run => run.Steps.Any(step => step.ToolIdempotent == false));
+        var run = runStore.SavedRuns[2];
         Assert.Equal(result.RequestId, run.Id);
         Assert.Equal(result.RequestId, run.RequestId);
         Assert.Equal("Completed", run.Status);
         Assert.Equal("qwen3:8b", run.ModelName);
         Assert.False(run.IsCancelled);
         Assert.NotNull(run.FinishedAt);
-        Assert.Equal(run.CurrentPlan, checkpoint.CurrentPlan);
+        Assert.Contains("[pending]", checkpoint.CurrentPlan);
+        Assert.Contains("[completed]", run.CurrentPlan);
         var step = Assert.Single(run.Steps);
         Assert.Equal(OperationKind.ScriptContent, step.OperationKind);
         Assert.Contains("hello.py", step.Command);
@@ -552,7 +555,7 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
-    public async Task run_async_must_not_fail_when_run_store_throws()
+    public async Task run_async_must_not_write_file_when_intent_store_throws()
     {
         var scriptPath = Path.Combine(
             Path.GetTempPath(),
@@ -584,7 +587,8 @@ public sealed class AgentActionRunnerTest
             CreateRequest("Create a Python script."),
             progress: null);
 
-        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(ActionExecutionStatus.Failed, result.ActionStatus);
+        Assert.False(File.Exists(scriptPath));
     }
 
     private sealed class FakeAgentRunStore : IAgentRunStore
@@ -3143,6 +3147,12 @@ public sealed class AgentActionRunnerTest
         SetupAffirmativeVerification(llamaClientMock);
 
         var executorMock = CreateExecutorMock();
+        var savedRuns = new List<AgentRun>();
+        var runStoreMock = new Mock<IAgentRunStore>();
+        runStoreMock
+            .Setup(store => store.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRun, CancellationToken>((run, _) => savedRuns.Add(run))
+            .Returns(Task.CompletedTask);
         executorMock
             .Setup(executor => executor.RunCommandAsync("slowcmd", It.IsAny<CancellationToken>()))
             .Returns<string, CancellationToken>(async (_, cancellationToken) =>
@@ -3152,7 +3162,11 @@ public sealed class AgentActionRunnerTest
                 return "never";
             });
 
-        var runner = CreateRunner(llamaClientMock, executorMock, useTestPolicyEngines: true);
+        var runner = CreateRunner(
+            llamaClientMock,
+            executorMock,
+            agentRunStore: runStoreMock.Object,
+            useTestPolicyEngines: true);
         var task = runner.RunAsync(
             CreateRequest("Create a script file and run a slow command."),
             progress: null,
@@ -3169,6 +3183,74 @@ public sealed class AgentActionRunnerTest
         Assert.DoesNotContain(
             result.ActionEvents,
             actionEvent => actionEvent.Kind == ActionExecutionEventKind.RetryScheduled);
+        Assert.Contains(
+            savedRuns,
+            run => run.Steps.Any(step => step.OutcomeUnknown && step.ToolIdempotent == false));
+    }
+
+    [Fact]
+    public async Task run_async_must_not_dispatch_action_when_intent_persistence_fails()
+    {
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(
+            llamaClientMock,
+            new Queue<string>([ActionDecision("Run a command.", "Run command", "write-something")]));
+        SetupAffirmativeVerification(llamaClientMock);
+        var executorMock = CreateExecutorMock();
+        var runStoreMock = new Mock<IAgentRunStore>();
+        runStoreMock
+            .Setup(store => store.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("Database unavailable"));
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            executorMock,
+            agentRunStore: runStoreMock.Object,
+            useTestPolicyEngines: true).RunAsync(
+            CreateRequest("Run the requested command."),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Failed, result.ActionStatus);
+        executorMock.Verify(
+            executor => executor.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task run_async_must_clear_uncertain_marker_after_action_result_is_persisted()
+    {
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(
+            llamaClientMock,
+            new Queue<string>(
+            [
+                ActionDecision("Run the command.", "Run command", "safe-command"),
+                CompleteDecision("The command completed.", "Done.")
+            ]));
+        SetupAffirmativeVerification(llamaClientMock);
+        var executorMock = CreateExecutorMock();
+        executorMock
+            .Setup(executor => executor.RunCommandAsync("safe-command", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("done");
+        var savedRuns = new List<AgentRun>();
+        var runStoreMock = new Mock<IAgentRunStore>();
+        runStoreMock
+            .Setup(store => store.SaveRunAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
+            .Callback<AgentRun, CancellationToken>((run, _) => savedRuns.Add(run))
+            .Returns(Task.CompletedTask);
+
+        var result = await CreateRunner(
+            llamaClientMock,
+            executorMock,
+            agentRunStore: runStoreMock.Object,
+            useTestPolicyEngines: true).RunAsync(
+            CreateRequest("Run a command."),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Contains(savedRuns, run => run.Steps.Any(step => step.OutcomeUnknown));
+        Assert.DoesNotContain(savedRuns[^1].Steps, step => step.OutcomeUnknown);
+        Assert.Contains(savedRuns[^1].Steps, step => step.Success && step.ToolIdempotent == false);
     }
 
     [Fact]

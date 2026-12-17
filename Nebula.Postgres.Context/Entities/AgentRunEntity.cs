@@ -77,6 +77,10 @@ public class AgentStepRecordEntity
 
     public bool AutoApproved { get; set; }
 
+    public bool OutcomeUnknown { get; set; }
+
+    public bool? ToolIdempotent { get; set; }
+
     public AgentRunEntity? Run { get; set; }
 }
 

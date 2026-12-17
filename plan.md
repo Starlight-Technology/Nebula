@@ -3,6 +3,7 @@
 - [x] P0. Cancelar cooperativamente tarefas após 60 s sem renovação e verificar a recuperação após perda prolongada do banco.
 - [x] P1. Validar os parâmetros declarados pelo catálogo de ferramentas de forma fail-closed antes do despacho; adicionar regressão para hipótese obrigatória ausente em experimentos.
 - [x] P1. Na retomada, apresentar ações persistidas como concluídas para evitar repetições e orientar inspeção do estado após ações sem sucesso confirmado.
+- [x] P0. Persistir intenção antes do despacho e bloquear retomada automática de ação não idempotente cujo resultado ficou incerto após interrupção.
 
 - [x] P0. Recuperar tarefas abandonadas por expiração da atividade do worker e preservar execuções longas de outra instância. Ensaio de queda real em contêineres concluído.
 

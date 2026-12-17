@@ -1962,7 +1962,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             : execution.Notes + " | " + BuildDryRunNote(operationKind, decision, classification);
         execution.IsDryRun = true;
         session.Commands.Add(execution);
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         session.EmitActionCompleted(execution);
 
         var reason = classification.Reasons.Count > 0
@@ -2253,7 +2253,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.RequestCommandApproval(execution));
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             var result = await projectScaffolder.ScaffoldAsync(
@@ -2502,7 +2502,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "Patch permitido automaticamente: o sandbox de containers isola a execucao e os arquivos estao dentro do workspace.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             var result = await plannedPatchApplier.ApplyAsync(
@@ -2759,7 +2759,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return ActionAttemptResult.Retry(execution.Notes);
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             MigrationResult result;
@@ -3289,7 +3289,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return ActionAttemptResult.Retry(deduplicationReason);
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var toolCancellationToken = CreateToolCancellationToken(
             execution,
             cancellationToken);
@@ -3570,7 +3570,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "Criacao permitida automaticamente: o sandbox de containers isola a execucao e o alvo esta dentro do workspace.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             Directory.CreateDirectory(
@@ -3729,13 +3729,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "The research tool requires a public URL or a search query.";
             execution.ExitCode = -1;
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             session.EmitActionCompleted(execution);
             return ActionAttemptResult.Retry(execution.Error);
         }
 
         session.Commands.Add(execution);
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             string output;
@@ -3898,7 +3898,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.Error = "The browser tool requires method and url.";
             execution.ExitCode = -1;
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             session.EmitActionCompleted(execution);
             return ActionAttemptResult.Retry(execution.Error);
         }
@@ -3919,7 +3919,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.SafetyDecision = CommandSafetyDecisionType.Block;
             execution.Notes = execution.Error;
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             session.EmitActionCompleted(execution);
             return ActionAttemptResult.Terminal(
                 session.BlockUnsafeCommand(execution));
@@ -3936,7 +3936,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 execution.SafetyDecision = CommandSafetyDecisionType.Block;
                 execution.Notes = execution.Error;
                 session.Commands.Add(execution);
-                session.EmitActionStarted(execution);
+                await PersistActionStartedAsync(session, execution, cancellationToken);
                 session.EmitActionCompleted(execution);
                 return ActionAttemptResult.Terminal(
                     session.BlockUnsafeCommand(execution));
@@ -3951,13 +3951,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.SafetyDecision = CommandSafetyDecisionType.AskApproval;
             execution.Notes = BuildWebRequestApprovalNotes(action);
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             return ActionAttemptResult.Terminal(
                 session.RequestCommandApproval(execution));
         }
 
         session.Commands.Add(execution);
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             if (webRequestService is null)
@@ -4086,7 +4086,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.SafetyDecision = CommandSafetyDecisionType.Block;
             execution.Notes = execution.Error;
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             session.EmitActionCompleted(execution);
             return ActionAttemptResult.Terminal(
                 session.BlockUnsafeCommand(execution));
@@ -4099,13 +4099,13 @@ public sealed class AgentActionRunner : IAgentActionRunner
             execution.SafetyDecision = CommandSafetyDecisionType.AskApproval;
             execution.Notes = BuildCalendarApprovalNotes(action);
             session.Commands.Add(execution);
-            session.EmitActionStarted(execution);
+            await PersistActionStartedAsync(session, execution, cancellationToken);
             return ActionAttemptResult.Terminal(
                 session.RequestCommandApproval(execution));
         }
 
         session.Commands.Add(execution);
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             var userId = runtimeSettings.UserId;
@@ -4369,7 +4369,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.RequestCommandApproval(execution));
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         try
         {
             var fingerprintBefore = AgentActionSession.CaptureFileSnapshot(targetPath);
@@ -4632,7 +4632,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "explore requires a query.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var domain = Enum.TryParse<KnowledgeDomain>(action.Language, ignoreCase: true, out var parsed)
             ? parsed
             : KnowledgeDomain.General;
@@ -4707,7 +4707,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "experiment requires objective, hypothesis, language and content.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var result = await experimentLabService.RunAsync(
             runtimeSettings.UserId,
             new NebulaExperimentLabRequest(
@@ -4801,7 +4801,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             workspace = session.WorkspaceRoot.Root;
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var result = await selfImprovementService.ProposeAsync(
             new NebulaSelfImprovementRequest(
                 workspace,
@@ -4868,7 +4868,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "feedback requires target kind, target id and action.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var result = await feedbackService.RecordAsync(
             runtimeSettings.UserId,
             action.FeedbackTargetKind.Value,
@@ -4921,7 +4921,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "Knowledge evaluator is not configured.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var report = await knowledgeEvaluator.EvaluateRecentAsync(
             ClampToolResultLimit(action.MaxResults, 100),
             cancellationToken);
@@ -4999,7 +4999,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 "Invalid targetPath for perceive.");
         }
 
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var result = await perceptionService.AnalyzeAsync(
             new NebulaPerceptionRequest(
                 targetPath,
@@ -5959,7 +5959,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         ExecutionEnvironmentSnapshot environmentSnapshot,
         CancellationToken cancellationToken)
     {
-        session.EmitActionStarted(execution);
+        await PersistActionStartedAsync(session, execution, cancellationToken);
         var toolCancellationToken = CreateToolCancellationToken(
             execution,
             cancellationToken);
@@ -8240,7 +8240,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentActionRunRequest request,
         ConversationTurn turn,
         CancellationToken cancellationToken,
-        bool isFinal = true)
+        bool isFinal = true,
+        bool requirePersistence = false)
     {
         if (agentRunStore is null)
         {
@@ -8280,7 +8281,48 @@ public sealed class AgentActionRunner : IAgentActionRunner
         catch (Exception ex)
         {
             logger.Log($"[AGENT] Failed to persist agent run: {ex.Message}");
+            if (requirePersistence)
+            {
+                throw new InvalidOperationException(
+                    "The action was not dispatched because its intent could not be persisted.",
+                    ex);
+            }
         }
+    }
+
+    private async Task PersistActionStartedAsync(
+        AgentActionSession session,
+        CommandExecution execution,
+        CancellationToken cancellationToken)
+    {
+        execution.OutcomeUnknown = true;
+        execution.ToolIdempotent ??= execution.OperationKind is
+            OperationKind.FileRead or OperationKind.Research;
+
+        var addedForIntent = !session.Commands.Contains(execution);
+        if (addedForIntent)
+        {
+            session.Commands.Add(execution);
+        }
+
+        try
+        {
+            await PersistRunAsync(
+                session.Request,
+                session.Snapshot(ActionExecutionStatus.Executing),
+                cancellationToken,
+                isFinal: false,
+                requirePersistence: true);
+        }
+        finally
+        {
+            if (addedForIntent)
+            {
+                session.Commands.Remove(execution);
+            }
+        }
+
+        session.EmitActionStarted(execution);
     }
 
     private static IReadOnlyList<AgentStepRecord> BuildStepRecords(ConversationTurn turn)
@@ -8306,7 +8348,9 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 command.Shell.ToString(),
                 command.SafetyDecision,
                 command.ApprovedByUser,
-                command.AutoApproved));
+                command.AutoApproved,
+                command.OutcomeUnknown,
+                command.ToolIdempotent));
         }
 
         return records;

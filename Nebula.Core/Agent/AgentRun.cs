@@ -70,7 +70,9 @@ public sealed record AgentStepRecord(
     string? Shell = null,
     CommandSafetyDecisionType? SafetyDecision = null,
     bool ApprovedByUser = false,
-    bool AutoApproved = false);
+    bool AutoApproved = false,
+    bool OutcomeUnknown = false,
+    bool? ToolIdempotent = null);
 
 public sealed record AgentArtifactRecord(
     Guid Id,

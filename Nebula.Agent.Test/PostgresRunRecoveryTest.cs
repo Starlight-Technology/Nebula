@@ -8,6 +8,42 @@ namespace Nebula.Agent.Test;
 public sealed class PostgresRunRecoveryTest
 {
     [PostgresFact]
+    public async Task uncertain_action_marker_must_survive_postgres_restart_round_trip()
+    {
+        var options = new DbContextOptionsBuilder<PostgresContext>()
+            .UseNpgsql(PostgresTestDatabase.ConnectionString).Options;
+        var runId = Guid.NewGuid();
+        var run = new AgentRun(
+            runId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Recover safely",
+            "local",
+            "Executing",
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            null,
+            null,
+            false,
+            [new AgentStepRecord(
+                Guid.NewGuid(), runId, 1, 1, Nebula.Core.Operations.OperationKind.WebRequest,
+                "Submit form", "POST https://example.test", null, null, null, false,
+                DateTimeOffset.UtcNow, null, null, OutcomeUnknown: true, ToolIdempotent: false)]);
+
+        await using (var saveContext = new PostgresContext(options))
+        {
+            await saveContext.Database.MigrateAsync();
+            await new PostgresAgentRunStore(saveContext).SaveRunAsync(run);
+        }
+
+        await using var readContext = new PostgresContext(options);
+        var recovered = await new PostgresAgentRunStore(readContext).GetRunAsync(runId);
+
+        var step = Assert.Single(recovered!.Steps);
+        Assert.True(step.OutcomeUnknown);
+        Assert.False(step.ToolIdempotent);
+    }
+
+    [PostgresFact]
     public async Task another_worker_recovers_only_abandoned_runs_and_fences_late_writes()
     {
         var options = new DbContextOptionsBuilder<PostgresContext>()

@@ -334,7 +334,9 @@ public sealed class PostgresAgentRunStore(PostgresContext context) :
             Shell = step.Shell,
             SafetyDecision = step.SafetyDecision?.ToString(),
             ApprovedByUser = step.ApprovedByUser,
-            AutoApproved = step.AutoApproved
+            AutoApproved = step.AutoApproved,
+            OutcomeUnknown = step.OutcomeUnknown,
+            ToolIdempotent = step.ToolIdempotent
         };
     }
 
@@ -406,7 +408,9 @@ public sealed class PostgresAgentRunStore(PostgresContext context) :
                         ? safetyDecision
                         : (CommandSafetyDecisionType?)null,
                     step.ApprovedByUser,
-                    step.AutoApproved))
+                    step.AutoApproved,
+                    step.OutcomeUnknown,
+                    step.ToolIdempotent))
                 .ToList(),
             entity.CurrentPlan,
             entity.Artifacts

@@ -225,6 +225,17 @@ public sealed class AgentRunOrchestratorTest
         Assert.Contains("original prompt", captured.Request.Prompt);
         Assert.Equal(InteractionMode.Agent, captured.Request.Mode);
         Assert.Equal("/tmp/ws", captured.Request.WorkspaceRoot);
+
+        var unresolved = run with
+        {
+            Steps = [run.Steps[0] with { OutcomeUnknown = true, ToolIdempotent = false }]
+        };
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => orchestrator.ResumeAsync(unresolved));
+        Assert.Contains("outcome was not persisted", exception.Message);
+        queueMock.Verify(
+            queue => queue.EnqueueAsync(It.IsAny<AgentRunWorkItem>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

@@ -181,6 +181,12 @@ public class CommandExecution
 
     public bool? ToolIdempotent { get; set; }
 
+    /// <summary>
+    /// True after dispatch begins and until the action returns a durable result.
+    /// Prevents automatic replay when a worker crashes mid-action.
+    /// </summary>
+    public bool OutcomeUnknown { get; set; }
+
     public string? ToolProvenance { get; set; }
 
     /// <summary>

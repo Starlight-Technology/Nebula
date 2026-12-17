@@ -205,6 +205,9 @@ namespace Nebula.Postgres.Context.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("OutcomeUnknown")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid");
 
@@ -228,6 +231,9 @@ namespace Nebula.Postgres.Context.Migrations
 
                     b.Property<string>("TargetPath")
                         .HasColumnType("text");
+
+                    b.Property<bool?>("ToolIdempotent")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("WorkingDirectory")
                         .HasColumnType("text");

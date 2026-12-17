@@ -146,6 +146,17 @@ actions and warns that an unsuccessful operation may still have produced a
 side effect; `resume_async_must_build_resume_context_and_enqueue` covers both.
 Agent again passed 1,007 tests with PostgreSQL after this continuation change.
 
+Migration `20261217002650_add_agent_step_outcome_unknown` stores
+`AgentStepRecord.OutcomeUnknown` and nullable `ToolIdempotent`. Async tool
+dispatch persists this intent first and fails closed when that write fails.
+Returned results clear the marker; interrupted non-idempotent or unknown
+actions block `ResumeAsync` until an operator inspects the target. Idempotent
+reads may continue with an explicit recheck instruction. PostgreSQL round-trip,
+pre-dispatch failure, cancellation, result clearing and resume-block tests pass.
+After this stage: 1,011 Agent, 70 Autonomy, 54 App, 24 Web and 16 Habitat tests
+passed (1,175 total, no skips); solution and Android build passed with zero
+warnings and errors. This does not guarantee exactly-once external effects.
+
 2026-12-16 heartbeat renewal validation in `dotnet-dev`: full solution build
 including Android passed with four existing CS8981 migration-name warnings.
 With disposable PostgreSQL 15, Agent 1,005, Autonomy 70, App 54, Web 24 and
