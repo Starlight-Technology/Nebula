@@ -2,7 +2,7 @@
 
 ## Última atualização
 
-Web liveness/readiness implementados. `/health/live` não depende de serviços; `/health/ready` confere AgentRunBackgroundService (1 s), PostgreSQL e Ollama (2 s), saída anônima e sem exceções. Testes Web passaram (27); build integral incluindo Android passou sem warnings/erros. Próxima tarefa de health: avaliar healthcheck Compose sem adicionar ferramenta desnecessária à imagem, depois instrumentar o worker de autonomia e incluir checks de pesquisa/Habitat com política para dependências opcionais.
+Web liveness/readiness implementados. `/health/live` não depende de serviços; `/health/ready` confere AgentRunBackgroundService (1 s), PostgreSQL e Ollama (2 s), saída anônima e sem exceções. Compose consulta o endpoint via Bash da imagem ASP.NET (30 s/5 s/3 tentativas, período inicial 180 s); `bash -n` e parse PyYAML passaram no Toolbox. Testes Web passaram (27); build integral incluindo Android passou sem warnings/erros. Próxima tarefa de health: instrumentar o worker de autonomia e incluir checks de pesquisa/Habitat com política para dependências opcionais. Validar `docker compose config` quando o plugin estiver disponível.
 
 Parsing do CLI extraído para `AgentRunBenchmarkSelectionParser`; 8 testes passaram para input válido, desconhecido, inválido, GUID vazio, duplicata de run/case e lote vazio. Build CLI passou sem warnings/errors; smoke check rejeitou case desconhecido antes de conectar a PostgreSQL. A validação ponta a ponta do caminho válido já foi concluída na etapa anterior.
 

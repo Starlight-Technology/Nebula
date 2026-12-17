@@ -2,9 +2,11 @@
 
 ## 2026-12-16 — health liveness/readiness para Web
 
-Web agora expõe `/health/live` (independente de dependências) e `/health/ready` (PostgreSQL `CanConnectAsync` + Ollama `/api/version`), com timeout de 2 s por check e respostas anônimas sanitizadas sem mensagens/exceções internas. Dois testes verificam acesso sem login, 503 quando uma dependência falha, liveness 200 e ausência de detalhes sensíveis. Suíte Web: 26 passaram, zero falhas/skips. Build integral da solução/Android: zero warnings e erros (38 s, incremental). Checks de Worker de autonomia/pesquisa/stores/Habitat e healthcheck Compose continuam pendentes.
+Web agora expõe `/health/live` (independente de dependências) e `/health/ready` (PostgreSQL `CanConnectAsync` + Ollama `/api/version`), com timeout de 2 s por check e respostas anônimas sanitizadas sem mensagens/exceções internas. Dois testes verificam acesso sem login, 503 quando uma dependência falha, liveness 200 e ausência de detalhes sensíveis. Suíte Web: 26 passaram, zero falhas/skips. Build integral da solução/Android: zero warnings e erros (38 s, incremental). Checks de Worker de autonomia/pesquisa/stores/Habitat continuam pendentes.
 
 Readiness também verifica `AgentRunBackgroundService.ExecuteTask` (1 s), distinguindo worker ativo de não iniciado/parado/falhado. Um novo teste inicia e encerra o worker para verificar ambas as transições. Suíte Web completa: 27 passaram, zero falhas/skips; build integral/Android: zero warnings/erros (37 s).
+
+O Compose agora consulta `/health/ready` do `nebula-web` via Bash já presente na imagem ASP.NET, sem instalar utilitários adicionais. Configuração: intervalo 30 s, timeout 5 s, três tentativas e período inicial de 180 s. `bash -n` no Toolbox validou a sintaxe do comando e PyYAML extraído temporariamente dentro do Toolbox validou a estrutura completa do arquivo e do healthcheck. `docker compose config` ainda não foi executado porque o plugin Compose não está instalado no ambiente local.
 
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
