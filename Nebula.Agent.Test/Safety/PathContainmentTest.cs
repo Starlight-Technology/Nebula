@@ -105,6 +105,23 @@ public sealed class PathContainmentTest : IDisposable
     }
 
     [Fact]
+    public void is_under_must_allow_symlink_depth_at_limit()
+    {
+        var realDirectory = Directory.CreateDirectory(Path.Combine(workspace, "real-at-limit")).FullName;
+        var target = realDirectory;
+        for (var index = 0; index < 8; index++)
+        {
+            var link = Path.Combine(workspace, $"allowed-link-{index}");
+            Directory.CreateSymbolicLink(link, target);
+            target = link;
+        }
+
+        Assert.True(PathContainment.IsUnder(
+            Path.Combine(target, "new-file.txt"),
+            workspace));
+    }
+
+    [Fact]
     public void is_under_must_resolve_dangling_symlink_target()
     {
         var link = Path.Combine(workspace, "dangling-link");

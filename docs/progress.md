@@ -34,6 +34,8 @@ Validação cruzada após a alteração no Core: Autonomy 63 aprovados/5 skips (
 
 Testes adicionais cobrem o limite de oito symlinks (cadeia mais longa falha fechado) e link dangling que aponta para fora, sem exigir que o alvo exista. A suíte Agent passou novamente com 1.038 aprovados e 8 integrações ignoradas; com as outras quatro suítes da validação cruzada, o acumulado fica em 1.198 aprovados e 13 skips em execuções separadas.
 
+Confirmado também que uma cadeia de exatamente oito links, cujo destino permanece no workspace, continua aceita. Agent passou com 1.039 aprovados e 8 skips; total acumulado com Autonomy/App/Web/Habitat: 1.199 aprovados e 13 skips em execuções separadas.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
