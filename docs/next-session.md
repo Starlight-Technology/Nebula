@@ -2,7 +2,7 @@
 
 ## Última atualização
 
-CI configurado para iniciar PostgreSQL 15 no job, preparar `mcr.microsoft.com/dotnet/sdk:10.0` e executar as integrações Agent que passaram localmente. `git diff --check` e parse YAML/estrutura do serviço passaram. A validação GitHub Actions depende de um push autorizado e ainda não foi observada; não fazer push sem autorização.
+CI configurado para iniciar PostgreSQL 15 no job, preparar `mcr.microsoft.com/dotnet/sdk:10.0` e executar Agent, Autonomy, App, Web e Habitat. PyYAML confirmou os cinco steps, o serviço DB e os opt-ins. A execução local equivalente passou com 1.193 testes, zero falhas/skips. A validação GitHub Actions depende de um push autorizado e ainda não foi observada; não fazer push sem autorização.
 
 Teste opt-in de integração real do supervisor implementado e validado: 8 testes passaram (7 unitários + 1 container). Execução pelo Docker CLI 29.8.2 ligado ao Podman rootless 6.2.1, imagem SDK local, rede `none`, limites do perfil IsolatedLab e confirmação do marcador no arquivo e stdout. A imagem/runtime de teste são controlados por env vars e o teste é ignorado sem imagem configurada. Suíte Agent combinada com PostgreSQL 15 descartável e sandbox habilitado: 1.029 passaram, zero falhas/ignorados, duração 10 s; todos os containers e binários temporários foram removidos. Próxima prioridade: criar um teste reproduzível para o comando de avaliação CLI com AgentRun PostgreSQL real; o resultado hosted do workflow CI aguarda push autorizado.
 

@@ -69,8 +69,19 @@ jobs:
           NEBULA_TEST_COMPUTER_SANDBOX_RUNTIME: Docker
         run: dotnet test Nebula.Agent.Test/Nebula.Agent.Test.csproj --no-build -v minimal
 
+      - name: Test Autonomy
+        env:
+          NEBULA_TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5432;Database=nebula_test;Username=nebula_test;Password=nebula_ci_test_only;Pooling=false
+        run: dotnet test Nebula.Autonomy.Test/Nebula.Autonomy.Test.csproj --no-build -v minimal
+
       - name: Test App
         run: dotnet test Nebula.App.Test/Nebula.App.Test.csproj --no-build -v minimal
+
+      - name: Test Web
+        run: dotnet test Nebula.App.Web.Test/Nebula.App.Web.Test.csproj --no-build -v minimal
+
+      - name: Test Habitat
+        run: dotnet test Nebula.Habitat.Test/Nebula.Habitat.Test.csproj --no-build -v minimal
 
       - name: Validate docker compose
         env:
