@@ -57,6 +57,30 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task generate_next_step_must_reject_feedback_without_required_target_kind()
+    {
+        var llamaClientMock = CreateLlamaClientMock();
+        llamaClientMock
+            .Setup(client => client.GetStructuredResponseAsync(
+                It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(StructuredActionDecision(
+                "I will record the requested feedback.",
+                "Record feedback",
+                OperationKind.Chat,
+                tool: "feedback"));
+
+        var runner = CreateRunner(llamaClientMock);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
+            runner.GenerateNextStepAsync(new AgentActionDecisionRequest
+            {
+                Objective = "Record feedback for the previous answer"
+            }));
+
+        Assert.Contains("requires 'feedbackTargetKind'", exception.Message);
+    }
+
+    [Fact]
     public async Task generate_next_step_must_include_scoped_episodic_recall_with_provenance()
     {
         string? capturedPrompt = null;

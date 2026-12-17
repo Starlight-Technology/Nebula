@@ -54,7 +54,7 @@
 - [x] P0. Exercitar dois processos CLI durante a indisponibilidade temporária de PostgreSQL 15 com uma continuação de teste e conferir a notificação única.
 - [x] P0. Serializar inicialização do esquema e atualizar presença por escopo sem conflito de criação em dois processos.
 - [x] P0. Reutilizar retry de conexão na Web e CLI. Validar CLI com acesso ao banco atrasado em seis segundos.
-- [ ] P1. Validar aprovação com modelo local, ferramentas reais e dois workers, sem preparar o resultado da continuação.
+- [ ] P1. Validar aprovação com modelo local, ferramentas reais e dois workers, sem preparar o resultado da continuação. Bloqueado neste ensaio: o Ollama disponível está em um container `network=none`, sem porta publicada; não alterar o serviço em execução para habilitar acesso.
 
 Objetivo: transformar o Nebula de um assistente local-first e agente de desenvolvimento em um companheiro digital persistente: uma entidade de software com identidade consistente, memoria autobiografica auditavel, mundo virtual proprio, computador e ferramentas, capacidade de pesquisar e aprender, iniciativa proativa e interacao natural com seu usuario. O agente de desenvolvimento atual continua sendo uma de suas capacidades centrais — nao sera descartado nem reescrito sem necessidade.
 
