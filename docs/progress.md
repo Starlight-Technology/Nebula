@@ -168,3 +168,7 @@ Base 46e47ae, master dois commits à frente, árvore limpa. SDK 10.0.111 no Tool
 ## Experiência reutilizável sobre reservas de jobs
 
 Um heartbeat atrasado podia renovar uma reserva vencida. A hipótese de estado antigo no rastreamento do EF foi testada mantendo o contexto A aberto enquanto B recuperava a reserva. As regressões em AutonomyStoresTest e PostgresAutonomyStoreIntegrationTest falharam antes da alteração. A renovação condicional em uma instrução SQL, bloqueios de linha nas transições e rejeição de escrita em estado terminal passaram nos 49 testes Autonomy com PostgreSQL 15. Em filas com renovação periódica, verificar também se o consumidor cancela a tarefa ao receber uma recusa.
+
+## Renovação transitória de heartbeat
+
+Uma falha de conexão durante a atualização de heartbeat não deve encerrar imediatamente uma tarefa ativa nem iniciar outra execução. O teste `transient_heartbeat_failure_renews_deadline_without_restarting_the_runner` injeta uma falha na primeira atualização e sucesso na seguinte: o prazo não é renovado após a falha, passa a ser renovado após a recuperação e o runner é chamado uma única vez. É uma validação determinística, sem afirmar recuperação em uma interrupção real curta. No Toolbox `dotnet-dev`, o build completo incluindo Android passou com quatro avisos CS8981 preexistentes; com PostgreSQL 15 descartável passaram 1.005 Agent, 70 Autonomy, 54 App, 24 Web e 16 Habitat (1.169, sem skips). `host.containers.internal` não resolve nesse Toolbox; usar `127.0.0.1:55439` para o container publicado localmente.

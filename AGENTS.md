@@ -134,6 +134,17 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 
 ## Validation notes
 
+2026-12-16 heartbeat renewal validation in `dotnet-dev`: full solution build
+including Android passed with four existing CS8981 migration-name warnings.
+With disposable PostgreSQL 15, Agent 1,005, Autonomy 70, App 54, Web 24 and
+Habitat 16 tests passed (1,169 total, no skips). The Agent suite includes
+`transient_heartbeat_failure_renews_deadline_without_restarting_the_runner`:
+one failed heartbeat refresh did not cancel the active run, the next refresh
+renewed its deadline, and the runner was invoked exactly once. The database
+was reached from Toolbox at `127.0.0.1:55439`; `host.containers.internal` does
+not resolve in this Toolbox instance. This verifies transient refresh handling
+with a deterministic test, not a live short-outage recovery.
+
 2026-12-16 latest validation in dotnet-dev. Incremental solution build including
 Android passed. With disposable PostgreSQL 15, 1,004 Agent, 70 Autonomy, 54 App,
 24 Web and 16 Habitat tests passed (1,168 total, no skips). A live CLI test
