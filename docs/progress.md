@@ -1,5 +1,11 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — integração real do supervisor com Podman
+
+Adicionado teste de integração opt-in que executa escrita/leitura real através de `NebulaComputerProcessSupervisor`, `DockerCommandSandbox` e runtime CLI, usando imagem local configurada por `NEBULA_TEST_COMPUTER_SANDBOX_IMAGE`; verifica estado, exit code, stdout e arquivo no computador isolado. Passou com Docker CLI 29.8.2 usando API rootless Podman 6.2.1, imagem `mcr.microsoft.com/dotnet/sdk:10.0`, rede desativada e limites do perfil IsolatedLab. Os sete testes unitários do supervisor mais integração passaram (8 total, 0 falhas/ignorados). O teste opt-in fica ignorado por padrão se nenhuma imagem local for configurada. A comunicação usou somente socket local; nenhum daemon foi reconfigurado.
+
+A suíte Agent completa após a inclusão passou com 1.020 testes e 8 ignorados pelas condições opt-in de PostgreSQL e container sandbox. Sem falhas; duração 9 s.
+
 ## 2026-12-16 — avaliação determinística acessível no CLI
 
 O CLI agora lista os três casos locais em JSON (`--list-agent-benchmarks`) e avalia somente os runs indicados (`--evaluate-agent-benchmark <workspace> <case-id>=<run-guid>`). IDs/cases são validados antes da conexão ao banco; a avaliação existente restringe modo Agent e workspace, salva relatório versionado e retorna exit code 1 quando critérios determinísticos falham, sem invocar LLM ou iniciar tarefa. Build de `Nebula.Cli` passou com zero warnings/errors. Smoke checks no Toolbox confirmaram listagem dos três casos e exit 2 para case desconhecido. Cobertura: casos inválidos foram exercitados via processo CLI; caminho válido depende de PostgreSQL com AgentRuns apropriados.
