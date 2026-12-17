@@ -10,7 +10,7 @@ Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionP
 
 ## 2026-12-16 — CI configurado para integrações Agent
 
-`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. A execução local equivalente passou: Agent 1.029, Autonomy 70, App 54, Web 24, Habitat 16; 1.193 no total, zero falhas/skips. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
+`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. As suítes locais passaram: Agent 1.029, Autonomy 70, App 54, Web 26, Habitat 16; 1.195 no total, zero falhas/skips. Os dois testes Web adicionais cobrem os novos health endpoints. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
 
 Build integral posterior da solução e Android passou em 44 s com zero erros e quatro avisos CS8981 já existentes nos tipos lowercase de migrations PostgreSQL.
 
