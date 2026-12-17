@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Nebula.Agent.Application;
 using Nebula.Core.Learning;
 
@@ -5,6 +7,78 @@ namespace Nebula.Agent.Test.Learning;
 
 public sealed class AgentRunBenchmarkWorkspaceTest
 {
+    [Fact]
+    public async Task build_run_fixture_must_print_its_expected_marker_inside_the_toolbox()
+    {
+        var root = CreateRoot();
+        TemporaryBenchmarkWorkspace? workspace = null;
+        try
+        {
+            workspace = await AgentRunBenchmarkWorkspace.CreateAsync(
+                root,
+                AgentRunBenchmarkCorpus.CreateFixtures());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    WorkingDirectory = workspace.RootPath,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                }
+            };
+            process.StartInfo.ArgumentList.Add("run");
+            process.StartInfo.ArgumentList.Add("--project");
+            process.StartInfo.ArgumentList.Add(Path.Combine(
+                workspace.RootPath, "fixtures", "PassingBuild", "PassingBuild.csproj"));
+            process.StartInfo.ArgumentList.Add("-p:NuGetAudit=false");
+            process.StartInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+            process.StartInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+
+            Assert.True(process.Start(), "dotnet failed to start in the isolated Toolbox test process.");
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
+                {
+                    try
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The process exited after the check.
+                    }
+                }
+
+                throw;
+            }
+
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
+            Assert.True(process.ExitCode == 0,
+                $"The corpus build/run fixture exited with {process.ExitCode}.{Environment.NewLine}{stderr}");
+            Assert.Contains("NEBULA-CORPUS-BUILD-001", stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (workspace is not null)
+            {
+                await workspace.DisposeAsync();
+            }
+
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task create_async_must_materialize_fixtures_in_a_unique_disposable_workspace()
     {

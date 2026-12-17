@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — build e execução do fixture .NET do corpus
+
+Um teste agora materializa as fixtures do corpus em workspace temporário e executa apenas o sample local de `PassingBuild` com `dotnet run`, timeout de 90 s e encerramento da árvore de processos no timeout. O processo imprimiu `NEBULA-CORPUS-BUILD-001`, saiu com código 0 e o workspace foi removido. Teste focado passou. Build completo e as cinco suítes com PostgreSQL 15 passaram: Agent 1.028, Autonomy 70, App 54, Web 24, Habitat 16 (1.192 no total, sem falhas/skips); solução/Android com zero avisos/erros. Essa execução ocorreu dentro do Toolbox e não valida o backend Docker/Podman do computador virtual.
+
 ## 2026-12-16 — execução do computador virtual passa pelo sandbox
 
 Auditoria encontrou que `NebulaComputerProcessSupervisor` chamava `ShellExecutor` diretamente no host embora o perfil declarasse rede desligada e limites. Agora exige `IComputerAwareCommandSandbox`, deriva mounts/rede da enumeração de perfil (não confia em claims de capacidade/mounts fornecidos pelo chamador), limita recursos aos máximos do perfil, seleciona o shell e aplica timeout padrão de 300 s (máximo 3.600 s). CPU percentual é convertida em cores fracionárias antes de chegar ao container. Registros Web/MAUI/CLI ajustados para compartilhar backend sandbox. Testes verificam montagens, rede, limites, timeout, truncamento de limites forjados e falta de backend. Build solução/Android: zero warnings/errors. PostgreSQL 15: Agent 1.027, Autonomy 70, App 54, Web 24, Habitat 16 (1.191, sem falhas/skips). Integração live não foi possível: Toolbox `dotnet-dev` tem socket Podman montado, mas não executáveis Docker/Podman. Não afirmar que o container real foi validado.
