@@ -22,6 +22,8 @@ Adicionado um E2E pelo loop real do `AgentActionRunner`: decisão estruturada so
 
 O mesmo cenário agora usa a segunda decisão para editar `src/App/Program.cs`, valida build e xUnit, e executa o binário por `dotnet run --no-build`, confirmando a saída escrita pela edição. Teste focal e suíte Agent passaram (1.033 aprovados, 8 integrações ignoradas). O runner de autonomia/LLM não é chamado; a sequência controlada percorre o AgentActionRunner real.
 
+O template Python package declara `pytest>=8` no extra opcional `test` e README documenta venv/instalação/teste em Linux/macOS e PowerShell. A prova valida a metadata com `tomllib` e encontrou BOM UTF-8 nos arquivos gerados; o parser rejeitou `pyproject.toml`. `ProjectScaffolder` agora grava UTF-8 sem BOM. O smoke Python e a suíte Agent passaram (1.034 aprovados, 8 integrações ignoradas). O runner pytest ainda não foi executado porque pytest não está instalado no Toolbox.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.

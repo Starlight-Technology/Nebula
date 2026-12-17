@@ -7,6 +7,8 @@ namespace Nebula.Services.Projects;
 
 public sealed class ProjectScaffolder : IProjectScaffolder
 {
+    private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
     private readonly IProjectTemplateCatalog catalog;
     private readonly string workspaceRoot;
     private readonly string controlledTempRoot;
@@ -72,7 +74,7 @@ public sealed class ProjectScaffolder : IProjectScaffolder
                 await File.WriteAllTextAsync(
                     fullPath,
                     content,
-                    Encoding.UTF8,
+                    Utf8WithoutBom,
                     cancellationToken);
                 createdFiles.Add(file.RelativePath.Replace('\\', '/'));
             }

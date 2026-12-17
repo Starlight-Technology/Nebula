@@ -91,4 +91,20 @@ public sealed class ProjectTemplateCatalogTest
             Assert.Contains(template.VerificationCommands, command => command.StartsWith("dotnet test"));
         }
     }
+
+    [Fact]
+    public void python_package_must_declare_its_test_extra_and_document_environment_setup()
+    {
+        var template = Catalog.FindById("python-package");
+
+        Assert.NotNull(template);
+        var projectFile = Assert.Single(template.Files, file => file.RelativePath == "pyproject.toml");
+        var readme = Assert.Single(template.Files, file => file.RelativePath == "README.md");
+
+        Assert.Contains("[project.optional-dependencies]", projectFile.Content, StringComparison.Ordinal);
+        Assert.Contains("pytest>=8", projectFile.Content, StringComparison.Ordinal);
+        Assert.Contains("pip install -e \".[test]\"", readme.Content, StringComparison.Ordinal);
+        Assert.Contains(".venv/bin/python -m pytest", readme.Content, StringComparison.Ordinal);
+        Assert.Contains(".venv\\Scripts\\python -m pytest", readme.Content, StringComparison.Ordinal);
+    }
 }

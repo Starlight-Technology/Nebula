@@ -341,6 +341,9 @@ public sealed class ProjectTemplateCatalog : IProjectTemplateCatalog
         version = "0.1.0"
         requires-python = ">=3.10"
 
+        [project.optional-dependencies]
+        test = ["pytest>=8"]
+
         [tool.pytest.ini_options]
         testpaths = ["tests"]
         """;
@@ -461,10 +464,34 @@ public sealed class ProjectTemplateCatalog : IProjectTemplateCatalog
 
         Pacote gerado pelo Nebula com pytest.
 
-        ## Como testar
+        ## Preparar o ambiente de testes
+
+        Linux/macOS:
+
+        ```sh
+        python3 -m venv .venv
+        .venv/bin/python -m pip install -e ".[test]"
+        ```
+
+        Windows PowerShell:
 
         ```powershell
-        python -m pytest
+        python -m venv .venv
+        .venv\Scripts\python -m pip install -e ".[test]"
+        ```
+
+        ## Executar os testes
+
+        Linux/macOS:
+
+        ```sh
+        .venv/bin/python -m pytest
+        ```
+
+        Windows PowerShell:
+
+        ```powershell
+        .venv\Scripts\python -m pytest
         ```
         """;
 

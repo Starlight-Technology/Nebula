@@ -105,7 +105,7 @@ internal sealed class TempTestProject : IDisposable
             "python3",
             [
                 "-c",
-                "import sys; sys.path.insert(0, 'src'); from package.core import greet; assert greet('Nebula') == 'Hello, Nebula!'"
+                "import sys, tomllib; sys.path.insert(0, 'src'); from package.core import greet; assert greet('Nebula') == 'Hello, Nebula!'; assert any(dep.startswith('pytest') for dep in tomllib.load(open('pyproject.toml', 'rb'))['project']['optional-dependencies']['test'])"
             ],
             cancellationToken);
     }
