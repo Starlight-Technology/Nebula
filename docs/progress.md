@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — CI configurado para integrações Agent
+
+`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e configura os opt-ins para executar a suíte Agent completa com PostgreSQL e o teste de supervisor em container. Credenciais são apenas para o serviço descartável do job. A execução equivalente local passou com 1.029 testes; o workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
+
 ## 2026-12-16 — integração real do supervisor com Podman
 
 Adicionado teste de integração opt-in que executa escrita/leitura real através de `NebulaComputerProcessSupervisor`, `DockerCommandSandbox` e runtime CLI, usando imagem local configurada por `NEBULA_TEST_COMPUTER_SANDBOX_IMAGE`; verifica estado, exit code, stdout e arquivo no computador isolado. Passou com Docker CLI 29.8.2 usando API rootless Podman 6.2.1, imagem `mcr.microsoft.com/dotnet/sdk:10.0`, rede desativada e limites do perfil IsolatedLab. Os sete testes unitários do supervisor mais integração passaram (8 total, 0 falhas/ignorados). O teste opt-in fica ignorado por padrão se nenhuma imagem local for configurada. A comunicação usou somente socket local; nenhum daemon foi reconfigurado.

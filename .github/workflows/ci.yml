@@ -9,6 +9,20 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: nebula_test
+          POSTGRES_PASSWORD: nebula_ci_test_only
+          POSTGRES_DB: nebula_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nebula_test -d nebula_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +59,14 @@ jobs:
       - name: Build (Nebula.slnx)
         run: dotnet build Nebula.slnx --no-restore -v minimal
 
+      - name: Prepare isolated computer sandbox image
+        run: docker pull mcr.microsoft.com/dotnet/sdk:10.0
+
       - name: Test Agent
+        env:
+          NEBULA_TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5432;Database=nebula_test;Username=nebula_test;Password=nebula_ci_test_only;Pooling=false
+          NEBULA_TEST_COMPUTER_SANDBOX_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0
+          NEBULA_TEST_COMPUTER_SANDBOX_RUNTIME: Docker
         run: dotnet test Nebula.Agent.Test/Nebula.Agent.Test.csproj --no-build -v minimal
 
       - name: Test App
