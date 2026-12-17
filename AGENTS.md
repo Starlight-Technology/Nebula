@@ -2003,7 +2003,7 @@ Points needing human confirmation:
 - `Nebula.Core/Web/`, `Nebula.Services/Web/`: approval-gated browser write/upload contracts and HTTP client; keep SSRF, size, redirect, upload and redaction limits intact.
 - `Nebula.App/Nebula.App.Shared/Pages/Capabilities.razor`: shared catalog/calendar operator page; calendar writes use two-click confirmation.
 - `docker-compose.sandbox.yml`: opt-in sidecar with Podman socket and host workspace mount.
-- `Nebula.Core/Safety/PathContainment.cs`: path containment used by workspace and sidecar validation; resolves symlinked roots.
+- `Nebula.Core/Safety/PathContainment.cs`: path containment used by workspace and sidecar validation; resolves symlinks at every path component (including existing descendants below a symlink) and fails closed on resolution errors or excessive link depth.
 - `Nebula.Telemetry/`: host telemetry sidecar; mounts host `/proc`, `/sys`, and `/` read-only.
 - `Nebula.Llama.Client/Telemetry/HostHardwareProbe.cs`: host hardware probing used by the sidecar and local fallback.
 - `Nebula.App/Nebula.App.Shared/State/NebulaWorkspaceState.cs`: UI orchestration and local settings.

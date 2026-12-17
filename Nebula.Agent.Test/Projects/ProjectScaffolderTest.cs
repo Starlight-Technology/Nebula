@@ -138,6 +138,7 @@ public sealed class ProjectScaffolderTest
     {
         using var workspace = new TempTestWorkspace();
         using var external = new TempTestWorkspace();
+        Directory.CreateDirectory(Path.Combine(external.Path, "App"));
         Directory.CreateSymbolicLink(
             Path.Combine(workspace.Path, "src"),
             external.Path);

@@ -76,6 +76,18 @@ public sealed class PathContainmentTest : IDisposable
     }
 
     [Fact]
+    public void is_under_must_resolve_symlink_before_existing_nested_directory()
+    {
+        Directory.CreateDirectory(Path.Combine(outside, "existing", "nested"));
+        var linkDir = Path.Combine(workspace, "linked");
+        Directory.CreateSymbolicLink(linkDir, outside);
+
+        Assert.False(PathContainment.IsUnder(
+            Path.Combine(linkDir, "existing", "nested", "new-file.txt"),
+            workspace));
+    }
+
+    [Fact]
     public void is_under_must_resolve_symlinked_root()
     {
         var realRoot = Directory.CreateDirectory(

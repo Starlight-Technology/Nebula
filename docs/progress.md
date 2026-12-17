@@ -28,6 +28,8 @@ Validação integral subsequente: `dotnet build Nebula.slnx --no-restore` compil
 
 Adicionada regressão específica no `ProjectScaffolder`: se `src` no workspace for um symlink para fora do alvo, o scaffold deve falhar antes de escrever qualquer arquivo externo. A execução confirmou rejeição e diretório externo vazio. Suíte Agent passou com 1.035 aprovados e 8 integrações ignoradas.
 
+Aprofundando a regressão, o teste falhou quando o destino externo já continha `App/`: `PathContainment` examinava apenas o ancestral existente mais profundo e não percebia o symlink anterior. O resolvedor agora percorre cada componente, expande links relativos/absolutos em cadeia e falha fechado se a resolução falhar ou exceder 8 links; o cenário de escrita externa e a suíte Agent passaram (1.036 aprovados, 8 integrações ignoradas). Essa política também protege os demais chamadores de `PathContainment`.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
