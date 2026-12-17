@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — parsing testável para seleção de benchmarks
+
+Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
+
 ## 2026-12-16 — CI configurado para integrações Agent
 
 `.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. A execução local equivalente passou: Agent 1.029, Autonomy 70, App 54, Web 24, Habitat 16; 1.193 no total, zero falhas/skips. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.

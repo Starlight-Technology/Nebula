@@ -91,20 +91,18 @@ if (benchmarkCommandIndex >= 0)
 
     var workspaceRoot = args[benchmarkCommandIndex + 1];
     var casesById = benchmarkCases.ToDictionary(benchmarkCase => benchmarkCase.Id, StringComparer.Ordinal);
-    var selections = new List<AgentRunBenchmarkSelection>();
-    foreach (var value in args.Skip(benchmarkCommandIndex + 2))
+    IReadOnlyList<AgentRunBenchmarkSelection> selections;
+    try
     {
-        var separator = value.IndexOf('=');
-        if (separator <= 0 || separator == value.Length - 1 ||
-            !Guid.TryParse(value[(separator + 1)..], out var runId) ||
-            !casesById.ContainsKey(value[..separator]))
-        {
-            Console.Error.WriteLine($"Invalid benchmark selection: '{value}'. Use a known case ID and run GUID.");
-            Environment.ExitCode = 2;
-            return;
-        }
-
-        selections.Add(new AgentRunBenchmarkSelection(value[..separator], runId));
+        selections = AgentRunBenchmarkSelectionParser.Parse(
+            args.Skip(benchmarkCommandIndex + 2),
+            benchmarkCases);
+    }
+    catch (ArgumentException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 2;
+        return;
     }
 
     var connectionString = configuration["POSTGRES_CONNECTION"]

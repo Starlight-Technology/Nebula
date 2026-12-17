@@ -2,6 +2,8 @@
 
 ## Última atualização
 
+Parsing do CLI extraído para `AgentRunBenchmarkSelectionParser`; 8 testes passaram para input válido, desconhecido, inválido, GUID vazio, duplicata de run/case e lote vazio. Build CLI passou sem warnings/errors; smoke check rejeitou case desconhecido antes de conectar a PostgreSQL. A validação ponta a ponta do caminho válido já foi concluída na etapa anterior.
+
 CI configurado para iniciar PostgreSQL 15 no job, preparar `mcr.microsoft.com/dotnet/sdk:10.0` e executar Agent, Autonomy, App, Web e Habitat. PyYAML confirmou os cinco steps, o serviço DB e os opt-ins. A execução local equivalente passou com 1.193 testes, zero falhas/skips. A validação GitHub Actions depende de um push autorizado e ainda não foi observada; não fazer push sem autorização.
 
 Build `Nebula.slnx` com Android também passou após as alterações: 0 erros, 4 avisos CS8981 existentes em migrations, 44 s.
