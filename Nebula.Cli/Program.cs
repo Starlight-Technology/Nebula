@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Nebula.Agent;
 using Nebula.Autonomy;
@@ -63,6 +65,71 @@ var configuration = new ConfigurationBuilder()
     .Build();
 
 var autonomyWorkerMode = args.Contains("--autonomy-worker", StringComparer.OrdinalIgnoreCase);
+
+var benchmarkCases = AgentRunBenchmarkCorpus.CreateCases();
+if (args.Contains("--list-agent-benchmarks", StringComparer.OrdinalIgnoreCase))
+{
+    Console.WriteLine(JsonSerializer.Serialize(benchmarkCases, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    }));
+    return;
+}
+
+var benchmarkCommandIndex = Array.FindIndex(args, argument =>
+    string.Equals(argument, "--evaluate-agent-benchmark", StringComparison.OrdinalIgnoreCase));
+if (benchmarkCommandIndex >= 0)
+{
+    if (args.Length < benchmarkCommandIndex + 3)
+    {
+        Console.Error.WriteLine(
+            "Usage: Nebula.Cli --evaluate-agent-benchmark <workspace> <case-id>=<run-id> [...]");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    var workspaceRoot = args[benchmarkCommandIndex + 1];
+    var casesById = benchmarkCases.ToDictionary(benchmarkCase => benchmarkCase.Id, StringComparer.Ordinal);
+    var selections = new List<AgentRunBenchmarkSelection>();
+    foreach (var value in args.Skip(benchmarkCommandIndex + 2))
+    {
+        var separator = value.IndexOf('=');
+        if (separator <= 0 || separator == value.Length - 1 ||
+            !Guid.TryParse(value[(separator + 1)..], out var runId) ||
+            !casesById.ContainsKey(value[..separator]))
+        {
+            Console.Error.WriteLine($"Invalid benchmark selection: '{value}'. Use a known case ID and run GUID.");
+            Environment.ExitCode = 2;
+            return;
+        }
+
+        selections.Add(new AgentRunBenchmarkSelection(value[..separator], runId));
+    }
+
+    var connectionString = configuration["POSTGRES_CONNECTION"]
+        ?? "Host=localhost;Database=nebula;Username=postgres;Password=postgres123";
+    var dbOptions = new DbContextOptionsBuilder<PostgresContext>()
+        .UseNpgsql(connectionString)
+        .Options;
+    await using var benchmarkContext = new PostgresContext(dbOptions);
+    await PostgresDatabaseInitializer.InitializeAsync(benchmarkContext);
+    var benchmarkService = new AgentRunBenchmarkService(new PostgresAgentRunStore(benchmarkContext));
+    var report = await benchmarkService.EvaluateAsync(
+        workspaceRoot,
+        selections.Select(selection => casesById[selection.CaseId]).ToArray(),
+        selections);
+    Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true
+    }));
+    if (report.Summary.PassedRuns != report.Summary.TotalRuns)
+    {
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
 
 if (args.Contains("--train-command-safety", StringComparer.OrdinalIgnoreCase))
 {

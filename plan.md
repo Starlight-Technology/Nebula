@@ -321,6 +321,7 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 
 ## Fase 20 — Qualidade, operacao e maturidade do ser digital
 
+- [x] Disponibilizar a listagem e avaliação determinística de AgentRuns pelo CLI, com seleções explícitas, validação de workspace e relatório versionado no workspace; avaliação não dispara novas execuções (`--list-agent-benchmarks`, `--evaluate-agent-benchmark`).
 - [ ] Criar suite de benchmark para continuidade, recuperacao de memoria, qualidade de iniciativa, pesquisa, seguranca, custo e satisfacao do operador.
 - [ ] Medir falsos positivos/negativos de iniciativa, tarefas uteis por hora, taxa de conclusao, custo de recursos, interrupcoes, notificacoes descartadas e incidentes de policy.
 - [ ] Criar painel de "vida operacional": presenca, atividade, objetivos, memoria recente, curiosidades, recursos consumidos, fila, bloqueios e ultima sincronizacao.

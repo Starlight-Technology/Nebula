@@ -2,6 +2,8 @@
 
 ## Última atualização
 
+O CLI agora lista (`--list-agent-benchmarks`) e avalia runs existentes (`--evaluate-agent-benchmark <workspace> <case-id>=<run-guid>`) usando critérios determinísticos e relatório persistido, sem disparar agente. Build passou com 0 warnings/errors; smoke checks confirmaram os 3 casos e rejeição de case desconhecido antes da conexão ao PostgreSQL. Para validar avaliação CLI de ponta a ponta, preparar fixture AgentRun em PostgreSQL descartável e invocar um case ID real.
+
 Fixture .NET 10 executado com sucesso pelo socket da API rootless do Podman (exit 0, marcador correto; rede `none`, 512 MiB, 0,5 CPU, 64 PIDs, capacidades removidas). Container e diretório temporário removidos. As tentativas iniciais foram limpas; corrigidos relabel SELinux `:z` e fonte C# gerada. Isso valida runtime/opções do container, não o caminho de produção do `NebulaComputerProcessSupervisor`. A próxima prioridade é tornar o supervisor testável de ponta a ponta com sandbox real no ambiente de desenvolvimento (por exemplo, backend que use o socket/API ou CI com CLI), sem reduzir as garantias de segurança.
 
 ## Atividade atual

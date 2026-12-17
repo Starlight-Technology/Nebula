@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — avaliação determinística acessível no CLI
+
+O CLI agora lista os três casos locais em JSON (`--list-agent-benchmarks`) e avalia somente os runs indicados (`--evaluate-agent-benchmark <workspace> <case-id>=<run-guid>`). IDs/cases são validados antes da conexão ao banco; a avaliação existente restringe modo Agent e workspace, salva relatório versionado e retorna exit code 1 quando critérios determinísticos falham, sem invocar LLM ou iniciar tarefa. Build de `Nebula.Cli` passou com zero warnings/errors. Smoke checks no Toolbox confirmaram listagem dos três casos e exit 2 para case desconhecido. Cobertura: casos inválidos foram exercitados via processo CLI; caminho válido depende de PostgreSQL com AgentRuns apropriados.
+
 ## 2026-12-16 — smoke test de runtime via API Podman rootless
 
 Como `dotnet-dev` não tem CLI Docker/Podman, usei a API compatível com Docker no socket rootless já montado para criar um container descartável com a imagem local `mcr.microsoft.com/dotnet/sdk:10.0`. Um fixture .NET 10 foi executado com sucesso e imprimiu `NEBULA-CORPUS-BUILD-001` (exit 0), com rede `none`, 512 MiB, 0,5 CPU, 64 PIDs, capacidades removidas e `no-new-privileges`. A montagem temporária exigiu relabel SELinux `:z`; container e diretório de fixture foram removidos. Duas tentativas anteriores falharam antes da validação (rótulo SELinux e escape na fonte C# gerada) e também foram limpas. Isso confirma runtime e opções do container nesse smoke test, mas não passa pelo `NebulaComputerProcessSupervisor` nem pelo backend de produção; integração end-to-end segue pendente.
