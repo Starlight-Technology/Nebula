@@ -134,6 +134,29 @@ public sealed class ProjectScaffolderTest
     }
 
     [Fact]
+    public async Task scaffold_async_must_not_follow_template_directory_symlink_outside_target()
+    {
+        using var workspace = new TempTestWorkspace();
+        using var external = new TempTestWorkspace();
+        Directory.CreateSymbolicLink(
+            Path.Combine(workspace.Path, "src"),
+            external.Path);
+        var scaffolder = new ProjectScaffolder(
+            new ProjectTemplateCatalog(),
+            workspaceRoot: workspace.Path,
+            controlledTempRoot: workspace.Path);
+
+        var result = await scaffolder.ScaffoldAsync(
+            new Nebula.Core.Projects.ProjectScaffoldRequest(
+                "dotnet-console",
+                workspace.Path));
+
+        Assert.False(result.Success);
+        Assert.Contains("escapes", result.Error);
+        Assert.Empty(Directory.GetFiles(external.Path, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public async Task scaffold_async_must_use_workspace_root_from_request()
     {
         using var workspace = new TempTestWorkspace();

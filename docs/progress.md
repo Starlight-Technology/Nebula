@@ -26,6 +26,8 @@ O template Python package declara `pytest>=8` no extra opcional `test` e README 
 
 Validação integral subsequente: `dotnet build Nebula.slnx --no-restore` compilou Core, Services, Agent, CLI, Web e testes, mas o target Android falhou com XA0030 porque o Toolbox só tem JDK 25.0.4.1; o SDK Android exige JDK 21. `sudo` requer senha e não foi usado. A tentativa de substituir globalmente os targets por `net10.0` também falhou (NETSDK1005: assets MAUI não contêm esse target, além de conflito de cache Static Web Assets), portanto não é uma validação válida. O build Android precisa ser repetido em container com JDK 21.
 
+Adicionada regressão específica no `ProjectScaffolder`: se `src` no workspace for um symlink para fora do alvo, o scaffold deve falhar antes de escrever qualquer arquivo externo. A execução confirmou rejeição e diretório externo vazio. Suíte Agent passou com 1.035 aprovados e 8 integrações ignoradas.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
