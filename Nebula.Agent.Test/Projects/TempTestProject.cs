@@ -13,13 +13,18 @@ internal sealed class TempTestProject : IDisposable
 
     public async Task<ProjectScaffoldResult> ScaffoldDotNetConsoleAsync(
         CancellationToken cancellationToken = default)
+        => await ScaffoldAsync("dotnet-console", cancellationToken);
+
+    public async Task<ProjectScaffoldResult> ScaffoldAsync(
+        string templateId,
+        CancellationToken cancellationToken = default)
     {
         var scaffolder = new ProjectScaffolder(
             new ProjectTemplateCatalog(),
             workspaceRoot: Path);
 
         return await scaffolder.ScaffoldAsync(
-            new ProjectScaffoldRequest("dotnet-console", Path),
+            new ProjectScaffoldRequest(templateId, Path),
             cancellationToken);
     }
 
@@ -45,6 +50,21 @@ internal sealed class TempTestProject : IDisposable
             [
                 "test",
                 "tests/App.Tests/App.Tests.csproj",
+                "--nologo",
+                "--verbosity",
+                "quiet",
+                "-p:RestoreIgnoreFailedSources=true"
+            ],
+            cancellationToken);
+    }
+
+    public async Task<(int ExitCode, string Output)> RunGeneratedApiTestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await RunDotNetAsync(
+            [
+                "test",
+                "tests/Api.Tests/Api.Tests.csproj",
                 "--nologo",
                 "--verbosity",
                 "quiet",

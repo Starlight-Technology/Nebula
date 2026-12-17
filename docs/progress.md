@@ -12,6 +12,8 @@ O Compose agora consulta `/health/ready` do `nebula-web` via Bash já presente n
 
 `TempTestProject` usa o scaffolder de produção para criar o template `dotnet-console` em workspace descartável, compila o app e executa `dotnet test` no projeto de testes gerado, com timeout de 2 minutos, captura de saída e encerramento da árvore de processos em cancelamento/timeout. A prova revelou um defeito real: faltava `using Xunit` em `UnitTest1.cs`; corrigido no template. Teste focal passou (1/1); suíte Agent passou com 1.029 testes, 8 integrações ignoradas por não haver configuração PostgreSQL/runtime de container nesta execução. A primeira execução também mostrou que saída localizada do SDK não deve ser comparada com texto em inglês; asserções usam código de saída e assembly produzido.
 
+A mesma fixture agora exercita o template `dotnet-api`: gera os arquivos, restaura dependências, compila API/testes e executa o teste HTTP via `WebApplicationFactory`/TestServer. A execução revelou outro `using Xunit` ausente em `HealthEndpointTest.cs`, corrigido no template. Testes focais Console/API passaram; suíte Agent passou com 1.030 testes e 8 integrações ignoradas (sem PostgreSQL/runtime de container).
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.

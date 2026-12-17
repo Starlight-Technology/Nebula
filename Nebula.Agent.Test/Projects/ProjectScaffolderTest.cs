@@ -26,6 +26,20 @@ public sealed class ProjectScaffolderTest
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    public async Task scaffolded_dotnet_api_must_pass_its_generated_http_test()
+    {
+        using var project = new TempTestProject();
+
+        var scaffold = await project.ScaffoldAsync("dotnet-api");
+        Assert.True(scaffold.Success, scaffold.Error);
+
+        var tests = await project.RunGeneratedApiTestsAsync();
+
+        Assert.True(tests.ExitCode == 0, tests.Output);
+    }
+
+    [Fact]
     public async Task scaffold_async_must_create_all_template_files()
     {
         using var workspace = new TempTestWorkspace();

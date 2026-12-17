@@ -294,7 +294,9 @@ public sealed class ProjectTemplateCatalog : IProjectTemplateCatalog
         """;
 
     private static string ApiHealthTest() => """
+        using Microsoft.AspNetCore.Mvc.Testing;
         using System.Net.Http.Json;
+        using Xunit;
 
         namespace Api.Tests;
 
