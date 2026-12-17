@@ -134,6 +134,13 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 
 ## Validation notes
 
+After the transient heartbeat stage, the Agent tool parameter contract was
+made fail-closed. Every catalog parameter must map to an `AgentToolAction`
+field; required values and enum choices are checked before dispatch. The
+regression `generate_next_step_must_reject_experiment_without_required_hypothesis`
+passes, and the complete Agent suite passed with PostgreSQL 15 (1,006 tests,
+no skips).
+
 2026-12-16 heartbeat renewal validation in `dotnet-dev`: full solution build
 including Android passed with four existing CS8981 migration-name warnings.
 With disposable PostgreSQL 15, Agent 1,005, Autonomy 70, App 54, Web 24 and

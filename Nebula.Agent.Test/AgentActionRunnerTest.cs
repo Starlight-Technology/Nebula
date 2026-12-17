@@ -30,6 +30,33 @@ namespace Nebula.Agent.Test;
 public sealed class AgentActionRunnerTest
 {
     [Fact]
+    public async Task generate_next_step_must_reject_experiment_without_required_hypothesis()
+    {
+        var llamaClientMock = CreateLlamaClientMock();
+        llamaClientMock
+            .Setup(client => client.GetStructuredResponseAsync(
+                It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(StructuredActionDecision(
+                "I will run the requested experiment.",
+                "Check the hypothesis",
+                OperationKind.ScriptExecution,
+                command: "run experiment",
+                content: "print(1)",
+                language: "python",
+                tool: "experiment"));
+
+        var runner = CreateRunner(llamaClientMock);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
+            runner.GenerateNextStepAsync(new AgentActionDecisionRequest
+            {
+                Objective = "Run a small experiment"
+            }));
+
+        Assert.Contains("requires 'hypothesis'", exception.Message);
+    }
+
+    [Fact]
     public async Task generate_next_step_must_include_scoped_episodic_recall_with_provenance()
     {
         string? capturedPrompt = null;

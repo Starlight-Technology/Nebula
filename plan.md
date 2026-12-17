@@ -1,6 +1,7 @@
 # Nebula — Roadmap para um Ser Digital Persistente
 
 - [x] P0. Cancelar cooperativamente tarefas após 60 s sem renovação e verificar a recuperação após perda prolongada do banco.
+- [x] P1. Validar os parâmetros declarados pelo catálogo de ferramentas de forma fail-closed antes do despacho; adicionar regressão para hipótese obrigatória ausente em experimentos.
 
 - [x] P0. Recuperar tarefas abandonadas por expiração da atividade do worker e preservar execuções longas de outra instância. Ensaio de queda real em contêineres concluído.
 

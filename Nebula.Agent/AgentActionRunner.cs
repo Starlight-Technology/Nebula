@@ -9281,32 +9281,17 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentToolAction action,
         AgentToolDefinition tool)
     {
+        // Keep the registry contract executable: adding a parameter without a
+        // corresponding action binding must fail closed instead of being treated
+        // as implicitly present.
+        foreach (var parameter in tool.Parameters)
+        {
+            _ = HasToolArgumentValue(action, parameter.Name);
+        }
+
         foreach (var parameter in tool.Parameters.Where(parameter => parameter.Required))
         {
-            var valid = parameter.Name switch
-            {
-                "targetPath" => !string.IsNullOrWhiteSpace(action.TargetPath),
-                "content" => action.Content is not null,
-                "oldString" => !string.IsNullOrEmpty(action.OldString),
-                "newString" => action.NewString is not null,
-                "plannedFiles" => action.PlannedFiles is { Count: > 0 },
-                "command" => !string.IsNullOrWhiteSpace(action.Command),
-                "templateId" => !string.IsNullOrWhiteSpace(action.TemplateId),
-                "migrationAction" => action.MigrationAction is not null,
-                "pattern" => !string.IsNullOrWhiteSpace(action.Pattern),
-                "url" => !string.IsNullOrWhiteSpace(action.Url),
-                "query" => !string.IsNullOrWhiteSpace(action.Query),
-                "method" => action.WebMethod is not null,
-                "calendarAction" => action.CalendarAction is not null,
-                "title" => !string.IsNullOrWhiteSpace(action.CalendarTitle),
-                "startsAt" => action.CalendarStartsAt is not null,
-                "endsAt" => action.CalendarEndsAt is not null,
-                "eventId" => action.CalendarEventId is not null &&
-                    action.CalendarEventId.Value != Guid.Empty,
-                _ => true
-            };
-
-            if (!valid)
+            if (!HasToolArgumentValue(action, parameter.Name))
             {
                 throw new ArgumentException(
                     $"The ReAct decision tool '{tool.Name}' requires '{parameter.Name}'.");
@@ -9392,6 +9377,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         AgentToolAction action,
         string parameterName) => parameterName switch
         {
+            "objective" => action.Objective,
             "targetPath" => action.TargetPath,
             "content" => action.Content,
             "oldString" => action.OldString,
@@ -9405,7 +9391,68 @@ public sealed class AgentActionRunner : IAgentActionRunner
             "query" => action.Query,
             "method" => action.WebMethod?.ToString(),
             "calendarAction" => action.CalendarAction?.ToString(),
-            _ => null
+            "title" => action.CalendarTitle,
+            "startsAt" => action.CalendarStartsAt?.ToString("O"),
+            "endsAt" => action.CalendarEndsAt?.ToString("O"),
+            "description" => action.CalendarDescription,
+            "location" => action.CalendarLocation,
+            "allDay" => action.CalendarAllDay.ToString(),
+            "eventId" => action.CalendarEventId?.ToString(),
+            "hypothesis" => action.Hypothesis,
+            "language" => action.Language,
+            "feedbackTargetKind" => action.FeedbackTargetKind?.ToString(),
+            "feedbackTargetId" => action.FeedbackTargetId?.ToString(),
+            "feedbackAction" => action.FeedbackAction?.ToString(),
+            "feedbackComment" => action.FeedbackComment,
+            "feedbackCorrection" => action.FeedbackCorrection,
+            "body" => action.WebBody,
+            "contentType" => action.WebContentType,
+            "uploadPath" => action.WebUploadPath,
+            "uploadFieldName" => action.WebUploadFieldName,
+            "maxResults" => action.MaxResults?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            _ => throw new InvalidOperationException(
+                $"Tool parameter '{parameterName}' has no AgentToolAction binding.")
+        };
+
+    private static bool HasToolArgumentValue(AgentToolAction action, string parameterName) =>
+        parameterName switch
+        {
+            "objective" => !string.IsNullOrWhiteSpace(action.Objective),
+            "targetPath" => !string.IsNullOrWhiteSpace(action.TargetPath),
+            "content" => action.Content is not null,
+            "oldString" => !string.IsNullOrEmpty(action.OldString),
+            "newString" => action.NewString is not null,
+            "plannedFiles" => action.PlannedFiles is { Count: > 0 },
+            "command" => !string.IsNullOrWhiteSpace(action.Command),
+            "templateId" => !string.IsNullOrWhiteSpace(action.TemplateId),
+            "migrationAction" => action.MigrationAction is not null,
+            "pattern" => !string.IsNullOrWhiteSpace(action.Pattern),
+            "include" => !string.IsNullOrWhiteSpace(action.Include),
+            "url" => !string.IsNullOrWhiteSpace(action.Url),
+            "query" => !string.IsNullOrWhiteSpace(action.Query),
+            "method" => action.WebMethod is not null,
+            "body" => action.WebBody is not null,
+            "contentType" => action.WebContentType is not null,
+            "uploadPath" => !string.IsNullOrWhiteSpace(action.WebUploadPath),
+            "uploadFieldName" => !string.IsNullOrWhiteSpace(action.WebUploadFieldName),
+            "calendarAction" => action.CalendarAction is not null,
+            "title" => !string.IsNullOrWhiteSpace(action.CalendarTitle),
+            "startsAt" => action.CalendarStartsAt is not null,
+            "endsAt" => action.CalendarEndsAt is not null,
+            "description" => action.CalendarDescription is not null,
+            "location" => action.CalendarLocation is not null,
+            "allDay" => true,
+            "eventId" => action.CalendarEventId is not null && action.CalendarEventId.Value != Guid.Empty,
+            "hypothesis" => !string.IsNullOrWhiteSpace(action.Hypothesis),
+            "language" => !string.IsNullOrWhiteSpace(action.Language),
+            "feedbackTargetKind" => action.FeedbackTargetKind is not null,
+            "feedbackTargetId" => action.FeedbackTargetId is not null && action.FeedbackTargetId != Guid.Empty,
+            "feedbackAction" => action.FeedbackAction is not null,
+            "feedbackComment" => action.FeedbackComment is not null,
+            "feedbackCorrection" => action.FeedbackCorrection is not null,
+            "maxResults" => action.MaxResults is not null,
+            _ => throw new InvalidOperationException(
+                $"Tool parameter '{parameterName}' has no AgentToolAction binding.")
         };
 
     private static bool HasValidAction(AgentToolAction? action)
