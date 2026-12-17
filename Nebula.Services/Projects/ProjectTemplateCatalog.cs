@@ -221,6 +221,8 @@ public sealed class ProjectTemplateCatalog : IProjectTemplateCatalog
         """;
 
     private static string ConsoleUnitTest() => """
+        using Xunit;
+
         namespace App.Tests;
 
         public class UnitTest1

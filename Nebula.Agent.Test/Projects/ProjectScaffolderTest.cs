@@ -20,6 +20,9 @@ public sealed class ProjectScaffolderTest
         Assert.True(
             File.Exists(Path.Combine(project.Path, "src", "App", "bin", "Debug", "net10.0", "App.dll")),
             build.Output);
+
+        var tests = await project.RunGeneratedTestsAsync();
+        Assert.True(tests.ExitCode == 0, tests.Output);
     }
 
     [Fact]

@@ -392,7 +392,7 @@ A ordem acima e intencional: primeiro construir o ser operacional; depois dar-lh
 - [x] Criar tela `/audit` para auditoria de aprovacoes.
 - [x] Criar worker de execucao para nao prender o ciclo de renderizacao da UI (`AgentRunBackgroundService`).
 - [x] Criar eventos de progresso fortemente tipados em vez de depender de texto (`AgentRunEvent` hierarchy).
-- [~] Criar fixture de projeto temporario para testes end-to-end do agente: `TempTestProject` agora gera o template .NET console e compila sua aplicação de verdade; ainda falta um cenário ponta a ponta do loop do agente que crie/edite um projeto, execute testes e comprove o resultado.
+- [~] Criar fixture de projeto temporario para testes end-to-end do agente: `TempTestProject` gera o template .NET console, compila o app e executa os testes gerados; falta um cenário ponta a ponta do loop do agente que crie/edite um projeto e comprove o resultado.
 
 ## Marcos de Entrega
 

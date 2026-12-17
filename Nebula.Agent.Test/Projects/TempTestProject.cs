@@ -26,6 +26,37 @@ internal sealed class TempTestProject : IDisposable
     public async Task<(int ExitCode, string Output)> BuildApplicationAsync(
         CancellationToken cancellationToken = default)
     {
+        return await RunDotNetAsync(
+            [
+                "build",
+                "src/App/App.csproj",
+                "--nologo",
+                "--verbosity",
+                "quiet",
+                "-p:RestoreIgnoreFailedSources=true"
+            ],
+            cancellationToken);
+    }
+
+    public async Task<(int ExitCode, string Output)> RunGeneratedTestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await RunDotNetAsync(
+            [
+                "test",
+                "tests/App.Tests/App.Tests.csproj",
+                "--nologo",
+                "--verbosity",
+                "quiet",
+                "-p:RestoreIgnoreFailedSources=true"
+            ],
+            cancellationToken);
+    }
+
+    private async Task<(int ExitCode, string Output)> RunDotNetAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken)
+    {
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo
@@ -38,12 +69,10 @@ internal sealed class TempTestProject : IDisposable
                 CreateNoWindow = true
             }
         };
-        process.StartInfo.ArgumentList.Add("build");
-        process.StartInfo.ArgumentList.Add("src/App/App.csproj");
-        process.StartInfo.ArgumentList.Add("--nologo");
-        process.StartInfo.ArgumentList.Add("--verbosity");
-        process.StartInfo.ArgumentList.Add("quiet");
-        process.StartInfo.ArgumentList.Add("-p:RestoreIgnoreFailedSources=true");
+        foreach (var argument in arguments)
+        {
+            process.StartInfo.ArgumentList.Add(argument);
+        }
 
         if (!process.Start())
         {

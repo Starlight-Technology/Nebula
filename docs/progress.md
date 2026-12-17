@@ -10,7 +10,7 @@ O Compose agora consulta `/health/ready` do `nebula-web` via Bash já presente n
 
 ## 2026-12-16 — fixture e compilação real de projeto gerado
 
-Adicionado `TempTestProject`, que usa o scaffolder de produção para criar o template `dotnet-console` em workspace descartável e compila o aplicativo gerado com `dotnet build`, timeout de 2 minutos, captura de saída e encerramento da árvore de processos em cancelamento/timeout. O teste prova a presença do assembly compilado e não depende do idioma da saída do SDK. Execução focada passou (1/1); suíte Agent passou com 1.029 testes, 8 integrações ignoradas por não haver configuração PostgreSQL/runtime de container nesta execução. Na primeira tentativa o teste revelou que a saída localizada do SDK não deve ser comparada a texto em inglês; a asserção foi trocada por código de saída e arquivo produzido.
+`TempTestProject` usa o scaffolder de produção para criar o template `dotnet-console` em workspace descartável, compila o app e executa `dotnet test` no projeto de testes gerado, com timeout de 2 minutos, captura de saída e encerramento da árvore de processos em cancelamento/timeout. A prova revelou um defeito real: faltava `using Xunit` em `UnitTest1.cs`; corrigido no template. Teste focal passou (1/1); suíte Agent passou com 1.029 testes, 8 integrações ignoradas por não haver configuração PostgreSQL/runtime de container nesta execução. A primeira execução também mostrou que saída localizada do SDK não deve ser comparada com texto em inglês; asserções usam código de saída e assembly produzido.
 
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
