@@ -30,6 +30,8 @@ Adicionada regressão específica no `ProjectScaffolder`: se `src` no workspace 
 
 Aprofundando a regressão, o teste falhou quando o destino externo já continha `App/`: `PathContainment` examinava apenas o ancestral existente mais profundo e não percebia o symlink anterior. O resolvedor agora percorre cada componente, expande links relativos/absolutos em cadeia e falha fechado se a resolução falhar ou exceder 8 links; o cenário de escrita externa e a suíte Agent passaram (1.036 aprovados, 8 integrações ignoradas). Essa política também protege os demais chamadores de `PathContainment`.
 
+Validação cruzada após a alteração no Core: Autonomy 63 aprovados/5 skips (integrações PostgreSQL sem conexão), App 54, Web 27 e Habitat 16 aprovados. Somados aos 1.036 Agent pass/8 skips, são 1.196 aprovações e 13 skips em execuções separadas, sem falhas. A suíte Agent compila Core e Services atualizados; o build Android permanece bloqueado pelo JDK 25 no Toolbox, descrito acima.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.
