@@ -2,7 +2,7 @@
 
 ## 2026-12-16 — CI configurado para integrações Agent
 
-`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e configura os opt-ins para executar a suíte Agent completa com PostgreSQL e o teste de supervisor em container. Credenciais são apenas para o serviço descartável do job. A execução equivalente local passou com 1.029 testes; o workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
+`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e configura os opt-ins para executar a suíte Agent completa com PostgreSQL e o teste de supervisor em container. Credenciais são apenas para o serviço descartável do job. YAML foi carregado por PyYAML e a estrutura esperada do serviço foi confirmada. A execução equivalente local passou com 1.029 testes; o workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
 
 ## 2026-12-16 — integração real do supervisor com Podman
 
