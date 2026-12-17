@@ -1,4 +1,8 @@
-# Progresso em 2026-12-16
+# Progresso em 2026-12-17
+
+## 2026-12-17 — Web/MAUI DI do sandbox e validação Web/CLI
+
+`ICommandSandbox` e `INebulaComputerProcessSupervisor` passaram de singleton para scoped em Web e MAUI, pois as factories resolvem `NebulaRuntimeSettings`, que é scoped por circuito. Como singletons, a resolução acontecia no root provider e derrubava todas as páginas Blazor e a reexecução de 404 com HTTP 500 (`Cannot resolve scoped service 'NebulaRuntimeSettings' from root provider`). Com PostgreSQL 15 descartável em `127.0.0.1:55440` e Ollama em `127.0.0.1:11435`, a Web respondeu 200 em `/health/live`, `/health/ready`, `/`, `/settings`, `/agent-runs`, `/autonomy`, `/habitat`, `/git`, `/capabilities`, `/perception`, `/audit`, `/runtime` e `/not-found`; login/logout, 302/401 sem autenticação, 400 sem antiforgery, `/api/capabilities` com 23 entradas, pesquisa com provider `Disabled` e screenshot ausente 404 foram conferidos. Suítes: App.Web 27 e App 54 passaram; solução completa incluindo Android com zero avisos/erros. O avaliador de benchmark do CLI retornou relatório estruturado e exit 1 para o caso de prompt divergente. No ensaio real do planner, um pedido de terminal executou `ls` uma vez, mas o modelo repetiu o mesmo comando; a deduplicação bloqueou as retentativas e o run falhou após `NEBULA_MAX_ACTION_RETRIES=2`. Falta orientar melhor o planner a concluir quando a saída já satisfaz o pedido.
 
 ## 2026-12-16 — health liveness/readiness para Web
 

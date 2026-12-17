@@ -224,7 +224,7 @@ builder.Services.AddScoped<NebulaWorkspaceState>();
 builder.Services.AddSingleton<DatabaseInitializationState>();
 builder.Services.AddSingleton<IShellExecutor, ShellExecutor>();
 builder.Services.AddSingleton<ISandboxRuntimeLocator, SandboxRuntimeLocator>();
-builder.Services.AddSingleton<ICommandSandbox>(provider =>
+builder.Services.AddScoped<ICommandSandbox>(provider =>
 {
     var settings = provider.GetRequiredService<NebulaRuntimeSettings>();
     if (!string.IsNullOrWhiteSpace(settings.SandboxSidecarUrl))
@@ -356,7 +356,7 @@ builder.Services.AddScoped<INebulaPresenceStore>(provider => provider.GetRequire
 builder.Services.AddScoped<NebulaPresenceService>();
 builder.Services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => builder.Configuration[key]));
 builder.Services.AddSingleton<INebulaComputerService, NebulaComputerService>();
-builder.Services.AddSingleton<INebulaComputerProcessSupervisor>(provider =>
+builder.Services.AddScoped<INebulaComputerProcessSupervisor>(provider =>
     new NebulaComputerProcessSupervisor(
         provider.GetRequiredService<ICommandSandbox>() as IComputerAwareCommandSandbox
             ?? throw new InvalidOperationException("Computer process execution requires a computer-aware sandbox."),

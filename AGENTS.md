@@ -134,6 +134,25 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 
 ## Validation notes
 
+2026-12-17 Web/MAUI DI validation: `ICommandSandbox` and
+`INebulaComputerProcessSupervisor` are now scoped because their factories resolve
+the per-circuit scoped `NebulaRuntimeSettings`. As singletons they failed from
+the root provider, making every Blazor page and 404 re-execution return HTTP 500
+("Cannot resolve scoped service 'NebulaRuntimeSettings' from root provider").
+After the fix, live Web validation with disposable PostgreSQL 15 at
+`127.0.0.1:55440` and Ollama at `127.0.0.1:11435` returned 200 for
+`/health/live`, `/health/ready`, `/`, `/settings`, `/agent-runs`, `/autonomy`,
+`/habitat`, `/git`, `/capabilities`, `/perception`, `/audit`, `/runtime` and
+`/not-found`; login/logout, unauthenticated 302/401, antiforgery 400,
+`/api/capabilities` (23 entries), disabled-provider research and missing
+screenshot 404 were verified. `Nebula.App.Web.Test` passed 27, `Nebula.App.Test`
+passed 54, and the full solution including Android built with zero warnings and
+errors. The CLI benchmark evaluator returned a structured report and exit 1 for
+the expected prompt/response mismatch. In a live CLI planner run, a terminal
+`ls` request executed once but the model repeated the same command, so
+deduplication blocked retries and the run failed after `NEBULA_MAX_ACTION_RETRIES=2`;
+improving planner completion guidance remains a gap.
+
 2026-12-16 benchmark fixture verification: an Agent test materializes the corpus fixtures in `TemporaryBenchmarkWorkspace`, runs only the fixed .NET 10 sample with `dotnet run`, checks its marker and deletes the temporary root; a 90 s timeout kills the process tree. The sample passed inside `dotnet-dev`. This validates the fixture in the Toolbox and does not validate execution through the Docker/Podman computer sandbox, which remains blocked by the missing runtime executable.
 
 The CLI lists the versioned AgentRun benchmark cases with `dotnet Nebula.Cli.dll --list-agent-benchmarks`. Evaluate explicit existing run IDs with `dotnet Nebula.Cli.dll --evaluate-agent-benchmark <workspace> <case-id>=<run-guid> [...]`; it checks that each run is Agent mode and belongs to the selected workspace, persists a versioned report under `.nebula/benchmarks/agent-runs`, prints the report as JSON and exits 1 when deterministic criteria fail. It does not execute runs or call an LLM. Exit 2 indicates usage/selection errors. Human checklist items remain separately flagged in the report.
