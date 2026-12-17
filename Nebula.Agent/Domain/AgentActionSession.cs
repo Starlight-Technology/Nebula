@@ -1121,7 +1121,7 @@ internal sealed class AgentActionSession
 
     private List<AgentArtifactRecord> BuildArtifactRecords()
     {
-        var runId = Request.RequestId;
+        var runId = Request.RunId ?? Request.RequestId;
         return CreatedArtifacts.Values
             .Select(artifact => new AgentArtifactRecord(
                 Guid.NewGuid(),

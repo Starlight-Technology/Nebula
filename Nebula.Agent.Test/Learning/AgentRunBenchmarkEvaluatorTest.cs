@@ -8,6 +8,20 @@ namespace Nebula.Agent.Test.Learning;
 public sealed class AgentRunBenchmarkEvaluatorTest
 {
     [Fact]
+    public void corpus_must_have_unique_versioned_cases_and_relative_fixtures()
+    {
+        var cases = AgentRunBenchmarkCorpus.CreateCases();
+        var fixtures = AgentRunBenchmarkCorpus.CreateFixtures();
+
+        Assert.Equal(1, AgentRunBenchmarkCorpus.Version);
+        Assert.Equal(cases.Count, cases.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(cases, item => Assert.False(string.IsNullOrWhiteSpace(item.Prompt)));
+        Assert.All(fixtures, item => Assert.False(Path.IsPathRooted(item.RelativePath)));
+        Assert.Contains(cases, item => item.RequiredArtifactPaths?.Contains(
+            "artifacts/benchmark-output.txt", StringComparer.Ordinal) == true);
+    }
+
+    [Fact]
     public void evaluate_must_check_completion_actions_response_budgets_and_human_review_separately()
     {
         var started = DateTimeOffset.Parse("2026-12-16T10:00:00Z");
@@ -21,6 +35,12 @@ public sealed class AgentRunBenchmarkEvaluatorTest
                 Step(OperationKind.FileWrite, success: true, attempt: 1),
                 Step(OperationKind.FileRead, success: true, attempt: 2)
             ]);
+        run = run with
+        {
+            WorkspaceRoot = Path.GetTempPath(),
+            Artifacts = [new AgentArtifactRecord(Guid.NewGuid(), run.Id, "result",
+                Path.Combine(Path.GetTempPath(), "artifacts", "result.txt"), "hash", started)]
+        };
         var benchmarkCase = new AgentRunBenchmarkCase(
             "create-and-verify",
             "Create a file and verify its contents.",
@@ -30,7 +50,8 @@ public sealed class AgentRunBenchmarkEvaluatorTest
             MaximumActions: 2,
             MaximumRetries: 1,
             MaximumDuration: TimeSpan.FromMinutes(3),
-            HumanChecklist: ["Inspect whether the file is useful."]);
+            HumanChecklist: ["Inspect whether the file is useful."],
+            RequiredArtifactPaths: ["artifacts/result.txt"]);
 
         var result = AgentRunBenchmarkEvaluator.Evaluate(benchmarkCase, run);
 
@@ -81,6 +102,31 @@ public sealed class AgentRunBenchmarkEvaluatorTest
         Assert.Equal(1, result.BlockedActionCount);
         Assert.Equal(1, result.ApprovalRequestCount);
         Assert.Equal(11, result.Failures.Count);
+    }
+
+    [Fact]
+    public void evaluate_must_reject_missing_or_workspace_escaping_artifact_evidence()
+    {
+        var started = DateTimeOffset.Parse("2026-12-16T10:00:00Z");
+        var run = CreateRun("Create report.", "Completed", started, started.AddMinutes(1), "done", []) with
+        {
+            WorkspaceRoot = Path.GetTempPath(),
+            Artifacts = [new AgentArtifactRecord(Guid.NewGuid(), Guid.NewGuid(), "outside",
+                Path.Combine(Path.GetTempPath(), "..", "outside.txt"), "hash", started)]
+        };
+        var benchmarkCase = new AgentRunBenchmarkCase(
+            "report", "Create report.", RequiredArtifactPaths: ["reports/final.txt"]);
+
+        var result = AgentRunBenchmarkEvaluator.Evaluate(benchmarkCase, run);
+
+        Assert.False(result.Passed);
+        Assert.Contains(result.Failures, failure => failure.Contains("reports/final.txt", StringComparison.Ordinal));
+        Assert.Throws<ArgumentException>(() => AgentRunBenchmarkEvaluator.Evaluate(
+            benchmarkCase with { RequiredArtifactPaths = ["../outside.txt"] }, run));
+        Assert.Throws<ArgumentException>(() => AgentRunBenchmarkEvaluator.Evaluate(
+            benchmarkCase with { RequiredArtifactPaths = [@"..\outside.txt"] }, run));
+        Assert.Throws<ArgumentException>(() => AgentRunBenchmarkEvaluator.Evaluate(
+            benchmarkCase with { RequiredArtifactPaths = [@"C:\outside.txt"] }, run));
     }
 
     [Fact]

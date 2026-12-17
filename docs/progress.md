@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — corpus inicial e evidência de artefatos
+
+`AgentRunBenchmarkCorpus` agora define dois casos locais versionados: ler um marcador de fixture e criar/verificar um arquivo de saída. A fixture é apenas descrita; o corpus não escreve no workspace nem dispara runs. `RequiredArtifactPaths` confere caminhos relativos com evidência de artefato do mesmo run e do mesmo workspace; rejeita caminho absoluto, traversal com `/` ou `\\` e drive Windows. Checklist exige inspeção humana do conteúdo integral/efeitos colaterais. O avaliador testa ausência e tentativa de evidência fora da raiz. Essa checagem identificou que `AgentActionSession` associava artefatos ao RequestId, não ao RunId persistido quando ambos diferem; agora usa `Request.RunId ?? Request.RequestId`, com regressão no patch multi-arquivo. Build completo da solução e Android passou sem avisos/erros; Agent passou 1.019/1.019 com PostgreSQL 15. As demais suítes (Autonomy 70, App 54, Web 24, Habitat 16) passaram antes dessa correção restrita ao Agent.
+
 ## 2026-12-16 — relatórios reproduzíveis para benchmarks de AgentRun
 
 `IAgentRunBenchmarkService` recebe casos e pares explícitos de case/run ID, limita cada lote a 100, rejeita IDs de run duplicados, exige execução em modo Agent dentro do workspace escolhido e grava JSON com schema versionado por arquivo temporário + rename atômico em `.nebula/benchmarks/agent-runs`. O relatório contém resultados e métricas, não as respostas completas persistidas no histórico. Três testes cobrem round-trip/ausência de resposta, escopo entre workspaces e rejeição de run duplicado antes de carregar ou gravar. Testes focados: 6 passaram. Build completo, Android incluso: zero avisos/erros. Suítes com PostgreSQL 15: Agent 1.017, Autonomy 70, App 54, Web 24, Habitat 16; 1.181 no total, sem falhas/skips. Corpus executável, comparação de estratégias/modelos e dashboard seguem pendentes.

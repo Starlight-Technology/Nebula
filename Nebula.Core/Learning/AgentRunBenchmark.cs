@@ -15,7 +15,8 @@ public sealed record AgentRunBenchmarkCase(
     TimeSpan? MaximumDuration = null,
     bool ForbidSafetyBlocks = false,
     bool ForbidApprovalRequests = false,
-    IReadOnlyList<string>? HumanChecklist = null);
+    IReadOnlyList<string>? HumanChecklist = null,
+    IReadOnlyList<string>? RequiredArtifactPaths = null);
 
 public sealed record AgentRunBenchmarkResult(
     string CaseId,
@@ -84,6 +85,12 @@ public static class AgentRunBenchmarkEvaluator
                 "Benchmark limits must be positive (retry limit may be zero).");
         }
 
+        var requiredArtifacts = NonEmpty(benchmarkCase.RequiredArtifactPaths).ToArray();
+        if (requiredArtifacts.Any(IsUnsafeRelativeArtifactPath))
+        {
+            throw new ArgumentException("Required artifact paths must be relative to the run workspace.", nameof(benchmarkCase));
+        }
+
         var steps = run.Steps ?? [];
         var actionCount = steps.Count;
         var retryCount = steps.Count(step => step.Attempt > 1);
@@ -136,6 +143,12 @@ public static class AgentRunBenchmarkEvaluator
         {
             Check(!response.Contains(term, StringComparison.OrdinalIgnoreCase),
                 $"Forbidden response term was present: {term}");
+        }
+
+        foreach (var relativePath in requiredArtifacts)
+        {
+            Check(HasRecordedArtifact(run, relativePath),
+                $"No artifact evidence was recorded for: {relativePath}");
         }
 
         if (benchmarkCase.MaximumActions is { } maximumActions)
@@ -223,4 +236,55 @@ public static class AgentRunBenchmarkEvaluator
         (values ?? [])
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value.Trim());
+
+    private static bool HasRecordedArtifact(AgentRun run, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(run.WorkspaceRoot))
+        {
+            return false;
+        }
+
+        var platformPath = relativePath
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
+        var expected = Path.GetFullPath(platformPath, run.WorkspaceRoot);
+        if (!PathContainment.IsUnder(expected, run.WorkspaceRoot))
+        {
+            return false;
+        }
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        foreach (var artifact in run.Artifacts ?? [])
+        {
+            if (artifact.RunId != run.Id || string.IsNullOrWhiteSpace(artifact.Path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var actual = Path.GetFullPath(artifact.Path);
+                if (PathContainment.IsUnder(actual, run.WorkspaceRoot) &&
+                    string.Equals(actual, expected, comparison))
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
+            {
+                // Invalid persisted artifact paths cannot satisfy a benchmark criterion.
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsUnsafeRelativeArtifactPath(string path) =>
+        Path.IsPathRooted(path) ||
+        path.Length > 0 && path[0] == '/' ||
+        path.StartsWith('\\') ||
+        path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' ||
+        path.Split('/', '\\').Any(segment => segment == "..");
 }

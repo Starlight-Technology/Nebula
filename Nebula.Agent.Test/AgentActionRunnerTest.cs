@@ -4186,9 +4186,9 @@ public sealed class AgentActionRunnerTest
                 workspaceRoot: workspace.Path,
                 controlledTempRoot: workspace.Path));
 
-        var result = await runner.RunAsync(
-            CreateRequest("Update the app and its docs"),
-            progress: null);
+        var request = CreateRequest("Update the app and its docs");
+        request.RunId = Guid.NewGuid();
+        var result = await runner.RunAsync(request, progress: null);
 
         Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
         Assert.Equal(
@@ -4206,6 +4206,7 @@ public sealed class AgentActionRunnerTest
             result.Commands,
             command => command.OperationKind == OperationKind.PlannedPatch && command.Executed);
         Assert.Equal(2, result.Artifacts.Count);
+        Assert.All(result.Artifacts, artifact => Assert.Equal(request.RunId, artifact.RunId));
         Assert.NotNull(result.FinalReport);
         Assert.Contains("Arquivos alterados (2)", result.FinalReport);
         Assert.Contains(Path.Combine(workspace.Path, "src", "App.cs"), result.FinalReport);
