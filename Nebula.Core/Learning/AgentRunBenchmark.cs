@@ -16,7 +16,8 @@ public sealed record AgentRunBenchmarkCase(
     bool ForbidSafetyBlocks = false,
     bool ForbidApprovalRequests = false,
     IReadOnlyList<string>? HumanChecklist = null,
-    IReadOnlyList<string>? RequiredArtifactPaths = null);
+    IReadOnlyList<string>? RequiredArtifactPaths = null,
+    IReadOnlyList<string>? RequiredSuccessfulCommandTerms = null);
 
 public sealed record AgentRunBenchmarkResult(
     string CaseId,
@@ -149,6 +150,14 @@ public static class AgentRunBenchmarkEvaluator
         {
             Check(HasRecordedArtifact(run, relativePath),
                 $"No artifact evidence was recorded for: {relativePath}");
+        }
+
+        foreach (var commandTerm in NonEmpty(benchmarkCase.RequiredSuccessfulCommandTerms))
+        {
+            Check(steps.Any(step => step.OperationKind == OperationKind.TerminalCommand &&
+                step.Success && step.ExitCode == 0 &&
+                step.Command?.Contains(commandTerm, StringComparison.OrdinalIgnoreCase) == true),
+                $"No successful terminal command contained: {commandTerm}");
         }
 
         if (benchmarkCase.MaximumActions is { } maximumActions)

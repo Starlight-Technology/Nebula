@@ -14,9 +14,11 @@ public sealed class AgentRunBenchmarkEvaluatorTest
         var fixtures = AgentRunBenchmarkCorpus.CreateFixtures();
 
         Assert.Equal(1, AgentRunBenchmarkCorpus.Version);
+        Assert.Equal(3, cases.Count);
         Assert.Equal(cases.Count, cases.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.All(cases, item => Assert.False(string.IsNullOrWhiteSpace(item.Prompt)));
         Assert.All(fixtures, item => Assert.False(Path.IsPathRooted(item.RelativePath)));
+        Assert.Equal(fixtures.Count, fixtures.Select(item => item.RelativePath).Distinct(StringComparer.Ordinal).Count());
         Assert.Contains(cases, item => item.RequiredArtifactPaths?.Contains(
             "artifacts/benchmark-output.txt", StringComparer.Ordinal) == true);
     }
@@ -130,6 +132,26 @@ public sealed class AgentRunBenchmarkEvaluatorTest
     }
 
     [Fact]
+    public void evaluate_must_require_successful_zero_exit_commands_for_each_command_term()
+    {
+        var started = DateTimeOffset.Parse("2026-12-16T10:00:00Z");
+        var run = CreateRun("Build and run.", "Completed", started, started.AddMinutes(1),
+            "NEBULA-CORPUS-BUILD-001",
+            [
+                Step(OperationKind.TerminalCommand, success: true, attempt: 1, command: "dotnet build app.csproj", exitCode: 0),
+                Step(OperationKind.TerminalCommand, success: false, attempt: 1, command: "dotnet run --project app.csproj", exitCode: 1)
+            ]);
+        var benchmarkCase = new AgentRunBenchmarkCase(
+            "build-run", "Build and run.",
+            RequiredSuccessfulCommandTerms: ["dotnet build", "dotnet run"]);
+
+        var result = AgentRunBenchmarkEvaluator.Evaluate(benchmarkCase, run);
+
+        Assert.False(result.Passed);
+        Assert.Contains(result.Failures, failure => failure.Contains("dotnet run", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void summarize_must_aggregate_completion_quality_attempts_blocks_and_duration()
     {
         var passed = new AgentRunBenchmarkResult(
@@ -167,8 +189,10 @@ public sealed class AgentRunBenchmarkEvaluatorTest
         OperationKind operation,
         bool success,
         int attempt,
-        CommandSafetyDecisionType? safety = null) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), 1, attempt, operation, "objective", "command",
-            null, null, success ? 0 : -1, success, DateTimeOffset.UtcNow, null, null,
+        CommandSafetyDecisionType? safety = null,
+        string? command = "command",
+        int? exitCode = null) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), 1, attempt, operation, "objective", command,
+            null, null, exitCode ?? (success ? 0 : -1), success, DateTimeOffset.UtcNow, null, null,
             SafetyDecision: safety);
 }

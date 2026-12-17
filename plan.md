@@ -196,7 +196,7 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 > O repositorio possui benchmark de prompts versionados e agora avalia deterministamente execucoes Agent persistidas. Ainda nao existe corpus executavel, comparacao automatica de estrategias/modelos ou dashboard de qualidade.
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
-- [~] Manter um corpus inicial versionado com tarefas locais de leitura e escrita/verificação (`AgentRunBenchmarkCorpus`); expandir para bugs, testes e refactors e executar somente em workspaces de benchmark descartáveis.
+- [~] Manter um corpus inicial versionado com tarefas locais de leitura, escrita/verificação e build/execução sem dependências (`AgentRunBenchmarkCorpus`); expandir para bugs, testes e refactors e executar somente em workspaces de benchmark descartáveis.
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
