@@ -24,6 +24,7 @@ using Nebula.Services.Learning;
 using Nebula.Services.Projects;
 using Nebula.Services.Safety;
 using Nebula.Services.Identity;
+using Nebula.Agent.Test.Projects;
 
 namespace Nebula.Agent.Test;
 
@@ -4041,6 +4042,52 @@ public sealed class AgentActionRunnerTest
         Assert.Contains(
             result.Artifacts,
             artifact => artifact.Name.Contains("App.csproj", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task run_async_must_create_a_dotnet_project_that_builds_and_passes_its_tests()
+    {
+        using var project = new TempTestProject();
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "I will create the .NET console project from the curated template.",
+                "Scaffold the console project",
+                OperationKind.ProjectScaffold,
+                templateId: "dotnet-console",
+                targetPath: project.Path),
+            CompleteDecision(
+                "The project is ready and verified.",
+                "Created the console project from the curated template.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        var templates = new ProjectTemplateCatalog();
+        var runner = CreateRunner(
+            llamaClientMock,
+            projectTemplateCatalog: templates,
+            projectScaffolder: new ProjectScaffolder(
+                templates,
+                workspaceRoot: project.Path,
+                controlledTempRoot: project.Path),
+            projectStackValidator: new ProjectStackValidator(
+                templates,
+                new WorkspaceMapService(new DeterministicStackDetector())));
+
+        var result = await runner.RunAsync(
+            CreateRequest("Create a new .NET console project and verify it.", project.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Contains(result.Evidence, evidence =>
+            evidence.OperationKind == OperationKind.ProjectScaffold && evidence.Success);
+
+        var build = await project.BuildApplicationAsync();
+        Assert.True(build.ExitCode == 0, build.Output);
+
+        var tests = await project.RunGeneratedTestsAsync();
+        Assert.True(tests.ExitCode == 0, tests.Output);
     }
 
     [Fact]
