@@ -242,7 +242,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<MauiDatabaseInitializationService>();
         builder.Services.AddSingleton<IShellExecutor, ShellExecutor>();
         builder.Services.AddSingleton<ISandboxRuntimeLocator, SandboxRuntimeLocator>();
-        builder.Services.AddScoped<ICommandSandbox>(provider =>
+        builder.Services.AddSingleton<ICommandSandbox>(provider =>
             new DockerCommandSandbox(
                 (IResolvedCommandExecutor)provider.GetRequiredService<IShellExecutor>(),
                 provider.GetRequiredService<NebulaRuntimeSettings>(),
@@ -400,7 +400,11 @@ builder.Services.AddNebulaPerception(builder.Configuration);
         builder.Services.AddScoped<NebulaPresenceService>();
         builder.Services.AddSingleton(NebulaComputerOptions.FromConfiguration(key => builder.Configuration[key]));
         builder.Services.AddSingleton<INebulaComputerService, NebulaComputerService>();
-        builder.Services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+        builder.Services.AddSingleton<INebulaComputerProcessSupervisor>(provider =>
+            new NebulaComputerProcessSupervisor(
+                provider.GetRequiredService<ICommandSandbox>() as IComputerAwareCommandSandbox
+                    ?? throw new InvalidOperationException("Computer process execution requires a computer-aware sandbox."),
+                provider.GetRequiredService<IRuntimeCommandEnvironmentDetector>()));
         builder.Services.AddScoped<INebulaExperimentLabService, NebulaExperimentLabService>();
         builder.Services.AddScoped<INebulaSelfImprovementService, NebulaSelfImprovementService>();
         builder.Services.AddSingleton(TimeProvider.System);

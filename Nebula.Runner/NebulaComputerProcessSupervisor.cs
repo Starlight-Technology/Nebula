@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 
+using Nebula.Core.Commands;
+using Nebula.Core.Configuration;
 using Nebula.Core.Computer;
 using Nebula.Core.Execution;
 using Nebula.Core.Safety;
@@ -13,11 +15,17 @@ namespace Nebula.Runner;
 /// cancellation/timeout without falling back to the process current directory.
 /// </summary>
 public sealed class NebulaComputerProcessSupervisor(
-    ShellExecutor? shellExecutor = null,
+    IComputerAwareCommandSandbox sandbox,
+    IRuntimeCommandEnvironmentDetector? environmentDetector = null,
     TimeProvider? timeProvider = null) : INebulaComputerProcessSupervisor
 {
-    private readonly ShellExecutor shellExecutor = shellExecutor ?? new ShellExecutor();
+    private const int DefaultTimeoutSeconds = 300;
+    private const int MaximumTimeoutSeconds = 3600;
+    private readonly IComputerAwareCommandSandbox isolatedSandbox =
+        sandbox ?? throw new ArgumentNullException(nameof(sandbox));
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly IRuntimeCommandEnvironmentDetector commandEnvironmentDetector =
+        environmentDetector ?? new RuntimeCommandEnvironmentDetector();
     private readonly ConcurrentDictionary<Guid, RunningProcess> running = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> gates = new();
 
@@ -28,6 +36,7 @@ public sealed class NebulaComputerProcessSupervisor(
     {
         ArgumentNullException.ThrowIfNull(computer);
         ArgumentNullException.ThrowIfNull(request);
+        computer = NormalizeProfile(computer);
         if (string.IsNullOrWhiteSpace(request.Command))
         {
             throw new ArgumentException("A command is required.", nameof(request));
@@ -37,6 +46,12 @@ public sealed class NebulaComputerProcessSupervisor(
         {
             throw new UnauthorizedAccessException(
                 $"The '{computer.Profile}' profile does not allow process execution.");
+        }
+
+        if (!PathContainment.IsUnder(computer.ProjectsRoot, computer.HomeRoot))
+        {
+            throw new UnauthorizedAccessException(
+                "The computer projects directory is outside its home mount.");
         }
 
         var workingDirectory = ResolveWorkingDirectory(computer, request.WorkingDirectory);
@@ -64,14 +79,13 @@ public sealed class NebulaComputerProcessSupervisor(
                     clock.GetUtcNow());
             }
 
-            using var timeoutSource = request.TimeoutSeconds > 0
-                ? new CancellationTokenSource(TimeSpan.FromSeconds(request.TimeoutSeconds))
-                : null;
-            using var linked = timeoutSource is null
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-                : CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken,
-                    timeoutSource.Token);
+            var timeoutSeconds = request.TimeoutSeconds > 0
+                ? Math.Min(request.TimeoutSeconds, MaximumTimeoutSeconds)
+                : DefaultTimeoutSeconds;
+            using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                timeoutSource.Token);
             var runningProcess = new RunningProcess(
                 new NebulaComputerProcessInfo(
                     processId,
@@ -88,10 +102,8 @@ public sealed class NebulaComputerProcessSupervisor(
             {
                 ShellCommandResult? result = null;
                 var runtimeQuotaFailure = await DiskQuotaMonitor.RunAsync(
-                    async token => result = await shellExecutor.RunCommandDetailedAsync(
-                        request.Command,
-                        workingDirectory,
-                        token),
+                    async token => result = await RunSandboxedAsync(computer, request.Command,
+                        workingDirectory, token),
                     quotaPaths,
                     computer.Limits.MaxDiskMb,
                     linked.Token);
@@ -136,13 +148,13 @@ public sealed class NebulaComputerProcessSupervisor(
             }
             catch (OperationCanceledException)
             {
-                var timedOut = timeoutSource?.IsCancellationRequested == true
-                    && !cancellationToken.IsCancellationRequested;
+                var timedOut = timeoutSource.IsCancellationRequested &&
+                               !cancellationToken.IsCancellationRequested;
                 var state = timedOut
                     ? NebulaComputerProcessState.TimedOut
                     : NebulaComputerProcessState.Cancelled;
                 var message = timedOut
-                    ? $"O comando excedeu o timeout de {request.TimeoutSeconds}s e foi encerrado."
+                    ? $"O comando excedeu o timeout de {timeoutSeconds}s e foi encerrado."
                     : "O comando foi cancelado.";
                 return new NebulaComputerProcessResult(
                     processId,
@@ -196,6 +208,133 @@ public sealed class NebulaComputerProcessSupervisor(
             ? computer.Limits.MaxProcesses
             : 1;
         return new SemaphoreSlim(maxProcesses, maxProcesses);
+    }
+
+    private Task<ShellCommandResult> RunSandboxedAsync(
+        NebulaComputer computer,
+        string commandText,
+        string workingDirectory,
+        CancellationToken cancellationToken)
+    {
+        var environment = commandEnvironmentDetector.Detect(workingDirectory);
+        var shellKind = environment.Shell;
+        if (!isolatedSandbox.IsEligible(shellKind) || shellKind is not (ShellKind.Bash or ShellKind.Sh or ShellKind.PowerShell))
+        {
+            throw new InvalidOperationException($"No isolated command backend supports shell '{shellKind}'.");
+        }
+
+        var resolved = CreateShellCommand(shellKind, commandText, workingDirectory);
+        var mounts = BuildAllowedMounts(computer);
+        var workingMount = mounts
+            .Where(mount => PathContainment.IsUnder(workingDirectory, mount.Source))
+            .OrderByDescending(mount => mount.Source.Length)
+            .FirstOrDefault() ?? throw new UnauthorizedAccessException(
+                "The command working directory has no explicit computer mount.");
+        var relativeWorkingDirectory = Path.GetRelativePath(
+            workingMount.Source,
+            workingDirectory);
+        var containerWorkingDirectory = workingMount.ContainerPath.TrimEnd('/');
+        if (relativeWorkingDirectory != ".")
+        {
+            containerWorkingDirectory += "/" + relativeWorkingDirectory.Replace('\\', '/');
+        }
+
+        var options = new SandboxExecutionOptions(
+            mounts,
+            containerWorkingDirectory,
+            computer.Limits.MaxMemoryMb,
+            computer.Limits.MaxCpuPercent / 100d,
+            computer.Capabilities.NetworkEnabled,
+            computer.Limits.MaxDiskMb,
+            computer.Limits.MaxProcesses);
+        return isolatedSandbox.RunSandboxedAsync(
+            shellKind,
+            resolved,
+            workingDirectory,
+            options,
+            cancellationToken);
+    }
+
+    private static NebulaComputer NormalizeProfile(NebulaComputer computer)
+    {
+        var profileCapabilities = NebulaComputerCapabilities.For(computer.Profile);
+        var requestedCapabilities = computer.Capabilities;
+        var limits = computer.Limits;
+        var profileLimits = NebulaComputerLimits.DefaultFor(computer.Profile);
+        return computer with
+        {
+            Capabilities = new NebulaComputerCapabilities(
+                profileCapabilities.CanReadHostWorkspace && requestedCapabilities.CanReadHostWorkspace,
+                profileCapabilities.CanWriteHostWorkspace && requestedCapabilities.CanWriteHostWorkspace,
+                profileCapabilities.CanExecute && requestedCapabilities.CanExecute,
+                profileCapabilities.NetworkEnabled && requestedCapabilities.NetworkEnabled,
+                profileCapabilities.RequiresApproval || requestedCapabilities.RequiresApproval),
+            Limits = new NebulaComputerLimits(
+                Clamp(limits.MaxDiskMb, profileLimits.MaxDiskMb),
+                Clamp(limits.MaxMemoryMb, profileLimits.MaxMemoryMb),
+                Clamp(limits.MaxCpuPercent, profileLimits.MaxCpuPercent),
+                (int)Clamp(limits.MaxProcesses, profileLimits.MaxProcesses))
+        };
+    }
+
+    private static long Clamp(long requested, long profileMaximum) =>
+        profileMaximum <= 0
+            ? 0
+            : requested <= 0
+                ? profileMaximum
+                : Math.Min(requested, profileMaximum);
+
+    private static double Clamp(double requested, double profileMaximum) =>
+        profileMaximum <= 0
+            ? 0
+            : !double.IsFinite(requested) || requested <= 0
+                ? profileMaximum
+                : Math.Min(requested, profileMaximum);
+
+    private static IReadOnlyList<SandboxWorkspaceMount> BuildAllowedMounts(
+        NebulaComputer computer)
+    {
+        var mounts = new List<SandboxWorkspaceMount>
+        {
+            new(computer.HomeRoot, computer.HomeRoot, "/home/nebula")
+        };
+        if ((computer.Profile is NebulaComputerProfile.AuthorizedWorkspace or NebulaComputerProfile.ExternalOperation) &&
+            computer.Capabilities.CanReadHostWorkspace &&
+            !string.IsNullOrWhiteSpace(computer.HostWorkspaceRoot))
+        {
+            var hostWorkspace = Path.GetFullPath(computer.HostWorkspaceRoot);
+            if (!Directory.Exists(hostWorkspace))
+            {
+                throw new DirectoryNotFoundException("The authorized host workspace mount no longer exists.");
+            }
+
+            mounts.Add(new SandboxWorkspaceMount(
+                hostWorkspace,
+                hostWorkspace,
+                "/workspace",
+                ReadOnly: !computer.Capabilities.CanWriteHostWorkspace));
+        }
+
+        return mounts;
+    }
+
+    private static ResolvedCommand CreateShellCommand(
+        ShellKind shellKind,
+        string command,
+        string workingDirectory)
+    {
+        var escaped = command.Replace("\"", "\\\"", StringComparison.Ordinal);
+        return shellKind switch
+        {
+            ShellKind.Bash => new ResolvedCommand(
+                "/bin/bash", $"-c \"{escaped}\"", command, workingDirectory, []),
+            ShellKind.Sh => new ResolvedCommand(
+                "/bin/sh", $"-c \"{escaped}\"", command, workingDirectory, []),
+            ShellKind.PowerShell => new ResolvedCommand(
+                "pwsh", $"-NoProfile -NonInteractive -Command \"{escaped}\"",
+                command, workingDirectory, []),
+            _ => throw new InvalidOperationException($"Unsupported shell '{shellKind}'.")
+        };
     }
 
     private static string ResolveWorkingDirectory(

@@ -218,7 +218,7 @@ services.AddSingleton(_ => new NebulaRuntimeSettings
 services.AddSingleton<ILlamaClient>(_ => new LlamaClient());
 services.AddSingleton<IShellExecutor, ShellExecutor>();
 services.AddSingleton<ISandboxRuntimeLocator, SandboxRuntimeLocator>();
-services.AddScoped<ICommandSandbox>(provider =>
+services.AddSingleton<ICommandSandbox>(provider =>
 {
     var settings = provider.GetRequiredService<NebulaRuntimeSettings>();
     if (!string.IsNullOrWhiteSpace(settings.SandboxSidecarUrl))
@@ -385,7 +385,11 @@ services.AddScoped<INebulaCapabilityProvider, NebulaCoreCapabilityProvider>();
 services.AddScoped<INebulaCapabilityProvider, NebulaAgentCapabilityProvider>();
 services.AddScoped<INebulaCapabilityCatalog, NebulaCapabilityCatalog>();
 services.AddSingleton<INebulaComputerService, NebulaComputerService>();
-services.AddSingleton<INebulaComputerProcessSupervisor, NebulaComputerProcessSupervisor>();
+services.AddSingleton<INebulaComputerProcessSupervisor>(provider =>
+    new NebulaComputerProcessSupervisor(
+        provider.GetRequiredService<ICommandSandbox>() as IComputerAwareCommandSandbox
+            ?? throw new InvalidOperationException("Computer process execution requires a computer-aware sandbox."),
+        provider.GetRequiredService<IRuntimeCommandEnvironmentDetector>()));
 services.AddScoped<INebulaExperimentLabService, NebulaExperimentLabService>();
 services.AddScoped<INebulaSelfImprovementService, NebulaSelfImprovementService>();
 services.AddScoped<NebulaOperatorDataService>();
