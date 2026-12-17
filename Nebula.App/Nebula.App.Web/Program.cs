@@ -21,6 +21,7 @@ using Nebula.Agent.Logging;
 using Nebula.App.Shared.State;
 using Nebula.App.Web.Auth;
 using Nebula.App.Web.Components;
+using Nebula.App.Web.Health;
 using Nebula.App.Shared.Setup;
 using Nebula.Core.Agent;
 using Nebula.Core.Background;
@@ -69,6 +70,16 @@ builder.Logging.AddProvider(new RedactingLoggerProvider(logging =>
     logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
     logging.AddConsole();
 }));
+
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresReadinessHealthCheck>(
+        "postgres",
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(2))
+    .AddCheck<OllamaReadinessHealthCheck>(
+        "ollama",
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(2));
 
 var webAuthOptions = WebAuthOptions.FromConfiguration(
     builder.Configuration,
@@ -579,6 +590,7 @@ if (webAuthOptions.Enabled)
 }
 
 app.UseAntiforgery();
+app.MapNebulaHealthEndpoints();
 app.MapStaticAssets().AllowAnonymous();
 app.MapNebulaWebAuthEndpoints();
 

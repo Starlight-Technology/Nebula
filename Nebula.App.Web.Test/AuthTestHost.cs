@@ -7,9 +7,11 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 
 using Nebula.App.Web.Auth;
+using Nebula.App.Web.Health;
 
 namespace Nebula.App.Web.Test;
 
@@ -28,7 +30,9 @@ internal sealed class AuthTestHost : IAsyncDisposable
         };
     }
 
-    public static async Task<AuthTestHost> StartAsync(WebAuthOptions options)
+    public static async Task<AuthTestHost> StartAsync(
+        WebAuthOptions options,
+        HealthStatus readinessStatus = HealthStatus.Healthy)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -36,6 +40,12 @@ internal sealed class AuthTestHost : IAsyncDisposable
         builder.Services.AddSingleton(options);
         builder.Services.AddAntiforgery();
         builder.Services.AddNebulaWebAuth(options);
+        builder.Services.AddHealthChecks().AddCheck(
+            "postgres",
+            () => readinessStatus == HealthStatus.Healthy
+                ? HealthCheckResult.Healthy()
+                : HealthCheckResult.Unhealthy("Sensitive dependency diagnostic."),
+            tags: ["ready"]);
 
         var app = builder.Build();
 
@@ -47,6 +57,7 @@ internal sealed class AuthTestHost : IAsyncDisposable
 
         app.UseAntiforgery();
         app.MapNebulaWebAuthEndpoints();
+        app.MapNebulaHealthEndpoints();
 
         app.MapGet("/", () => "home");
         app.MapGet("/fallback", () => "fallback");

@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — health liveness/readiness para Web
+
+Web agora expõe `/health/live` (independente de dependências) e `/health/ready` (PostgreSQL `CanConnectAsync` + Ollama `/api/version`), com timeout de 2 s por check e respostas anônimas sanitizadas sem mensagens/exceções internas. Dois novos testes verificam acesso sem login, 503 quando uma dependência falha, liveness 200 e ausência de detalhes sensíveis. Suíte Web: 26 passaram, zero falhas/skips. Build integral da solução/Android: zero warnings e erros (38 s, incremental). Checks de Worker/pesquisa/stores/Habitat e healthcheck Compose continuam pendentes.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.

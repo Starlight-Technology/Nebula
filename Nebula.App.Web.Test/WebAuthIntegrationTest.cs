@@ -1,12 +1,48 @@
 using System.Net;
+using System.Text.Json;
 
 using Nebula.App.Web.Auth;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Nebula.App.Web.Test;
 
 public sealed class WebAuthIntegrationTest
 {
     private const string Token = "0123456789abcdef0123456789abcdef";
+
+    [Fact]
+    public async Task Health_endpoints_are_anonymous_and_readiness_reports_dependency_status()
+    {
+        await using var host = await AuthTestHost.StartAsync(EnabledOptions());
+
+        using var live = await host.SendAsync(HttpMethod.Get, "/health/live");
+        using var ready = await host.SendAsync(HttpMethod.Get, "/health/ready");
+        var payload = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.Equal("Healthy", payload.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            "Healthy",
+            payload.RootElement.GetProperty("checks").GetProperty("postgres").GetString());
+    }
+
+    [Fact]
+    public async Task Health_readiness_returns_service_unavailable_without_exposing_dependency_details()
+    {
+        await using var host = await AuthTestHost.StartAsync(
+            EnabledOptions(),
+            HealthStatus.Unhealthy);
+
+        using var live = await host.SendAsync(HttpMethod.Get, "/health/live");
+        using var ready = await host.SendAsync(HttpMethod.Get, "/health/ready");
+        var body = await ready.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        Assert.Contains("Unhealthy", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sensitive dependency diagnostic", body, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task UnauthenticatedApiReturns401()
