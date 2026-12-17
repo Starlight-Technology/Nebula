@@ -2,11 +2,11 @@
 
 ## Última atualização
 
-Web liveness/readiness implementados. `/health/live` não depende de serviços; `/health/ready` confere PostgreSQL e Ollama, 2 s cada, saída anônima e sem exceções. Testes Web passaram (26); build integral incluindo Android passou sem warnings/erros. Próxima tarefa de health: avaliar healthcheck Compose sem adicionar ferramenta desnecessária à imagem, depois instrumentar worker/autonomia com estados observáveis e incluir checks de pesquisa/Habitat com política para dependências opcionais.
+Web liveness/readiness implementados. `/health/live` não depende de serviços; `/health/ready` confere AgentRunBackgroundService (1 s), PostgreSQL e Ollama (2 s), saída anônima e sem exceções. Testes Web passaram (27); build integral incluindo Android passou sem warnings/erros. Próxima tarefa de health: avaliar healthcheck Compose sem adicionar ferramenta desnecessária à imagem, depois instrumentar o worker de autonomia e incluir checks de pesquisa/Habitat com política para dependências opcionais.
 
 Parsing do CLI extraído para `AgentRunBenchmarkSelectionParser`; 8 testes passaram para input válido, desconhecido, inválido, GUID vazio, duplicata de run/case e lote vazio. Build CLI passou sem warnings/errors; smoke check rejeitou case desconhecido antes de conectar a PostgreSQL. A validação ponta a ponta do caminho válido já foi concluída na etapa anterior.
 
-CI configurado para iniciar PostgreSQL 15 no job, preparar `mcr.microsoft.com/dotnet/sdk:10.0` e executar Agent, Autonomy, App, Web e Habitat. PyYAML confirmou os cinco steps, o serviço DB e os opt-ins. Suítes locais atuais passaram: Agent 1.029, Autonomy 70, App 54, Web 26, Habitat 16 (1.195 total, zero falhas/skips); Web inclui dois testes de health adicionados nesta etapa. A validação GitHub Actions depende de um push autorizado e ainda não foi observada; não fazer push sem autorização.
+CI configurado para iniciar PostgreSQL 15 no job, preparar `mcr.microsoft.com/dotnet/sdk:10.0` e executar Agent, Autonomy, App, Web e Habitat. PyYAML confirmou os cinco steps, o serviço DB e os opt-ins. Suítes locais atuais passaram: Agent 1.029, Autonomy 70, App 54, Web 27, Habitat 16 (1.196 total, zero falhas/skips); Web inclui os testes de health endpoints/worker. A validação GitHub Actions depende de um push autorizado e ainda não foi observada; não fazer push sem autorização.
 
 Build `Nebula.slnx` com Android também passou após as alterações: 0 erros, 4 avisos CS8981 existentes em migrations, 44 s.
 

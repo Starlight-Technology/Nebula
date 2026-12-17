@@ -2,7 +2,9 @@
 
 ## 2026-12-16 — health liveness/readiness para Web
 
-Web agora expõe `/health/live` (independente de dependências) e `/health/ready` (PostgreSQL `CanConnectAsync` + Ollama `/api/version`), com timeout de 2 s por check e respostas anônimas sanitizadas sem mensagens/exceções internas. Dois novos testes verificam acesso sem login, 503 quando uma dependência falha, liveness 200 e ausência de detalhes sensíveis. Suíte Web: 26 passaram, zero falhas/skips. Build integral da solução/Android: zero warnings e erros (38 s, incremental). Checks de Worker/pesquisa/stores/Habitat e healthcheck Compose continuam pendentes.
+Web agora expõe `/health/live` (independente de dependências) e `/health/ready` (PostgreSQL `CanConnectAsync` + Ollama `/api/version`), com timeout de 2 s por check e respostas anônimas sanitizadas sem mensagens/exceções internas. Dois testes verificam acesso sem login, 503 quando uma dependência falha, liveness 200 e ausência de detalhes sensíveis. Suíte Web: 26 passaram, zero falhas/skips. Build integral da solução/Android: zero warnings e erros (38 s, incremental). Checks de Worker de autonomia/pesquisa/stores/Habitat e healthcheck Compose continuam pendentes.
+
+Readiness também verifica `AgentRunBackgroundService.ExecuteTask` (1 s), distinguindo worker ativo de não iniciado/parado/falhado. Um novo teste inicia e encerra o worker para verificar ambas as transições. Suíte Web completa: 27 passaram, zero falhas/skips; build integral/Android: zero warnings/erros (37 s).
 
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
@@ -10,7 +12,7 @@ Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionP
 
 ## 2026-12-16 — CI configurado para integrações Agent
 
-`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. As suítes locais passaram: Agent 1.029, Autonomy 70, App 54, Web 26, Habitat 16; 1.195 no total, zero falhas/skips. Os dois testes Web adicionais cobrem os novos health endpoints. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
+`.github/workflows/ci.yml` agora cria PostgreSQL 15 com health check no job, puxa a imagem SDK .NET 10 e executa Agent com PostgreSQL + supervisor-container, Autonomy com PostgreSQL e também App, Web e Habitat. Credenciais ficam no serviço descartável do job. PyYAML validou o arquivo, os cinco steps de teste e as variáveis de integração. As suítes locais passaram: Agent 1.029, Autonomy 70, App 54, Web 27, Habitat 16; 1.196 no total, zero falhas/skips. Os testes Web incluem liveness/readiness e transições do worker Agent. O workflow hosted ainda não foi executado nesta sessão, portanto o primeiro resultado Actions permanece pendente.
 
 Build integral posterior da solução e Android passou em 44 s com zero erros e quatro avisos CS8981 já existentes nos tipos lowercase de migrations PostgreSQL.
 

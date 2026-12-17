@@ -79,7 +79,11 @@ builder.Services.AddHealthChecks()
     .AddCheck<OllamaReadinessHealthCheck>(
         "ollama",
         tags: ["ready"],
-        timeout: TimeSpan.FromSeconds(2));
+        timeout: TimeSpan.FromSeconds(2))
+    .AddCheck<AgentRunWorkerHealthCheck>(
+        "agent-worker",
+        tags: ["ready"],
+        timeout: TimeSpan.FromSeconds(1));
 
 var webAuthOptions = WebAuthOptions.FromConfiguration(
     builder.Configuration,

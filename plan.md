@@ -325,7 +325,7 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 - [ ] Criar suite de benchmark para continuidade, recuperacao de memoria, qualidade de iniciativa, pesquisa, seguranca, custo e satisfacao do operador.
 - [ ] Medir falsos positivos/negativos de iniciativa, tarefas uteis por hora, taxa de conclusao, custo de recursos, interrupcoes, notificacoes descartadas e incidentes de policy.
 - [ ] Criar painel de "vida operacional": presenca, atividade, objetivos, memoria recente, curiosidades, recursos consumidos, fila, bloqueios e ultima sincronizacao.
-- [~] Implementar health checks graduais: Web oferece liveness e readiness para PostgreSQL/Ollama com timeouts e resposta sanitizada; Nebula.Sandbox e Nebula.Telemetry já têm `/health`. Checks de Worker, pesquisa, stores individuais e Habitat, mais healthcheck Compose e degradação parcial, seguem pendentes.
+- [~] Implementar health checks graduais: Web oferece liveness e readiness para AgentRunBackgroundService, PostgreSQL e Ollama com timeouts e resposta sanitizada; Nebula.Sandbox e Nebula.Telemetry já têm `/health`. Worker de autonomia, pesquisa, stores individuais e Habitat, mais healthcheck Compose e degradação parcial, seguem pendentes.
 - [ ] Criar backup/restore testado para identidade, memoria, objetivos, eventos e configuracoes, com exportacao legivel e migracao de schema.
 - [ ] Criar modo de manutencao, atualizacao segura, rollback e migracao sem perda de memoria.
 - [ ] Criar E2E cobrindo o percurso completo: usuario delega objetivo, Nebula persiste, trabalha em background, registra experiencias, pausa por aprovacao, retoma, atualiza Habitat e entrega relatorio com evidencias.

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
+using Nebula.Agent.Infrastructure.Execution;
 using Nebula.Llama.Client;
 using Nebula.Postgres.Context;
 
@@ -80,5 +81,19 @@ public sealed class OllamaReadinessHealthCheck(ILlamaClient llamaClient) : IHeal
         {
             return HealthCheckResult.Unhealthy("Ollama is not reachable.");
         }
+    }
+}
+
+public sealed class AgentRunWorkerHealthCheck(AgentRunBackgroundService worker) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var task = worker.ExecuteTask;
+        return Task.FromResult(task is { IsCompleted: false }
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Unhealthy("Agent run worker is not running."));
     }
 }
