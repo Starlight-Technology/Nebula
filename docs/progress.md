@@ -16,6 +16,8 @@ A mesma fixture agora exercita o template `dotnet-api`: gera os arquivos, restau
 
 O template `python-script` também ganhou validação real com `python3 -m py_compile` e confirmação do `.pyc` no workspace temporário. Focal passou; suíte Agent passou com 1.031 testes e 8 integrações ignoradas. Python vem da imagem Toolbox e nenhum pacote foi instalado no projeto gerado.
 
+O template `python-package` ganhou smoke test sem dependências externas: importa `package.core` a partir de `src` e valida `greet("Nebula")`. Passou; suíte Agent: 1.032 aprovados, 8 integrações ignoradas. `pytest` não está instalado no Toolbox, então o runner pytest gerado ainda não foi executado.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.

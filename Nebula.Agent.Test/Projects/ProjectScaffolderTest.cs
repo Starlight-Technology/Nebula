@@ -57,6 +57,20 @@ public sealed class ProjectScaffolderTest
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    public async Task scaffolded_python_package_must_import_and_run_its_core_function()
+    {
+        using var project = new TempTestProject();
+
+        var scaffold = await project.ScaffoldAsync("python-package");
+        Assert.True(scaffold.Success, scaffold.Error);
+
+        var smoke = await project.RunPythonPackageSmokeAsync();
+
+        Assert.True(smoke.ExitCode == 0, smoke.Output);
+    }
+
+    [Fact]
     public async Task scaffold_async_must_create_all_template_files()
     {
         using var workspace = new TempTestWorkspace();

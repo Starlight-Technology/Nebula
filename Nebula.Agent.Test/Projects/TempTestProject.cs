@@ -82,6 +82,18 @@ internal sealed class TempTestProject : IDisposable
             cancellationToken);
     }
 
+    public async Task<(int ExitCode, string Output)> RunPythonPackageSmokeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await RunProcessAsync(
+            "python3",
+            [
+                "-c",
+                "import sys; sys.path.insert(0, 'src'); from package.core import greet; assert greet('Nebula') == 'Hello, Nebula!'"
+            ],
+            cancellationToken);
+    }
+
     private async Task<(int ExitCode, string Output)> RunDotNetAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken) =>
