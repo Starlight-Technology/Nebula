@@ -1,5 +1,9 @@
 # Progresso em 2026-12-15
 
+## 2026-12-16 — workspace temporário para fixtures
+
+`AgentRunBenchmarkWorkspace.CreateAsync` materializa até 32 fixtures/512 KiB num diretório aleatório novo sob raiz temporária existente. Rejeita caminhos absolutos, traversal Unix/Windows, duplicatas e payload excessivo. O handle `IAsyncDisposable` apaga apenas se o caminho ainda resolver exatamente para o diretório isolado criado; substituição por symlink/caminho diferente bloqueia a limpeza ao invés de deletar um destino alheio. Não executa build, processo ou tarefa Agent. Cinco casos verificam materialização/remoção e rejeições de caminhos. Testes focados: 14 passaram. Build completo da solução incluindo Android passou com zero avisos/erros. Com PostgreSQL 15 passaram Agent 1.025, Autonomy 70, App 54, Web 24 e Habitat 16, total 1.189, sem falhas/skips.
+
 ## 2026-12-16 — corpus inicial e evidência de artefatos
 
 `AgentRunBenchmarkCorpus` agora define três casos locais versionados: ler marcador, criar/verificar saída e construir/executar um app .NET sem dependências externas. As fixtures são descritas; o corpus não escreve no workspace nem dispara runs. `RequiredArtifactPaths` confere caminhos relativos com evidência de artefato do mesmo run e do mesmo workspace; rejeita caminho absoluto, traversal com `/` ou `\\` e drive Windows. Termos de comando só passam com etapa TerminalCommand bem-sucedida e exit code zero. Checklist exige inspeção humana do conteúdo integral/efeitos colaterais. A checagem identificou que `AgentActionSession` associava artefatos ao RequestId, não ao RunId persistido quando ambos diferem; agora usa `Request.RunId ?? Request.RequestId`, com regressão no patch multi-arquivo. Build completo da solução e Android passou sem avisos/erros; PostgreSQL 15: Agent 1.020, Autonomy 70, App 54, Web 24 e Habitat 16, total 1.184, sem falhas/skips.
