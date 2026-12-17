@@ -8,6 +8,10 @@ Readiness também verifica `AgentRunBackgroundService.ExecuteTask` (1 s), distin
 
 O Compose agora consulta `/health/ready` do `nebula-web` via Bash já presente na imagem ASP.NET, sem instalar utilitários adicionais. Configuração: intervalo 30 s, timeout 5 s, três tentativas e período inicial de 180 s. `bash -n` no Toolbox validou a sintaxe do comando e PyYAML extraído temporariamente dentro do Toolbox validou a estrutura completa do arquivo e do healthcheck. `docker compose config` ainda não foi executado porque o plugin Compose não está instalado no ambiente local.
 
+## 2026-12-16 — fixture e compilação real de projeto gerado
+
+Adicionado `TempTestProject`, que usa o scaffolder de produção para criar o template `dotnet-console` em workspace descartável e compila o aplicativo gerado com `dotnet build`, timeout de 2 minutos, captura de saída e encerramento da árvore de processos em cancelamento/timeout. O teste prova a presença do assembly compilado e não depende do idioma da saída do SDK. Execução focada passou (1/1); suíte Agent passou com 1.029 testes, 8 integrações ignoradas por não haver configuração PostgreSQL/runtime de container nesta execução. Na primeira tentativa o teste revelou que a saída localizada do SDK não deve ser comparada a texto em inglês; a asserção foi trocada por código de saída e arquivo produzido.
+
 ## 2026-12-16 — parsing testável para seleção de benchmarks
 
 Seleções `case-id=run-guid` foram extraídas para `AgentRunBenchmarkSelectionParser`, que agora rejeita case desconhecido, GUID vazio/inválido, run duplicado, definição de case duplicada e lote vazio antes de qualquer acesso ao PostgreSQL. Oito testes focados passaram; CLI compilou com zero warnings/errors e smoke check de case desconhecido retornou exit 2 sem conectar ao banco.

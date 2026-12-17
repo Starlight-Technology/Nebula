@@ -6,6 +6,23 @@ namespace Nebula.Agent.Test.Projects;
 public sealed class ProjectScaffolderTest
 {
     [Fact]
+    [Trait("Category", "Integration")]
+    public async Task scaffolded_dotnet_console_project_must_compile()
+    {
+        using var project = new TempTestProject();
+
+        var scaffold = await project.ScaffoldDotNetConsoleAsync();
+        Assert.True(scaffold.Success, scaffold.Error);
+
+        var build = await project.BuildApplicationAsync();
+
+        Assert.True(build.ExitCode == 0, build.Output);
+        Assert.True(
+            File.Exists(Path.Combine(project.Path, "src", "App", "bin", "Debug", "net10.0", "App.dll")),
+            build.Output);
+    }
+
+    [Fact]
     public async Task scaffold_async_must_create_all_template_files()
     {
         using var workspace = new TempTestWorkspace();
