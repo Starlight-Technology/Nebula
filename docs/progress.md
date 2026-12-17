@@ -6,6 +6,8 @@ Adicionado teste de integração opt-in que executa escrita/leitura real atravé
 
 A suíte Agent completa após a inclusão passou com 1.020 testes e 8 ignorados pelas condições opt-in de PostgreSQL e container sandbox. Sem falhas; duração 9 s.
 
+Validação combinada seguinte: suíte Agent com PostgreSQL 15 descartável novo e teste de container habilitado no mesmo processo; 1.029 passaram, zero falhas e zero ignorados, duração 10 s. PostgreSQL foi iniciado via API Podman rootless, porta aleatória restrita a `127.0.0.1`, limite de 1 GiB/1 CPU; Docker CLI foi extraído temporariamente do pacote Fedora e conectado ao mesmo socket para o teste de supervisor. Banco, container, pacote extraído e credencial aleatória foram descartados ao final.
+
 ## 2026-12-16 — avaliação determinística acessível no CLI
 
 O CLI agora lista os três casos locais em JSON (`--list-agent-benchmarks`) e avalia somente os runs indicados (`--evaluate-agent-benchmark <workspace> <case-id>=<run-guid>`). IDs/cases são validados antes da conexão ao banco; a avaliação existente restringe modo Agent e workspace, salva relatório versionado e retorna exit code 1 quando critérios determinísticos falham, sem invocar LLM ou iniciar tarefa. Build de `Nebula.Cli` passou com zero warnings/errors. Smoke checks no Toolbox confirmaram listagem dos três casos e exit 2 para case desconhecido. Cobertura: casos inválidos foram exercitados via processo CLI; caminho válido depende de PostgreSQL com AgentRuns apropriados.
