@@ -1,12 +1,20 @@
 # Progresso em 2026-12-18
 
+## 2026-12-18 — histórico recente de benchmarks
+
+`IAgentRunBenchmarkSuiteService.ListRecentAsync` devolve resumos compactos das suítes persistidas, do mais novo para o mais antigo, sem manter as listas completas de resultados. O padrão é 10 itens e o máximo aceito é 50; cada arquivo continua sujeito a `PathContainment`, ao limite de 256 suítes e 16 MiB, à validação completa de `ValidateSuiteReport` e ao desempate por `(CreatedAt, Id)`. Contagem fora de 1..50 falha antes de ler arquivos.
+
+A página `/benchmarks` agora carrega até oito suítes recentes, marca a atual e compara os totais com a suíte anterior: taxa de aprovação e qualidade em pontos percentuais, runs, duração média, retries e revisão humana. O histórico é apenas de métricas agregadas; não transforma a suíte em prova de qualidade semântica.
+
+Validação: 13 testes focados de avaliador/serviço e 3 testes bUnit passaram; Agent 1.057 aprovados e 8 integrações opt-in ignoradas, App 57 e Web 27 aprovados; build completo incluindo Android com 0 avisos/erros em 37,80 s. PostgreSQL e validação em navegador não foram repetidos porque a persistência não mudou ou exigiriam host Web ativo. Ainda faltam comparação histórica por caso/modelo, dimensões operacionais amplas e execução automática de benchmarks.
+
 ## 2026-12-18 — dashboard de benchmarks sobre a suíte persistida
 
 `IAgentRunBenchmarkSuiteService.GetLatestAsync` lê `.nebula/benchmarks/agent-suites` com `PathContainment`, limite de 256 arquivos e 16 MiB por arquivo, valida cada suíte com `AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport` (schema, IDs únicos, resultados, métricas recalculadas por caso/modelo e totais) e escolhe a mais recente por `(CreatedAt, Id)`. Conteúdo JSON inválido, suíte adulterada, symlink para fora do workspace e excesso de arquivos/tamanho falham fechado.
 
 A página compartilhada `/benchmarks` (nova entrada na navegação principal) exibe a última suíte com totais, cards por caso e por modelo, falhas e itens de checklist humana, além de permitir gerar uma suíte via `SummarizeAsync`. Os testes de página cobrem a leitura da suíte e a geração quando não há suíte persistida; o avaliador/serviço ganharam testes para seleção da mais recente, suíte ausente, JSON inválido, métricas adulteradas, IDs duplicados e symlink externo.
 
-Validação: 12 testes focados de avaliador/serviço e 2 testes bUnit passaram; Agent 1.056 aprovados e 8 integrações opt-in ignoradas, App 56 e Web 27 aprovados; build completo incluindo Android com 0 avisos/erros em 39,60 s. PostgreSQL e validação em navegador não foram repetidos porque a persistência não mudou ou exigiriam host Web ativo. Ainda faltam dimensões operacionais amplas e comparação histórica no dashboard.
+Validação: 12 testes focados de avaliador/serviço e 2 testes bUnit passaram; Agent 1.056 aprovados e 8 integrações opt-in ignoradas, App 56 e Web 27 aprovados; build completo incluindo Android com 0 avisos/erros em 39,60 s. PostgreSQL e validação em navegador não foram repetidos porque a persistência não mudou ou exigiriam host Web ativo. Ainda faltam dimensões operacionais amplas e comparação por caso/modelo no histórico.
 
 ## 2026-12-18 — agregação determinística de relatórios de benchmark
 

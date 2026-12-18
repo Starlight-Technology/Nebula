@@ -171,6 +171,75 @@
             </div>
         </CoronaCard>
 
+        <h3>Historico recente</h3>
+        @if (history.Count == 0)
+        {
+            <p>Nenhuma suite no historico.</p>
+        }
+        else
+        {
+            @if (previousSuite is not null)
+            {
+                <CoronaCard Class="nebula-doctor-card">
+                    <div class="nebula-doctor-card__header">
+                        <div>
+                            <p class="nebula-kicker">Comparacao com a suite anterior</p>
+                            <h3>@previousSuite.Id.ToString()[..8] &rarr; @suite.Id.ToString()[..8]</h3>
+                        </div>
+                        <CoronaBadge Content="@(suite.Metrics.PassRate >= previousSuite.Metrics.PassRate ? "Melhorou" : "Piorou")"
+                                     Variant="CoronaBadgeVariant.Soft"
+                                     Color="@(suite.Metrics.PassRate >= previousSuite.Metrics.PassRate ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                    </div>
+                    <div class="nebula-status-list nebula-status-list--grid">
+                        <div class="nebula-status-row">
+                            <span>Taxa de aprovacao</span>
+                            <strong>@FormatSignedPoints(suite.Metrics.PassRate - previousSuite.Metrics.PassRate)</strong>
+                        </div>
+                        <div class="nebula-status-row">
+                            <span>Qualidade media</span>
+                            <strong>@FormatSignedPoints(suite.Metrics.AverageQualityScore - previousSuite.Metrics.AverageQualityScore)</strong>
+                        </div>
+                        <div class="nebula-status-row">
+                            <span>Runs avaliados</span>
+                            <strong>@FormatSignedNumber(suite.Metrics.TotalRuns - previousSuite.Metrics.TotalRuns, " run(s)")</strong>
+                        </div>
+                        <div class="nebula-status-row">
+                            <span>Duracao media</span>
+                            <strong>@FormatDurationDelta(suite.Metrics.AverageDuration, previousSuite.Metrics.AverageDuration)</strong>
+                        </div>
+                        <div class="nebula-status-row">
+                            <span>Retries medios</span>
+                            <strong>@FormatSignedNumber(suite.Metrics.AverageRetryCount - previousSuite.Metrics.AverageRetryCount, "")</strong>
+                        </div>
+                        <div class="nebula-status-row">
+                            <span>Revisao humana</span>
+                            <strong>@FormatSignedNumber(suite.Metrics.RequiresHumanReviewCount - previousSuite.Metrics.RequiresHumanReviewCount, "")</strong>
+                        </div>
+                    </div>
+                </CoronaCard>
+            }
+            <div class="nebula-runs-list">
+                @foreach (var entry in history)
+                {
+                    <CoronaCard Class="nebula-runs-card">
+                        <div class="nebula-runs-card__top">
+                            <div>
+                                <h3>Suite @entry.Id.ToString()[..8]</h3>
+                                <p>@entry.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm") · @entry.SourceReportCount relatorio(s) fonte</p>
+                            </div>
+                            @if (entry.Id == suite.Id)
+                            {
+                                <CoronaBadge Content="Atual"
+                                             Variant="CoronaBadgeVariant.Outlined"
+                                             Color="CoronaColorSemantic.Primary" />
+                            }
+                        </div>
+                        <p><small>@entry.Metrics.TotalRuns run(s) · @FormatPercent(entry.Metrics.PassRate) aprovacao · @FormatPercent(entry.Metrics.AverageQualityScore) qualidade · @FormatNumber(entry.Metrics.AverageActionCount) acao(oes) · @FormatDuration(entry.Metrics.AverageDuration)</small></p>
+                    </CoronaCard>
+                }
+            </div>
+        }
+
         <h3>Por caso</h3>
         @if (suite.Cases.Count == 0)
         {
@@ -336,12 +405,16 @@
 @code {
     private const int MaximumDisplayedProblems = 50;
     private AgentRunBenchmarkSuiteReport? suite;
+    private IReadOnlyList<AgentRunBenchmarkSuiteHistoryEntry> history = [];
     private bool isLoading = true;
     private bool busy;
     private string? error;
     private string? feedback;
 
     private string WorkspaceRoot => WorkspaceState.ResolvedWorkspace.Root;
+
+    private AgentRunBenchmarkSuiteHistoryEntry? previousSuite =>
+        history.Count > 1 ? history[1] : null;
 
     private IReadOnlyList<AgentRunBenchmarkResult> problemResults => suite is null
         ? []
@@ -365,6 +438,9 @@
         try
         {
             suite = await SuiteService.GetLatestAsync(WorkspaceRoot);
+            history = suite is null
+                ? []
+                : await SuiteService.ListRecentAsync(WorkspaceRoot, 8);
         }
         catch (Exception exception) when (exception is ArgumentException
             or IOException
@@ -392,6 +468,7 @@
         try
         {
             suite = await SuiteService.SummarizeAsync(WorkspaceRoot);
+            history = await SuiteService.ListRecentAsync(WorkspaceRoot, 8);
             feedback = "Suite agregada e persistida com sucesso.";
         }
         catch (Exception exception) when (exception is ArgumentException
@@ -412,6 +489,25 @@
 
     private static string FormatNumber(double value) =>
         value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string FormatSignedPoints(double delta) =>
+        $"{FormatSigned(delta * 100d)} p.p.";
+
+    private static string FormatSignedNumber(double delta, string suffix) =>
+        $"{FormatSigned(delta)}{suffix}";
+
+    private static string FormatSigned(double value) =>
+        value.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture);
+
+    private static string FormatDurationDelta(TimeSpan? current, TimeSpan? previous)
+    {
+        if (current is null || previous is null)
+        {
+            return "n/d";
+        }
+
+        return $"{FormatSigned((current.Value - previous.Value).TotalSeconds)} s";
+    }
 
     private static string FormatDuration(TimeSpan? duration)
     {

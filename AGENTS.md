@@ -159,6 +159,17 @@ integration and live browser validation were not rerun because those paths were 
 or need a running web host. Broader operational dimensions and historical comparison
 remain pending.
 
+2026-12-18 benchmark history validation: `IAgentRunBenchmarkSuiteService.ListRecentAsync`
+returns bounded, validated suite summaries newest-first (default 10, maximum 50) without
+retaining full result lists. It reuses the same `PathContainment`, 256-file and 16 MiB
+checks as `GetLatestAsync`, validates every suite and sorts ties by `(CreatedAt, Id)`.
+The `/benchmarks` page now shows up to eight recent suites and compares the latest totals
+with the previous suite (pass rate, quality, runs, duration, retries and human review).
+Thirteen focused evaluator/service tests and three bUnit page tests passed. Agent passed
+1,057 and skipped 8 opt-in integration tests; App passed 57 and Web 27. Full solution
+including Android built with 0 warnings and 0 errors (37.80 s). Per-case/model history,
+broader operational dimensions and live browser validation remain pending.
+
 2026-12-18 list completion and API 404 validation: a prompt-only rule asking the
 planner to complete after a successful command did not stop `qwen2.5-coder:3b`
 from repeating `ls`; the CLI still failed after `NEBULA_MAX_ACTION_RETRIES=2`.

@@ -278,6 +278,57 @@ public sealed class AgentRunBenchmarkSuiteServiceTest
         }
     }
 
+    [Fact]
+    public async Task list_recent_async_must_order_newest_first_bound_results_and_validate_count()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var started = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var service = new AgentRunBenchmarkSuiteService();
+            Assert.Empty(await service.ListRecentAsync(root));
+
+            var source = Report(
+                Guid.NewGuid(),
+                started,
+                Result("read-marker-v1", Guid.NewGuid(), "local", true, true, 1,
+                    1, 0, 0, 0, TimeSpan.FromSeconds(1), [], []));
+            var older = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.Parse("00000000-0000-0000-0000-000000000041"),
+                started.AddMinutes(1));
+            var tiedOlder = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.Parse("00000000-0000-0000-0000-000000000042"),
+                started.AddMinutes(3));
+            var tiedNewer = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.Parse("00000000-0000-0000-0000-000000000043"),
+                started.AddMinutes(3));
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            Directory.CreateDirectory(suiteDirectory);
+            foreach (var suite in new[] { tiedNewer, older, tiedOlder })
+            {
+                await File.WriteAllTextAsync(
+                    Path.Combine(suiteDirectory, $"{suite.Id:N}.json"),
+                    JsonSerializer.Serialize(suite));
+            }
+
+            var recent = await service.ListRecentAsync(root, 2);
+
+            Assert.Equal(new[] { tiedNewer.Id, tiedOlder.Id }, recent.Select(item => item.Id));
+            Assert.All(recent, item => Assert.Equal(1, item.Metrics.PassedRuns));
+            Assert.Equal(3, (await service.ListRecentAsync(root)).Count);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => service.ListRecentAsync(root, 0));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => service.ListRecentAsync(
+                    root, AgentRunBenchmarkSuiteService.MaximumHistoryCount + 1));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string CreateWorkspace()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nebula-benchmark-suite-{Guid.NewGuid():N}");

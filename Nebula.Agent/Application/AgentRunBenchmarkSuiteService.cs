@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 using Nebula.Core.Learning;
@@ -10,6 +11,8 @@ public sealed class AgentRunBenchmarkSuiteService(TimeProvider? timeProvider = n
 {
     public const long MaximumReportBytes = 16 * 1024 * 1024;
     public const int MaximumPersistedSuites = 256;
+    public const int DefaultHistoryCount = 10;
+    public const int MaximumHistoryCount = 50;
 
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
@@ -117,17 +120,72 @@ public sealed class AgentRunBenchmarkSuiteService(TimeProvider? timeProvider = n
         string workspaceRoot,
         CancellationToken cancellationToken = default)
     {
+        var normalizedRoot = ValidateWorkspaceRoot(workspaceRoot);
+        AgentRunBenchmarkSuiteReport? latest = null;
+        await foreach (var report in ReadPersistedSuitesAsync(normalizedRoot, cancellationToken))
+        {
+            if (latest is null ||
+                report.CreatedAt > latest.CreatedAt ||
+                report.CreatedAt == latest.CreatedAt && report.Id > latest.Id)
+            {
+                latest = report;
+            }
+        }
+
+        return latest;
+    }
+
+    public async Task<IReadOnlyList<AgentRunBenchmarkSuiteHistoryEntry>> ListRecentAsync(
+        string workspaceRoot,
+        int maximumCount = DefaultHistoryCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (maximumCount is < 1 or > MaximumHistoryCount)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maximumCount),
+                $"History count must be between 1 and {MaximumHistoryCount}.");
+        }
+
+        var normalizedRoot = ValidateWorkspaceRoot(workspaceRoot);
+        var recent = new List<AgentRunBenchmarkSuiteHistoryEntry>();
+        await foreach (var report in ReadPersistedSuitesAsync(normalizedRoot, cancellationToken))
+        {
+            recent.Add(new AgentRunBenchmarkSuiteHistoryEntry(
+                report.Id,
+                report.CreatedAt,
+                report.SourceReportCount,
+                report.DuplicateEvaluationCount,
+                report.Metrics));
+            recent.Sort(CompareHistoryDescending);
+            if (recent.Count > maximumCount)
+            {
+                recent.RemoveAt(recent.Count - 1);
+            }
+        }
+
+        return recent;
+    }
+
+    private static string ValidateWorkspaceRoot(string workspaceRoot)
+    {
         if (string.IsNullOrWhiteSpace(workspaceRoot) || !Directory.Exists(workspaceRoot))
         {
             throw new ArgumentException("Workspace root does not exist.", nameof(workspaceRoot));
         }
 
-        var normalizedRoot = Path.GetFullPath(workspaceRoot);
+        return Path.GetFullPath(workspaceRoot);
+    }
+
+    private static async IAsyncEnumerable<AgentRunBenchmarkSuiteReport> ReadPersistedSuitesAsync(
+        string normalizedRoot,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         var suiteDirectory = Path.Combine(
             normalizedRoot, ".nebula", "benchmarks", "agent-suites");
         if (!Directory.Exists(suiteDirectory))
         {
-            return null;
+            yield break;
         }
 
         if (!PathContainment.IsUnder(suiteDirectory, normalizedRoot))
@@ -146,7 +204,6 @@ public sealed class AgentRunBenchmarkSuiteService(TimeProvider? timeProvider = n
                 $"At most {MaximumPersistedSuites} persisted benchmark suite reports may be inspected.");
         }
 
-        AgentRunBenchmarkSuiteReport? latest = null;
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -192,15 +249,16 @@ public sealed class AgentRunBenchmarkSuiteService(TimeProvider? timeProvider = n
                     exception);
             }
 
-            if (latest is null ||
-                report.CreatedAt > latest.CreatedAt ||
-                report.CreatedAt == latest.CreatedAt && report.Id > latest.Id)
-            {
-                latest = report;
-            }
+            yield return report;
         }
+    }
 
-        return latest;
+    private static int CompareHistoryDescending(
+        AgentRunBenchmarkSuiteHistoryEntry left,
+        AgentRunBenchmarkSuiteHistoryEntry right)
+    {
+        var created = right.CreatedAt.CompareTo(left.CreatedAt);
+        return created != 0 ? created : right.Id.CompareTo(left.Id);
     }
 
     private static async Task PersistAsync(

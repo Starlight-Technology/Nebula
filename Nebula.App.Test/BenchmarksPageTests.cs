@@ -78,6 +78,59 @@ public sealed class BenchmarksPageTests : HomePageTestContext
             Times.Once);
     }
 
+    [Fact]
+    public void benchmarks_page_compares_latest_suite_with_previous_history_entry()
+    {
+        var suiteService = RegisterPage(out var suite);
+        var previous = new AgentRunBenchmarkSuiteHistoryEntry(
+            Guid.Parse("00000099-0000-0000-0000-000000000099"),
+            suite.CreatedAt.AddHours(-1),
+            2,
+            1,
+            suite.Metrics with
+            {
+                PassedRuns = suite.Metrics.TotalRuns,
+                PassRate = 1,
+                AverageQualityScore = 1,
+                AverageRetryCount = 1,
+                AverageDuration = TimeSpan.FromMinutes(2)
+            });
+        var current = new AgentRunBenchmarkSuiteHistoryEntry(
+            suite.Id,
+            suite.CreatedAt,
+            suite.SourceReportCount,
+            suite.DuplicateEvaluationCount,
+            suite.Metrics);
+        suiteService
+            .Setup(service => service.GetLatestAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(suite);
+        suiteService
+            .Setup(service => service.ListRecentAsync(
+                It.IsAny<string>(),
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([current, previous]);
+
+        var component = Render<Benchmarks>();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Comparacao com a suite anterior", component.Markup);
+            Assert.Contains("-50 p.p.", component.Markup);
+            Assert.Contains("-90 s", component.Markup);
+            Assert.Contains("Suite 00000099", component.Markup);
+            Assert.Contains("00000099", component.Markup);
+        });
+        suiteService.Verify(
+            service => service.ListRecentAsync(
+                It.IsAny<string>(),
+                8,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     private Mock<IAgentRunBenchmarkSuiteService> RegisterPage(
         out AgentRunBenchmarkSuiteReport suite)
     {
@@ -116,6 +169,12 @@ public sealed class BenchmarksPageTests : HomePageTestContext
             [report], Guid.NewGuid(), started.AddMinutes(1));
 
         var suiteService = new Mock<IAgentRunBenchmarkSuiteService>();
+        suiteService
+            .Setup(service => service.ListRecentAsync(
+                It.IsAny<string>(),
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         Services.AddSingleton(suiteService.Object);
         return suiteService;
     }

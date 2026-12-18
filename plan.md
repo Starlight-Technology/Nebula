@@ -200,11 +200,11 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 - [x] Materializar fixtures somente em workspace temporário novo, com limites de quantidade/tamanho, bloqueio de traversal e limpeza que confirma a raiz (`AgentRunBenchmarkWorkspace`).
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).
-- [~] Agregar relatórios persistidos de forma determinística por caso, modelo e totais, validando/recalculando resumos, deduplicando runs pelo relatório mais recente e persistindo atomicamente a suíte (`AgentRunBenchmarkSuiteEvaluator`, `AgentRunBenchmarkSuiteService`, CLI `--summarize-agent-benchmarks`); a leitura validada e o dashboard `/benchmarks` exibem a última suíte, mas faltam dimensões operacionais, execução e comparação histórica.
+- [~] Agregar relatórios persistidos de forma determinística por caso, modelo e totais, validando/recalculando resumos, deduplicando runs pelo relatório mais recente e persistindo atomicamente a suíte (`AgentRunBenchmarkSuiteEvaluator`, `AgentRunBenchmarkSuiteService`, CLI `--summarize-agent-benchmarks`); a leitura validada e o dashboard `/benchmarks` exibem a última suíte e comparam os totais com a anterior, mas faltam dimensões operacionais, execução e comparação por caso/modelo no histórico.
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
 - [ ] Registrar falhas comuns para alimentar melhorias do planner e do policy engine.
 - [ ] Comparar execucoes com e sem memoria, com e sem auto-aprovacao, e com modelos diferentes.
-- [~] Criar dashboard de qualidade do agente (`/benchmarks` exibe a última suíte persistida por totais, caso e modelo, com falhas e revisão humana; faltam dimensões, histórico e execução de benchmarks).
+- [~] Criar dashboard de qualidade do agente (`/benchmarks` exibe a última suíte persistida por totais, caso e modelo, com falhas e revisão humana, além de suítes recentes e variação dos totais; faltam dimensões, histórico por caso/modelo e execução de benchmarks).
 
 ## Fase 12 - Autonomia forte
 

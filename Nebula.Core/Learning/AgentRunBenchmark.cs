@@ -99,6 +99,13 @@ public sealed record AgentRunBenchmarkSuiteReport(
     IReadOnlyList<AgentRunBenchmarkModelSuiteMetrics> Models,
     IReadOnlyList<AgentRunBenchmarkResult> Results);
 
+public sealed record AgentRunBenchmarkSuiteHistoryEntry(
+    Guid Id,
+    DateTimeOffset CreatedAt,
+    int SourceReportCount,
+    int DuplicateEvaluationCount,
+    AgentRunBenchmarkSuiteMetrics Metrics);
+
 public interface IAgentRunBenchmarkSuiteService
 {
     Task<AgentRunBenchmarkSuiteReport> SummarizeAsync(
@@ -107,6 +114,11 @@ public interface IAgentRunBenchmarkSuiteService
 
     Task<AgentRunBenchmarkSuiteReport?> GetLatestAsync(
         string workspaceRoot,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AgentRunBenchmarkSuiteHistoryEntry>> ListRecentAsync(
+        string workspaceRoot,
+        int maximumCount = 10,
         CancellationToken cancellationToken = default);
 }
 
