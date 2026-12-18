@@ -139,6 +139,48 @@ public sealed class AgentRunBenchmarkSuiteEvaluatorTest
             [Report(Guid.NewGuid(), now, excessive)], Guid.NewGuid(), now));
     }
 
+    [Fact]
+    public void validate_suite_report_must_reject_tampered_metrics_groups_and_duplicate_runs()
+    {
+        var now = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+        var report = ValidReport(out _);
+        var suite = AgentRunBenchmarkSuiteEvaluator.Summarize(
+            [report], Guid.NewGuid(), now);
+        AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(suite);
+
+        var tamperedMetrics = suite with
+        {
+            Metrics = suite.Metrics with { PassedRuns = suite.Metrics.PassedRuns + 1 }
+        };
+        Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(tamperedMetrics));
+
+        var tamperedCase = suite with
+        {
+            Cases = [suite.Cases[0] with
+            {
+                Metrics = suite.Cases[0].Metrics with { TotalRuns = 99 }
+            }]
+        };
+        Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(tamperedCase));
+
+        var tamperedModel = suite with
+        {
+            Models = [suite.Models[0] with { ModelName = "other-model" }]
+        };
+        Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(tamperedModel));
+
+        var repeatedRun = suite with { Results = [suite.Results[0], suite.Results[0]] };
+        Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(repeatedRun));
+
+        var mismatchedSourceIds = suite with { SourceReportCount = 2 };
+        Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(mismatchedSourceIds));
+    }
+
     private static AgentRunBenchmarkReport ValidReport(out AgentRunBenchmarkResult result)
     {
         result = Result("read", Guid.NewGuid(), "local", true, true, 1, 1,

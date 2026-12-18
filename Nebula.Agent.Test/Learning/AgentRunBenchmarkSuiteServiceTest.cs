@@ -189,6 +189,95 @@ public sealed class AgentRunBenchmarkSuiteServiceTest
         }
     }
 
+    [Fact]
+    public async Task get_latest_async_must_select_latest_suite_and_return_null_when_empty()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var started = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var service = new AgentRunBenchmarkSuiteService();
+            Assert.Null(await service.GetLatestAsync(root));
+
+            var source = Report(
+                Guid.NewGuid(),
+                started,
+                Result("read-marker-v1", Guid.NewGuid(), "local", true, true, 1,
+                    1, 0, 0, 0, TimeSpan.FromSeconds(1), [], []));
+            var older = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.Parse("00000000-0000-0000-0000-000000000031"), started);
+            var newer = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.Parse("00000000-0000-0000-0000-000000000032"),
+                started.AddMinutes(5));
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            Directory.CreateDirectory(suiteDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(suiteDirectory, $"{older.Id:N}.json"),
+                JsonSerializer.Serialize(older, new JsonSerializerOptions { WriteIndented = true }));
+            await File.WriteAllTextAsync(
+                Path.Combine(suiteDirectory, $"{newer.Id:N}.json"),
+                JsonSerializer.Serialize(newer, new JsonSerializerOptions { WriteIndented = true }));
+
+            var latest = await service.GetLatestAsync(root);
+
+            Assert.NotNull(latest);
+            Assert.Equal(newer.Id, latest.Id);
+            Assert.Equal(newer.CreatedAt, latest.CreatedAt);
+            Assert.Equal(newer.Metrics, latest.Metrics);
+            Assert.Single(latest.Results);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task get_latest_async_must_reject_corrupt_and_tampered_suite_reports()
+    {
+        var root = CreateWorkspace();
+        var outside = CreateWorkspace();
+        try
+        {
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            Directory.CreateDirectory(suiteDirectory);
+            await File.WriteAllTextAsync(Path.Combine(suiteDirectory, "corrupt.json"), "{ invalid");
+            var service = new AgentRunBenchmarkSuiteService();
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.GetLatestAsync(root));
+
+            File.Delete(Path.Combine(suiteDirectory, "corrupt.json"));
+            var started = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var source = Report(
+                Guid.NewGuid(),
+                started,
+                Result("read-marker-v1", Guid.NewGuid(), "local", true, true, 1,
+                    1, 0, 0, 0, TimeSpan.FromSeconds(1), [], []));
+            var suite = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.NewGuid(), started);
+            var tampered = suite with
+            {
+                Metrics = suite.Metrics with { PassedRuns = suite.Metrics.PassedRuns + 1 }
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(suiteDirectory, $"{tampered.Id:N}.json"),
+                JsonSerializer.Serialize(tampered));
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.GetLatestAsync(root));
+
+            File.Delete(Path.Combine(suiteDirectory, $"{tampered.Id:N}.json"));
+            var outsideFile = Path.Combine(outside, "outside.json");
+            await File.WriteAllTextAsync(outsideFile, JsonSerializer.Serialize(suite));
+            File.CreateSymbolicLink(
+                Path.Combine(suiteDirectory, "linked.json"), outsideFile);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetLatestAsync(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private static string CreateWorkspace()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nebula-benchmark-suite-{Guid.NewGuid():N}");

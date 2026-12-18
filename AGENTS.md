@@ -145,6 +145,20 @@ temporary workspace with one valid persisted report returned exit 0 and the expe
 suite JSON, wrote one suite file, and an empty workspace returned exit 1. Persistence
 and Web were not rerun because they were untouched.
 
+2026-12-18 benchmark dashboard validation: `IAgentRunBenchmarkSuiteService.GetLatestAsync`
+and `AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport` read and validate persisted
+suite reports under `.nebula/benchmarks/agent-suites` with `PathContainment`, a 256-file
+limit, 16 MiB per file, latest `(CreatedAt, Id)` selection and recalculated metrics,
+cases, models and unique run IDs. The shared `/benchmarks` page shows the latest suite
+with totals, per-case/model cards, failed results and human checklist evidence, and can
+generate a suite through `SummarizeAsync`; it is linked from the main navigation.
+Twelve focused suite evaluator/service tests and two bUnit page tests passed. Agent
+suite passed 1,056 and skipped 8 opt-in integration tests; App passed 56 and Web 27.
+Full solution including Android built with 0 warnings and 0 errors (39.60 s). PostgreSQL
+integration and live browser validation were not rerun because those paths were unchanged
+or need a running web host. Broader operational dimensions and historical comparison
+remain pending.
+
 2026-12-18 list completion and API 404 validation: a prompt-only rule asking the
 planner to complete after a successful command did not stop `qwen2.5-coder:3b`
 from repeating `ls`; the CLI still failed after `NEBULA_MAX_ACTION_RETRIES=2`.

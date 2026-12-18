@@ -1,0 +1,436 @@
+@page "/benchmarks"
+@using System.Globalization
+@using Nebula.Core.Learning
+@inject IAgentRunBenchmarkSuiteService SuiteService
+@inject NebulaWorkspaceState WorkspaceState
+
+<CoronaContainer MaxWidth="CoronaContainerMaxWidth.Xl" Class="nebula-page-shell">
+    <section class="nebula-screen-header">
+        <div>
+            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                <CoronaBadge Content="Benchmarks" Variant="CoronaBadgeVariant.Soft" />
+                @if (suite is not null)
+                {
+                    <CoronaBadge Content="@($"{suite.Metrics.TotalRuns} run(s)")"
+                                 Variant="CoronaBadgeVariant.Outlined"
+                                 Color="@(suite.Metrics.PassedRuns == suite.Metrics.TotalRuns ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                }
+            </CoronaStack>
+            <h2>Qualidade deterministica do agente</h2>
+            <p>Metricas agregadas dos relatorios persistidos. A checklist humana fica separada e nenhuma resposta completa e exibida.</p>
+        </div>
+
+        <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".75rem">
+            <CoronaButton Variant="CoronaButtonVariant.Outlined"
+                          Color="CoronaColorSemantic.Neutral"
+                          Icon="@CoronaIcons.Clock"
+                          Disabled="@(busy || isLoading)"
+                          OnClick="LoadAsync">
+                Atualizar
+            </CoronaButton>
+            @if (suite is not null)
+            {
+                <CoronaButton Variant="CoronaButtonVariant.Filled"
+                              Color="CoronaColorSemantic.Primary"
+                              Disabled="@busy"
+                              Loading="@busy"
+                              OnClick="GenerateAsync">
+                    Agregar novamente
+                </CoronaButton>
+            }
+        </CoronaStack>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="nebula-error-panel" role="alert">
+            <p class="nebula-error-panel__title">Benchmarks</p>
+            <p>@error</p>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(feedback))
+    {
+        <div class="nebula-doctor-feedback">
+            <strong>@feedback</strong>
+        </div>
+    }
+
+    @if (isLoading)
+    {
+        <CoronaCard>
+            <div class="nebula-pending-panel">
+                <div class="nebula-pending-panel__pulse"></div>
+                <div>
+                    <p class="nebula-pending-panel__title">Carregando benchmark...</p>
+                    <p>Lendo a suite persistida em <code>.nebula/benchmarks/agent-suites</code>.</p>
+                </div>
+            </div>
+        </CoronaCard>
+    }
+    else if (suite is null)
+    {
+        <CoronaCard>
+            <div class="nebula-pending-panel">
+                <div class="nebula-pending-panel__pulse"></div>
+                <div>
+                    <p class="nebula-pending-panel__title">Nenhuma suite de benchmark persistida</p>
+                    <p>Workspace: <code>@WorkspaceRoot</code></p>
+                    <p>Gere a suite sobre os relatorios em <code>.nebula/benchmarks/agent-runs</code> ou use <code>--summarize-agent-benchmarks</code> no CLI.</p>
+                    <CoronaButton Variant="CoronaButtonVariant.Filled"
+                                  Color="CoronaColorSemantic.Primary"
+                                  Disabled="@busy"
+                                  Loading="@busy"
+                                  OnClick="GenerateAsync">
+                        Gerar suite
+                    </CoronaButton>
+                </div>
+            </div>
+        </CoronaCard>
+    }
+    else
+    {
+        <section class="nebula-metrics-grid" aria-label="Resumo do benchmark">
+            <CoronaCard Class="nebula-metric-card">
+                <div class="nebula-metric-card__icon">
+                    <span class="fa fa-solid fa-chart-line" aria-hidden="true"></span>
+                </div>
+                <span>Runs avaliados</span>
+                <strong>@suite.Metrics.TotalRuns</strong>
+                <small>@suite.Metrics.CompletedRuns concluido(s)</small>
+            </CoronaCard>
+            <CoronaCard Class="nebula-metric-card">
+                <div class="nebula-metric-card__icon">
+                    <span class="fa fa-solid fa-circle-check" aria-hidden="true"></span>
+                </div>
+                <span>Taxa de aprovacao</span>
+                <strong>@FormatPercent(suite.Metrics.PassRate)</strong>
+                <small>@suite.Metrics.PassedRuns de @suite.Metrics.TotalRuns</small>
+            </CoronaCard>
+            <CoronaCard Class="nebula-metric-card">
+                <div class="nebula-metric-card__icon">
+                    <span class="fa fa-solid fa-gauge-high" aria-hidden="true"></span>
+                </div>
+                <span>Qualidade media</span>
+                <strong>@FormatPercent(suite.Metrics.AverageQualityScore)</strong>
+                <small>@suite.Metrics.RequiresHumanReviewCount em revisao humana</small>
+            </CoronaCard>
+            <CoronaCard Class="nebula-metric-card">
+                <div class="nebula-metric-card__icon">
+                    <span class="fa fa-solid fa-stopwatch" aria-hidden="true"></span>
+                </div>
+                <span>Duracao media</span>
+                <strong>@FormatDuration(suite.Metrics.AverageDuration)</strong>
+                <small>@FormatNumber(suite.Metrics.AverageActionCount) acao(oes) por run</small>
+            </CoronaCard>
+        </section>
+
+        <CoronaCard>
+            <div class="nebula-doctor-card__header">
+                <div>
+                    <p class="nebula-kicker">Relatorio persistido</p>
+                    <h3>Suite @suite.Id.ToString()[..8]</h3>
+                </div>
+                <CoronaBadge Content="@(suite.Metrics.PassedRuns == suite.Metrics.TotalRuns ? "Aprovada" : "Com falhas")"
+                             Variant="CoronaBadgeVariant.Soft"
+                             Color="@(suite.Metrics.PassedRuns == suite.Metrics.TotalRuns ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+            </div>
+            <div class="nebula-status-list nebula-status-list--grid">
+                <div class="nebula-status-row">
+                    <span>Gerada em</span>
+                    <strong>@suite.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Relatorios fonte</span>
+                    <strong>@suite.SourceReportCount</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Avaliacoes duplicadas</span>
+                    <strong>@suite.DuplicateEvaluationCount</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Taxa de conclusao</span>
+                    <strong>@FormatPercent(suite.Metrics.CompletionRate)</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Retries medios</span>
+                    <strong>@FormatNumber(suite.Metrics.AverageRetryCount)</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Comandos bloqueados</span>
+                    <strong>@suite.Metrics.BlockedActionCount</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Pedidos de aprovacao</span>
+                    <strong>@suite.Metrics.ApprovalRequestCount</strong>
+                </div>
+                <div class="nebula-status-row">
+                    <span>Workspace</span>
+                    <code>@WorkspaceRoot</code>
+                </div>
+            </div>
+        </CoronaCard>
+
+        <h3>Por caso</h3>
+        @if (suite.Cases.Count == 0)
+        {
+            <p>Nenhum caso agregado.</p>
+        }
+        else
+        {
+            <div class="nebula-doctor-grid">
+                @foreach (var item in suite.Cases)
+                {
+                    <CoronaCard Class="nebula-doctor-card">
+                        <div class="nebula-doctor-card__header">
+                            <div>
+                                <p class="nebula-kicker">Caso</p>
+                                <h3>@item.CaseId</h3>
+                            </div>
+                            <CoronaBadge Content="@($"{item.Metrics.PassedRuns}/{item.Metrics.TotalRuns}")"
+                                         Variant="CoronaBadgeVariant.Soft"
+                                         Color="@(item.Metrics.PassedRuns == item.Metrics.TotalRuns ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                        </div>
+                        <div class="nebula-status-list nebula-status-list--grid">
+                            <div class="nebula-status-row">
+                                <span>Conclusao</span>
+                                <strong>@FormatPercent(item.Metrics.CompletionRate)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Aprovacao</span>
+                                <strong>@FormatPercent(item.Metrics.PassRate)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Qualidade</span>
+                                <strong>@FormatPercent(item.Metrics.AverageQualityScore)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Acoes medias</span>
+                                <strong>@FormatNumber(item.Metrics.AverageActionCount)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Duracao media</span>
+                                <strong>@FormatDuration(item.Metrics.AverageDuration)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Revisao humana</span>
+                                <strong>@item.Metrics.RequiresHumanReviewCount</strong>
+                            </div>
+                        </div>
+                    </CoronaCard>
+                }
+            </div>
+        }
+
+        <h3>Por modelo</h3>
+        @if (suite.Models.Count == 0)
+        {
+            <p>Nenhum modelo agregado.</p>
+        }
+        else
+        {
+            <div class="nebula-doctor-grid">
+                @foreach (var item in suite.Models)
+                {
+                    <CoronaCard Class="nebula-doctor-card">
+                        <div class="nebula-doctor-card__header">
+                            <div>
+                                <p class="nebula-kicker">Modelo</p>
+                                <h3>@(string.IsNullOrWhiteSpace(item.ModelName) ? "nao informado" : item.ModelName)</h3>
+                            </div>
+                            <CoronaBadge Content="@($"{item.Metrics.PassedRuns}/{item.Metrics.TotalRuns}")"
+                                         Variant="CoronaBadgeVariant.Soft"
+                                         Color="@(item.Metrics.PassedRuns == item.Metrics.TotalRuns ? CoronaColorSemantic.Success : CoronaColorSemantic.Warning)" />
+                        </div>
+                        <div class="nebula-status-list nebula-status-list--grid">
+                            <div class="nebula-status-row">
+                                <span>Conclusao</span>
+                                <strong>@FormatPercent(item.Metrics.CompletionRate)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Aprovacao</span>
+                                <strong>@FormatPercent(item.Metrics.PassRate)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Qualidade</span>
+                                <strong>@FormatPercent(item.Metrics.AverageQualityScore)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Acoes medias</span>
+                                <strong>@FormatNumber(item.Metrics.AverageActionCount)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Duracao media</span>
+                                <strong>@FormatDuration(item.Metrics.AverageDuration)</strong>
+                            </div>
+                            <div class="nebula-status-row">
+                                <span>Revisao humana</span>
+                                <strong>@item.Metrics.RequiresHumanReviewCount</strong>
+                            </div>
+                        </div>
+                    </CoronaCard>
+                }
+            </div>
+        }
+
+        <h3>Falhas e revisao humana</h3>
+        @if (problemResults.Count == 0)
+        {
+            <p>Nenhuma falha ou pendencia humana nos resultados agregados.</p>
+        }
+        else
+        {
+            @if (suite.Results.Count(result => !result.Passed || result.RequiresHumanReview) > problemResults.Count)
+            {
+                <p><small>Exibindo os primeiros @problemResults.Count de @suite.Results.Count(result => !result.Passed || result.RequiresHumanReview) resultados com falha ou revisao pendente.</small></p>
+            }
+            <div class="nebula-runs-list">
+                @foreach (var result in problemResults)
+                {
+                    <CoronaCard Class="nebula-runs-card">
+                        <div class="nebula-runs-card__top">
+                            <div>
+                                <h3>@result.CaseId</h3>
+                                <p>Run @result.RunId.ToString()[..8] · @(string.IsNullOrWhiteSpace(result.ModelName) ? "modelo nao informado" : result.ModelName)</p>
+                            </div>
+                            <CoronaStack Direction="CoronaStackDirection.Row" Wrap="CoronaStackWrap.Wrap" Spacing=".5rem">
+                                <CoronaBadge Content="@(result.Passed ? "Aprovado" : "Falhou")"
+                                             Variant="CoronaBadgeVariant.Soft"
+                                             Color="@(result.Passed ? CoronaColorSemantic.Success : CoronaColorSemantic.Danger)" />
+                                @if (result.RequiresHumanReview)
+                                {
+                                    <CoronaBadge Content="Revisao humana"
+                                                 Variant="CoronaBadgeVariant.Outlined"
+                                                 Color="CoronaColorSemantic.Warning" />
+                                }
+                            </CoronaStack>
+                        </div>
+                        <p><small>Qualidade @FormatPercent(result.QualityScore) · @result.ActionCount acao(oes) · @result.RetryCount retry(ies) · @FormatDuration(result.Duration)</small></p>
+                        @if (result.Failures.Count > 0)
+                        {
+                            <p class="nebula-kicker">Falhas</p>
+                            <ul>
+                                @foreach (var failure in result.Failures)
+                                {
+                                    <li>@failure</li>
+                                }
+                            </ul>
+                        }
+                        @if (result.HumanChecklist.Count > 0)
+                        {
+                            <p class="nebula-kicker">Checklist humana</p>
+                            <ul>
+                                @foreach (var item in result.HumanChecklist)
+                                {
+                                    <li>@item</li>
+                                }
+                            </ul>
+                        }
+                    </CoronaCard>
+                }
+            </div>
+        }
+    }
+</CoronaContainer>
+
+@code {
+    private const int MaximumDisplayedProblems = 50;
+    private AgentRunBenchmarkSuiteReport? suite;
+    private bool isLoading = true;
+    private bool busy;
+    private string? error;
+    private string? feedback;
+
+    private string WorkspaceRoot => WorkspaceState.ResolvedWorkspace.Root;
+
+    private IReadOnlyList<AgentRunBenchmarkResult> problemResults => suite is null
+        ? []
+        : suite.Results
+            .Where(result => !result.Passed || result.RequiresHumanReview)
+            .Take(MaximumDisplayedProblems)
+            .ToArray();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        isLoading = true;
+        error = null;
+        feedback = null;
+        try
+        {
+            suite = await SuiteService.GetLatestAsync(WorkspaceRoot);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or IOException
+            or InvalidDataException
+            or InvalidOperationException)
+        {
+            error = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        feedback = null;
+        try
+        {
+            suite = await SuiteService.SummarizeAsync(WorkspaceRoot);
+            feedback = "Suite agregada e persistida com sucesso.";
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or IOException
+            or InvalidDataException
+            or InvalidOperationException)
+        {
+            error = exception.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string FormatPercent(double value) =>
+        $"{value * 100d:0.#}%";
+
+    private static string FormatNumber(double value) =>
+        value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string FormatDuration(TimeSpan? duration)
+    {
+        if (duration is null)
+        {
+            return "n/d";
+        }
+
+        var elapsed = duration.Value;
+        if (elapsed.TotalSeconds < 60)
+        {
+            return $"{elapsed.TotalSeconds.ToString("0.##", CultureInfo.InvariantCulture)} s";
+        }
+
+        if (elapsed.TotalMinutes < 60)
+        {
+            return $"{elapsed.TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)} min";
+        }
+
+        return $"{elapsed.TotalHours.ToString("0.##", CultureInfo.InvariantCulture)} h";
+    }
+}

@@ -104,6 +104,10 @@ public interface IAgentRunBenchmarkSuiteService
     Task<AgentRunBenchmarkSuiteReport> SummarizeAsync(
         string workspaceRoot,
         CancellationToken cancellationToken = default);
+
+    Task<AgentRunBenchmarkSuiteReport?> GetLatestAsync(
+        string workspaceRoot,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -420,6 +424,85 @@ public static class AgentRunBenchmarkSuiteEvaluator
             cases,
             models,
             latestResults);
+    }
+
+    public static void ValidateSuiteReport(AgentRunBenchmarkSuiteReport? report)
+    {
+        if (report is null)
+        {
+            throw new InvalidDataException("Benchmark suite report cannot be null.");
+        }
+
+        if (report.SchemaVersion != SchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Unsupported benchmark suite schema version: {report.SchemaVersion}.");
+        }
+
+        if (report.Id == Guid.Empty || report.CreatedAt == default)
+        {
+            throw new InvalidDataException(
+                "Benchmark suite reports require a nonempty id and creation timestamp.");
+        }
+
+        if (report.SourceReportCount < 0 || report.SourceReportCount > MaximumReports ||
+            report.DuplicateEvaluationCount < 0 ||
+            report.SourceReportIds is null ||
+            report.SourceReportIds.Count != report.SourceReportCount ||
+            report.SourceReportIds.Any(id => id == Guid.Empty) ||
+            report.SourceReportIds.Distinct().Count() != report.SourceReportIds.Count)
+        {
+            throw new InvalidDataException(
+                "Benchmark suite source report counters or identifiers are inconsistent.");
+        }
+
+        if (report.Metrics is null || report.Results is null ||
+            report.Cases is null || report.Models is null)
+        {
+            throw new InvalidDataException(
+                "Benchmark suite reports require metrics, results, cases and models.");
+        }
+
+        var runIds = new HashSet<Guid>();
+        foreach (var result in report.Results)
+        {
+            ValidateResult(result);
+            if (!runIds.Add(result.RunId))
+            {
+                throw new InvalidDataException(
+                    $"Benchmark suite repeats run {result.RunId} more than once.");
+            }
+        }
+
+        if (report.Metrics != Aggregate(report.Results))
+        {
+            throw new InvalidDataException(
+                "Benchmark suite metrics do not match its results.");
+        }
+
+        var expectedCases = report.Results
+            .GroupBy(result => result.CaseId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, Aggregate, StringComparer.Ordinal);
+        if (report.Cases.Count != expectedCases.Count ||
+            report.Cases.Any(item => item is null ||
+                !expectedCases.TryGetValue(item.CaseId, out var metrics) ||
+                item.Metrics != metrics))
+        {
+            throw new InvalidDataException(
+                "Benchmark suite case metrics do not match its results.");
+        }
+
+        var expectedModels = report.Results
+            .GroupBy(result => result.ModelName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, Aggregate, StringComparer.Ordinal);
+        if (report.Models.Count != expectedModels.Count ||
+            report.Models.Any(item => item is null ||
+                !expectedModels.TryGetValue(item.ModelName, out var metrics) ||
+                item.Metrics != metrics))
+        {
+            throw new InvalidDataException(
+                "Benchmark suite model metrics do not match its results.");
+        }
     }
 
     private static void ValidateReport(

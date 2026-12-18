@@ -193,18 +193,18 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 
 ## Fase 11 - Avaliacao e benchmarks
 
-> O repositorio possui benchmark de prompts versionados, avalia deterministamente execucoes Agent persistidas e agrega relatorios por caso/modelo. Ainda nao ha execucao automatica do corpus nem dashboard de qualidade ou comparacao controlada de estrategias.
+> O repositorio possui benchmark de prompts versionados, avalia deterministamente execucoes Agent persistidas, agrega relatorios por caso/modelo e exibe a ultima suite em `/benchmarks`. Ainda nao ha execucao automatica do corpus, dimensoes operacionais amplas nem comparacao controlada de estrategias no dashboard.
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
 - [~] Manter um corpus inicial versionado com tarefas locais de leitura, escrita/verificação e build/execução sem dependências (`AgentRunBenchmarkCorpus`); expandir para bugs, testes e refactors e executar somente em workspaces de benchmark descartáveis.
 - [x] Materializar fixtures somente em workspace temporário novo, com limites de quantidade/tamanho, bloqueio de traversal e limpeza que confirma a raiz (`AgentRunBenchmarkWorkspace`).
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).
-- [~] Agregar relatórios persistidos de forma determinística por caso, modelo e totais, validando/recalculando resumos, deduplicando runs pelo relatório mais recente e persistindo atomicamente a suíte (`AgentRunBenchmarkSuiteEvaluator`, `AgentRunBenchmarkSuiteService`, CLI `--summarize-agent-benchmarks`); faltam dimensões operacionais e execução/dashboard.
+- [~] Agregar relatórios persistidos de forma determinística por caso, modelo e totais, validando/recalculando resumos, deduplicando runs pelo relatório mais recente e persistindo atomicamente a suíte (`AgentRunBenchmarkSuiteEvaluator`, `AgentRunBenchmarkSuiteService`, CLI `--summarize-agent-benchmarks`); a leitura validada e o dashboard `/benchmarks` exibem a última suíte, mas faltam dimensões operacionais, execução e comparação histórica.
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
 - [ ] Registrar falhas comuns para alimentar melhorias do planner e do policy engine.
 - [ ] Comparar execucoes com e sem memoria, com e sem auto-aprovacao, e com modelos diferentes.
-- [ ] Criar dashboard de qualidade do agente.
+- [~] Criar dashboard de qualidade do agente (`/benchmarks` exibe a última suíte persistida por totais, caso e modelo, com falhas e revisão humana; faltam dimensões, histórico e execução de benchmarks).
 
 ## Fase 12 - Autonomia forte
 

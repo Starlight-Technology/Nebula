@@ -1,5 +1,13 @@
 # Progresso em 2026-12-18
 
+## 2026-12-18 — dashboard de benchmarks sobre a suíte persistida
+
+`IAgentRunBenchmarkSuiteService.GetLatestAsync` lê `.nebula/benchmarks/agent-suites` com `PathContainment`, limite de 256 arquivos e 16 MiB por arquivo, valida cada suíte com `AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport` (schema, IDs únicos, resultados, métricas recalculadas por caso/modelo e totais) e escolhe a mais recente por `(CreatedAt, Id)`. Conteúdo JSON inválido, suíte adulterada, symlink para fora do workspace e excesso de arquivos/tamanho falham fechado.
+
+A página compartilhada `/benchmarks` (nova entrada na navegação principal) exibe a última suíte com totais, cards por caso e por modelo, falhas e itens de checklist humana, além de permitir gerar uma suíte via `SummarizeAsync`. Os testes de página cobrem a leitura da suíte e a geração quando não há suíte persistida; o avaliador/serviço ganharam testes para seleção da mais recente, suíte ausente, JSON inválido, métricas adulteradas, IDs duplicados e symlink externo.
+
+Validação: 12 testes focados de avaliador/serviço e 2 testes bUnit passaram; Agent 1.056 aprovados e 8 integrações opt-in ignoradas, App 56 e Web 27 aprovados; build completo incluindo Android com 0 avisos/erros em 39,60 s. PostgreSQL e validação em navegador não foram repetidos porque a persistência não mudou ou exigiriam host Web ativo. Ainda faltam dimensões operacionais amplas e comparação histórica no dashboard.
+
 ## 2026-12-18 — agregação determinística de relatórios de benchmark
 
 `AgentRunBenchmarkSuiteEvaluator` transforma relatórios persistidos de `agent-runs` em métricas por caso, modelo e totais: valida schema, IDs, resumo recalculado e limites de 100 resultados por relatório; escolhe a avaliação mais recente de cada `RunId` por `(CreatedAt, Id)` e conta duplicatas; ordena resultados e calcula conclusão, aprovação, qualidade média, ações, retries, bloqueios, aprovações, revisão humana e duração. `AgentRunBenchmarkSuiteService` lê até 256 relatórios de até 16 MiB com `PathContainment`, rejeita JSON inválido ou relatório inconsistente sem gravar suíte e persiste atomicamente `.nebula/benchmarks/agent-suites/{id}.json`. O CLI oferece `--summarize-agent-benchmarks <workspace>`, imprime o relatório em JSON e retorna exit 1 para zero runs ou runs reprovados e exit 2 para uso/relatório inválido.
