@@ -129,6 +129,46 @@ if (benchmarkCommandIndex >= 0)
     return;
 }
 
+var summarizeBenchmarksIndex = Array.FindIndex(args, argument =>
+    string.Equals(argument, "--summarize-agent-benchmarks", StringComparison.OrdinalIgnoreCase));
+if (summarizeBenchmarksIndex >= 0)
+{
+    if (args.Length != summarizeBenchmarksIndex + 2)
+    {
+        Console.Error.WriteLine(
+            "Usage: Nebula.Cli --summarize-agent-benchmarks <workspace>");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    var workspaceRoot = args[summarizeBenchmarksIndex + 1];
+    AgentRunBenchmarkSuiteReport suite;
+    try
+    {
+        suite = await new AgentRunBenchmarkSuiteService().SummarizeAsync(workspaceRoot);
+    }
+    catch (Exception exception) when (exception is ArgumentException
+        or IOException
+        or InvalidDataException
+        or InvalidOperationException)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    Console.WriteLine(JsonSerializer.Serialize(suite, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true
+    }));
+    if (suite.Metrics.TotalRuns == 0 || suite.Metrics.PassedRuns != suite.Metrics.TotalRuns)
+    {
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
+
 if (args.Contains("--train-command-safety", StringComparer.OrdinalIgnoreCase))
 {
     var trainingDataPath = configuration["COMMAND_SAFETY_TRAINING_DATA"]

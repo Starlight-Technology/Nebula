@@ -1,0 +1,237 @@
+using System.Text.Json;
+
+using Nebula.Agent.Application;
+using Nebula.Core.Learning;
+
+namespace Nebula.Agent.Test.Learning;
+
+public sealed class AgentRunBenchmarkSuiteServiceTest
+{
+    [Fact]
+    public async Task summarize_async_must_load_persisted_reports_and_write_atomic_suite_report()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var started = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var olderId = Guid.Parse("00000000-0000-0000-0000-000000000011");
+            var newerId = Guid.Parse("00000000-0000-0000-0000-000000000022");
+            var runA = Guid.Parse("00000000-0000-0000-0000-000000000001");
+            var runB = Guid.Parse("00000000-0000-0000-0000-000000000002");
+            var older = Report(
+                olderId,
+                started,
+                Result("read-marker-v1", runA, "local", true, true, 0.5, 3, 0,
+                    0, 0, TimeSpan.FromMinutes(2), [], []));
+            var newer = Report(
+                newerId,
+                started.AddMinutes(1),
+                Result("read-marker-v1", runA, "local", true, true, 1, 1, 0,
+                    0, 0, TimeSpan.FromSeconds(1), [], []),
+                Result("build-run-fixture-v1", runB, "local", false, false, 0,
+                    2, 1, 1, 1, null, ["failed"], []));
+            var reportDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-runs");
+            await WriteReportAsync(reportDirectory, older);
+            await WriteReportAsync(reportDirectory, newer);
+            var service = new AgentRunBenchmarkSuiteService(
+                new FixedTimeProvider(started.AddHours(1)));
+
+            var suite = await service.SummarizeAsync(root);
+
+            Assert.Equal(started.AddHours(1), suite.CreatedAt);
+            Assert.Equal(2, suite.SourceReportCount);
+            Assert.Equal(1, suite.DuplicateEvaluationCount);
+            Assert.Equal(new[] { olderId, newerId }, suite.SourceReportIds);
+            Assert.Equal(2, suite.Metrics.TotalRuns);
+            Assert.Equal(1, suite.Metrics.CompletedRuns);
+            Assert.Equal(1, suite.Metrics.PassedRuns);
+            Assert.Equal(0.5, suite.Metrics.CompletionRate);
+            Assert.Equal(0.5, suite.Metrics.PassRate);
+            Assert.Equal(0.5, suite.Metrics.AverageQualityScore);
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            var suiteFile = Assert.Single(Directory.GetFiles(suiteDirectory, "*.json"));
+            Assert.Equal($"{suite.Id:N}.json", Path.GetFileName(suiteFile));
+            Assert.Empty(Directory.GetFiles(suiteDirectory, "*.tmp"));
+            var restored = JsonSerializer.Deserialize<AgentRunBenchmarkSuiteReport>(
+                await File.ReadAllTextAsync(suiteFile),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            Assert.NotNull(restored);
+            Assert.Equal(suite.Id, restored.Id);
+            Assert.Equal(suite.Metrics, restored.Metrics);
+            Assert.Equal(suite.Results.Count, restored.Results.Count);
+            Assert.Equal(suite.Results[0].RunId, restored.Results[0].RunId);
+            Assert.Equal(suite.Results[0].QualityScore, restored.Results[0].QualityScore);
+            Assert.Equal(2, Directory.GetFiles(reportDirectory, "*.json").Length);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task summarize_async_must_reject_corrupt_or_tampered_reports_without_writing_suite()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var reportDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-runs");
+            Directory.CreateDirectory(reportDirectory);
+            await File.WriteAllTextAsync(Path.Combine(reportDirectory, "corrupt.json"), "{ invalid");
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            var service = new AgentRunBenchmarkSuiteService();
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.SummarizeAsync(root));
+            Assert.False(Directory.Exists(suiteDirectory));
+
+            File.Delete(Path.Combine(reportDirectory, "corrupt.json"));
+            var report = Report(
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow,
+                Result("read-marker-v1", Guid.NewGuid(), "local", true, true, 1,
+                    1, 0, 0, 0, TimeSpan.FromSeconds(1), [], []));
+            report = report with
+            {
+                Summary = report.Summary with { CompletedRuns = 0 }
+            };
+            await WriteReportAsync(reportDirectory, report);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.SummarizeAsync(root));
+            Assert.False(Directory.Exists(suiteDirectory));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task summarize_async_must_build_empty_report_when_no_benchmark_reports_exist()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var now = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var service = new AgentRunBenchmarkSuiteService(new FixedTimeProvider(now));
+
+            var suite = await service.SummarizeAsync(root);
+
+            Assert.Equal(now, suite.CreatedAt);
+            Assert.Equal(0, suite.SourceReportCount);
+            Assert.Equal(0, suite.Metrics.TotalRuns);
+            Assert.Empty(suite.Results);
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            Assert.Single(Directory.GetFiles(suiteDirectory, "*.json"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task summarize_async_must_reject_report_file_resolving_outside_workspace()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = CreateWorkspace();
+        var outside = CreateWorkspace();
+        try
+        {
+            var outsideReport = Report(
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow,
+                Result("read-marker-v1", Guid.NewGuid(), "local", true, true, 1,
+                    1, 0, 0, 0, null, [], []));
+            var outsideFile = Path.Combine(outside, "outside.json");
+            await File.WriteAllTextAsync(outsideFile, JsonSerializer.Serialize(outsideReport));
+            var reportDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-runs");
+            Directory.CreateDirectory(reportDirectory);
+            File.CreateSymbolicLink(
+                Path.Combine(reportDirectory, "linked.json"), outsideFile);
+
+            var service = new AgentRunBenchmarkSuiteService();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.SummarizeAsync(root));
+            Assert.False(Directory.Exists(Path.Combine(root, ".nebula", "benchmarks", "agent-suites")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task summarize_async_must_bound_the_number_of_persisted_reports()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var reportDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-runs");
+            Directory.CreateDirectory(reportDirectory);
+            for (var index = 0; index <= AgentRunBenchmarkSuiteEvaluator.MaximumReports; index++)
+            {
+                await File.WriteAllTextAsync(
+                    Path.Combine(reportDirectory, $"report-{index:D4}.json"), "{}");
+            }
+
+            var service = new AgentRunBenchmarkSuiteService();
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.SummarizeAsync(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static string CreateWorkspace()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nebula-benchmark-suite-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static async Task WriteReportAsync(
+        string reportDirectory,
+        AgentRunBenchmarkReport report)
+    {
+        Directory.CreateDirectory(reportDirectory);
+        await File.WriteAllTextAsync(
+            Path.Combine(reportDirectory, $"{report.Id:N}.json"),
+            JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static AgentRunBenchmarkReport Report(
+        Guid id,
+        DateTimeOffset createdAt,
+        params AgentRunBenchmarkResult[] results) =>
+        new(AgentRunBenchmarkSuiteEvaluator.SchemaVersion, id, createdAt,
+            AgentRunBenchmarkEvaluator.Summarize(results));
+
+    private static AgentRunBenchmarkResult Result(
+        string caseId,
+        Guid runId,
+        string model,
+        bool completed,
+        bool passed,
+        double quality,
+        int actions,
+        int retries,
+        int blocked,
+        int approvals,
+        TimeSpan? duration,
+        IReadOnlyList<string> failures,
+        IReadOnlyList<string> checklist) =>
+        new(caseId, runId, model, completed, passed, quality, actions, retries,
+            blocked, approvals, duration, failures, checklist, checklist.Count > 0);
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

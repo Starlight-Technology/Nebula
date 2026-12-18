@@ -193,13 +193,14 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 
 ## Fase 11 - Avaliacao e benchmarks
 
-> O repositorio possui benchmark de prompts versionados e agora avalia deterministamente execucoes Agent persistidas. Ainda nao existe corpus executavel, comparacao automatica de estrategias/modelos ou dashboard de qualidade.
+> O repositorio possui benchmark de prompts versionados, avalia deterministamente execucoes Agent persistidas e agrega relatorios por caso/modelo. Ainda nao ha execucao automatica do corpus nem dashboard de qualidade ou comparacao controlada de estrategias.
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
 - [~] Manter um corpus inicial versionado com tarefas locais de leitura, escrita/verificação e build/execução sem dependências (`AgentRunBenchmarkCorpus`); expandir para bugs, testes e refactors e executar somente em workspaces de benchmark descartáveis.
 - [x] Materializar fixtures somente em workspace temporário novo, com limites de quantidade/tamanho, bloqueio de traversal e limpeza que confirma a raiz (`AgentRunBenchmarkWorkspace`).
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).
+- [~] Agregar relatórios persistidos de forma determinística por caso, modelo e totais, validando/recalculando resumos, deduplicando runs pelo relatório mais recente e persistindo atomicamente a suíte (`AgentRunBenchmarkSuiteEvaluator`, `AgentRunBenchmarkSuiteService`, CLI `--summarize-agent-benchmarks`); faltam dimensões operacionais e execução/dashboard.
 - [ ] Criar avaliacao automatica por build/test e avaliacao humana por checklist.
 - [ ] Registrar falhas comuns para alimentar melhorias do planner e do policy engine.
 - [ ] Comparar execucoes com e sem memoria, com e sem auto-aprovacao, e com modelos diferentes.

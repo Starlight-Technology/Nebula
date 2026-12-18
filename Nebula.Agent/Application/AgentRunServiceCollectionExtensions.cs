@@ -19,6 +19,7 @@ public static class AgentRunServiceCollectionExtensions
             provider.GetRequiredService<AgentRunBackgroundService>());
         services.AddScoped<IAgentRunOrchestrator, AgentRunOrchestrator>();
         services.AddScoped<IAgentRunBenchmarkService, AgentRunBenchmarkService>();
+        services.AddScoped<IAgentRunBenchmarkSuiteService, AgentRunBenchmarkSuiteService>();
         return services;
     }
 }

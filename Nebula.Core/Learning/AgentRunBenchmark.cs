@@ -65,6 +65,47 @@ public interface IAgentRunBenchmarkService
         CancellationToken cancellationToken = default);
 }
 
+public sealed record AgentRunBenchmarkSuiteMetrics(
+    int TotalRuns,
+    int CompletedRuns,
+    int PassedRuns,
+    double CompletionRate,
+    double PassRate,
+    double AverageQualityScore,
+    double AverageActionCount,
+    double AverageRetryCount,
+    int BlockedActionCount,
+    int ApprovalRequestCount,
+    int RequiresHumanReviewCount,
+    TimeSpan? AverageDuration);
+
+public sealed record AgentRunBenchmarkCaseSuiteMetrics(
+    string CaseId,
+    AgentRunBenchmarkSuiteMetrics Metrics);
+
+public sealed record AgentRunBenchmarkModelSuiteMetrics(
+    string ModelName,
+    AgentRunBenchmarkSuiteMetrics Metrics);
+
+public sealed record AgentRunBenchmarkSuiteReport(
+    int SchemaVersion,
+    Guid Id,
+    DateTimeOffset CreatedAt,
+    int SourceReportCount,
+    int DuplicateEvaluationCount,
+    IReadOnlyList<Guid> SourceReportIds,
+    AgentRunBenchmarkSuiteMetrics Metrics,
+    IReadOnlyList<AgentRunBenchmarkCaseSuiteMetrics> Cases,
+    IReadOnlyList<AgentRunBenchmarkModelSuiteMetrics> Models,
+    IReadOnlyList<AgentRunBenchmarkResult> Results);
+
+public interface IAgentRunBenchmarkSuiteService
+{
+    Task<AgentRunBenchmarkSuiteReport> SummarizeAsync(
+        string workspaceRoot,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Deterministic checks over persisted agent runs. Human checklist items are
 /// reported separately and never inferred from model output.
@@ -296,4 +337,244 @@ public static class AgentRunBenchmarkEvaluator
         path.StartsWith('\\') ||
         path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' ||
         path.Split('/', '\\').Any(segment => segment == "..");
+}
+
+public static class AgentRunBenchmarkSuiteEvaluator
+{
+    public const int SchemaVersion = 1;
+    public const int MaximumReports = 256;
+    public const int MaximumResultsPerReport = 100;
+
+    public static AgentRunBenchmarkSuiteReport Summarize(
+        IReadOnlyList<AgentRunBenchmarkReport> reports,
+        Guid reportId,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        if (reportId == Guid.Empty)
+        {
+            throw new ArgumentException("A suite report requires a nonempty id.", nameof(reportId));
+        }
+
+        if (reports.Count > MaximumReports)
+        {
+            throw new InvalidDataException(
+                $"At most {MaximumReports} persisted benchmark reports may be aggregated.");
+        }
+
+        var reportIds = new HashSet<Guid>();
+        var orderedReports = new List<AgentRunBenchmarkReport>(reports.Count);
+        foreach (var report in reports)
+        {
+            ValidateReport(report, reportIds);
+            orderedReports.Add(report);
+        }
+
+        orderedReports.Sort((left, right) =>
+        {
+            var created = left.CreatedAt.CompareTo(right.CreatedAt);
+            return created != 0 ? created : left.Id.CompareTo(right.Id);
+        });
+
+        var latestByRun = new Dictionary<Guid, AgentRunBenchmarkResult>();
+        var duplicateCount = 0;
+        foreach (var report in orderedReports)
+        {
+            foreach (var result in report.Summary.Results)
+            {
+                if (!latestByRun.TryAdd(result.RunId, result))
+                {
+                    duplicateCount++;
+                    latestByRun[result.RunId] = result;
+                }
+            }
+        }
+
+        var latestResults = latestByRun.Values
+            .OrderBy(result => result.CaseId, StringComparer.Ordinal)
+            .ThenBy(result => result.RunId)
+            .ToArray();
+        var cases = latestResults
+            .GroupBy(result => result.CaseId, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new AgentRunBenchmarkCaseSuiteMetrics(
+                group.Key,
+                Aggregate(group)))
+            .ToArray();
+        var models = latestResults
+            .GroupBy(result => result.ModelName, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new AgentRunBenchmarkModelSuiteMetrics(
+                group.Key,
+                Aggregate(group)))
+            .ToArray();
+
+        return new AgentRunBenchmarkSuiteReport(
+            SchemaVersion,
+            reportId,
+            createdAt,
+            orderedReports.Count,
+            duplicateCount,
+            orderedReports.Select(report => report.Id).ToArray(),
+            Aggregate(latestResults),
+            cases,
+            models,
+            latestResults);
+    }
+
+    private static void ValidateReport(
+        AgentRunBenchmarkReport? report,
+        HashSet<Guid> reportIds)
+    {
+        if (report is null)
+        {
+            throw new InvalidDataException("Benchmark reports cannot be null.");
+        }
+
+        if (report.SchemaVersion != SchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"Unsupported benchmark report schema version: {report.SchemaVersion}.");
+        }
+
+        if (report.Id == Guid.Empty || !reportIds.Add(report.Id))
+        {
+            throw new InvalidDataException("Benchmark report ids must be unique and nonempty.");
+        }
+
+        if (report.CreatedAt == default)
+        {
+            throw new InvalidDataException("Benchmark reports require a creation timestamp.");
+        }
+
+        if (report.Summary is null || report.Summary.Results is null)
+        {
+            throw new InvalidDataException("Benchmark reports require a summary and results.");
+        }
+
+        var results = report.Summary.Results;
+        if (results.Count is 0 or > MaximumResultsPerReport)
+        {
+            throw new InvalidDataException(
+                $"Benchmark reports must contain between 1 and {MaximumResultsPerReport} results.");
+        }
+
+        var runIds = new HashSet<Guid>();
+        foreach (var result in results)
+        {
+            ValidateResult(result);
+            if (!runIds.Add(result.RunId))
+            {
+                throw new InvalidDataException(
+                    $"Benchmark report {report.Id} evaluates run {result.RunId} more than once.");
+            }
+        }
+
+        var recomputed = AgentRunBenchmarkEvaluator.Summarize(results);
+        if (!SameSummary(report.Summary, recomputed))
+        {
+            throw new InvalidDataException(
+                $"Benchmark report {report.Id} has a summary that does not match its results.");
+        }
+    }
+
+    private static void ValidateResult(AgentRunBenchmarkResult? result)
+    {
+        if (result is null)
+        {
+            throw new InvalidDataException("Benchmark results cannot be null.");
+        }
+
+        if (string.IsNullOrWhiteSpace(result.CaseId) || result.RunId == Guid.Empty ||
+            result.ModelName is null)
+        {
+            throw new InvalidDataException("Benchmark results require a case, run and model.");
+        }
+
+        if (result.ActionCount < 0 || result.RetryCount < 0 ||
+            result.BlockedActionCount < 0 || result.ApprovalRequestCount < 0 ||
+            result.RetryCount > result.ActionCount ||
+            result.BlockedActionCount > result.ActionCount ||
+            result.ApprovalRequestCount > result.ActionCount)
+        {
+            throw new InvalidDataException(
+                $"Benchmark result for run {result.RunId} has invalid action counters.");
+        }
+
+        if (!double.IsFinite(result.QualityScore) || result.QualityScore is < 0 or > 1)
+        {
+            throw new InvalidDataException(
+                $"Benchmark result for run {result.RunId} has an invalid quality score.");
+        }
+
+        if (result.Duration is { } duration && duration < TimeSpan.Zero)
+        {
+            throw new InvalidDataException(
+                $"Benchmark result for run {result.RunId} has a negative duration.");
+        }
+
+        if (result.Failures is null || result.Failures.Any(string.IsNullOrWhiteSpace) ||
+            result.HumanChecklist is null ||
+            result.HumanChecklist.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new InvalidDataException(
+                $"Benchmark result for run {result.RunId} has invalid criteria text.");
+        }
+
+        if (result.Passed != (result.Failures.Count == 0) ||
+            result.Passed && !result.Completed ||
+            result.RequiresHumanReview != (result.HumanChecklist.Count > 0))
+        {
+            throw new InvalidDataException(
+                $"Benchmark result for run {result.RunId} has inconsistent completion or review flags.");
+        }
+    }
+
+    private static bool SameSummary(
+        AgentRunBenchmarkSummary stored,
+        AgentRunBenchmarkSummary computed) =>
+        stored.TotalRuns == computed.TotalRuns &&
+        stored.CompletedRuns == computed.CompletedRuns &&
+        stored.PassedRuns == computed.PassedRuns &&
+        stored.CompletionRate == computed.CompletionRate &&
+        stored.AverageQualityScore == computed.AverageQualityScore &&
+        stored.AverageActionCount == computed.AverageActionCount &&
+        stored.AverageRetryCount == computed.AverageRetryCount &&
+        stored.BlockedActionCount == computed.BlockedActionCount &&
+        stored.ApprovalRequestCount == computed.ApprovalRequestCount &&
+        stored.AverageDuration == computed.AverageDuration &&
+        stored.Results.Count == computed.Results.Count;
+
+    private static AgentRunBenchmarkSuiteMetrics Aggregate(
+        IEnumerable<AgentRunBenchmarkResult> source)
+    {
+        var results = source as IReadOnlyList<AgentRunBenchmarkResult> ?? source.ToArray();
+        if (results.Count == 0)
+        {
+            return new AgentRunBenchmarkSuiteMetrics(
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+        }
+
+        var durations = results
+            .Where(result => result.Duration is not null)
+            .Select(result => result.Duration!.Value.Ticks)
+            .ToArray();
+        var completed = results.Count(result => result.Completed);
+        var passed = results.Count(result => result.Passed);
+        return new AgentRunBenchmarkSuiteMetrics(
+            results.Count,
+            completed,
+            passed,
+            (double)completed / results.Count,
+            (double)passed / results.Count,
+            results.Average(result => result.QualityScore),
+            results.Average(result => result.ActionCount),
+            results.Average(result => result.RetryCount),
+            results.Sum(result => result.BlockedActionCount),
+            results.Sum(result => result.ApprovalRequestCount),
+            results.Count(result => result.RequiresHumanReview),
+            durations.Length == 0
+                ? null
+                : TimeSpan.FromTicks((long)durations.Average()));
+    }
 }
