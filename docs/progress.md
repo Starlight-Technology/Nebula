@@ -1,4 +1,10 @@
-# Progresso em 2026-12-17
+# Progresso em 2026-12-18
+
+## 2026-12-18 — conclusão determinística de listagem e 404 de API
+
+O pedido real de listagem com `qwen2.5-coder:3b` continuou repetindo `ls` mesmo após a regra de prompt orientar conclusão quando a saída já satisfaz o objetivo; o CLI falhou de novo após `NEBULA_MAX_ACTION_RETRIES=2`. `TryCompleteSingleDirectoryListing` agora conclui pedidos estritos de listagem do workspace (`Liste ... e responda com a lista` / `List ... and answer with the list`) a partir de uma única evidência de listagem de terminal bem-sucedida após o passo 1, exigindo plano todo concluído, comando simples `ls`/`dir`/`Get-ChildItem`/`gci` sem operadores de shell, saída não vazia de até 8.000 caracteres e ausência de dry-run/continuação por aprovação. Pedidos com tarefa extra ou evidência que não seja de listagem continuam no planner. Cinco casos em `AgentActionRunnerTest` cobrem os dois idiomas, dois pedidos com tarefa extra/complemento e evidência de FileRead. No ensaio real com PostgreSQL 15 e Ollama descartáveis, o CLI fez um único `ls -la`, registrou Allow/exit 0 e concluiu com a listagem, sem bloqueios de deduplicação. A regra de prompt e a mensagem de deduplicação continuam para o caminho do planner, mas não são suficientes sozinhas para o modelo pequeno.
+
+A reexecução de status code pages só na API agora usa `UseWhen(context => !context.Request.Path.StartsWithSegments("/api"), ...)`. Com login autenticado, `/api/screenshots/baseline/<guid-inexistente>` retornou 404 de corpo vazio, sem HTML; `/api/capabilities` continuou 200. A suíte completa Agent com PostgreSQL 15 passou com 1.052 aprovados e 1 integração de container opt-in ignorada; Web passou 27; o build integral incluindo Android passou com zero avisos/erros. Autonomy, App e Habitat não foram reexecutados nesta alteração.
 
 ## 2026-12-17 — Web/MAUI DI do sandbox e validação Web/CLI
 

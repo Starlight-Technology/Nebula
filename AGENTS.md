@@ -134,6 +134,26 @@ from run start. The earlier 2,050-token measurement did not reproduce here.
 
 ## Validation notes
 
+2026-12-18 list completion and API 404 validation: a prompt-only rule asking the
+planner to complete after a successful command did not stop `qwen2.5-coder:3b`
+from repeating `ls`; the CLI still failed after `NEBULA_MAX_ACTION_RETRIES=2`.
+`TryCompleteSingleDirectoryListing` now completes a strict single-workspace
+listing request (`Liste ... e responda com a lista` / `List ... and answer with
+the list`) from exactly one successful terminal listing command after step 1,
+when the command is a simple `ls`/`dir`/`Get-ChildItem` invocation, output is at
+most 8,000 chars, the plan is fully completed and dry-run/parent paths are not
+involved. Other requests and non-listing evidence still use the planner. Five
+focused `AgentActionRunnerTest` cases cover two locale variants, two extra-task
+prompts and non-listing evidence. Live CLI rerun with the same disposable
+PostgreSQL 15 and Ollama completed after one `ls -la` and returned the listing
+with no duplicate-command retries. API-only status code pages now wrap
+`UseStatusCodePagesWithReExecute("/not-found")` in `UseWhen(!Path.StartsWithSegments("/api"))`;
+live authenticated `/api/screenshots/baseline/<missing-guid>` returned a
+zero-length 404 instead of HTML, and `/api/capabilities` returned 200. Full
+Agent suite with PostgreSQL 15 passed 1,052 and skipped 1 opt-in container
+integration test; Web passed 27; full solution including Android built with 0
+warnings/errors. Autonomy/App/Habitat were not rerun for this change.
+
 2026-12-17 Web/MAUI DI validation: `ICommandSandbox` and
 `INebulaComputerProcessSupervisor` are now scoped because their factories resolve
 the per-circuit scoped `NebulaRuntimeSettings`. As singletons they failed from

@@ -5223,6 +5223,105 @@ public sealed class AgentActionRunnerTest
             Assert.Equal("Done.", result.Response);
     }
 
+    [Theory]
+    [InlineData("Liste os arquivos do workspace atual usando um comando de terminal e responda com a lista.")]
+    [InlineData("List the files in the current workspace using a terminal command and answer with the list.")]
+    public async Task single_directory_listing_completes_from_first_successful_listing(string prompt)
+    {
+        using var workspace = new TempTestWorkspace();
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "evidence.txt"), "value");
+        var model = CreateLlamaClientMock();
+        var prompts = new List<string>();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            StructuredActionDecision(
+                "List the workspace files.",
+                "List the files in the current workspace",
+                OperationKind.TerminalCommand,
+                command: "ls")
+        ]), prompts);
+        var executor = CreateExecutorMock();
+        executor
+            .Setup(service => service.RunCommandAsync(
+                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("evidence.txt");
+
+        var result = await CreateRunner(model, executor).RunAsync(
+            CreateRequest(prompt, workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal("evidence.txt", result.Response);
+        Assert.Single(prompts);
+        Assert.True(Assert.Single(result.Evidence).Success);
+        executor.Verify(
+            service => service.RunCommandAsync(
+                It.Is<string>(run => run.Contains("ls", StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(
+        "Liste os arquivos do workspace atual usando um comando de terminal e responda com a lista. Depois crie um arquivo.")]
+    [InlineData(
+        "Liste os arquivos do workspace atual usando um comando de terminal e responda com a lista de forma resumida.")]
+    public async Task directory_listing_completion_requires_strict_read_only_request(string prompt)
+    {
+        using var workspace = new TempTestWorkspace();
+        var model = CreateLlamaClientMock();
+        var prompts = new List<string>();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            StructuredActionDecision(
+                "List the workspace files.",
+                "List the files in the current workspace",
+                OperationKind.TerminalCommand,
+                command: "ls"),
+            CompleteDecision("Finished.", "Done.")
+        ]), prompts);
+        var executor = CreateExecutorMock();
+        executor
+            .Setup(service => service.RunCommandAsync(
+                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("evidence.txt");
+
+        var result = await CreateRunner(model, executor).RunAsync(
+            CreateRequest(prompt, workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal("Done.", result.Response);
+        Assert.Equal(2, prompts.Count);
+    }
+
+    [Fact]
+    public async Task directory_listing_completion_requires_terminal_listing_evidence()
+    {
+        using var workspace = new TempTestWorkspace();
+        var file = Path.Combine(workspace.Path, "evidence.txt");
+        await File.WriteAllTextAsync(file, "value");
+        var model = CreateLlamaClientMock();
+        var prompts = new List<string>();
+        SetupDecisionSequence(model, new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Read the file.",
+                "Read evidence.txt",
+                OperationKind.FileRead,
+                targetPath: file),
+            CompleteDecision("Finished.", "Done.")
+        ]), prompts);
+
+        var result = await CreateRunner(model).RunAsync(
+            CreateRequest(
+                "Liste os arquivos do workspace atual usando um comando de terminal e responda com a lista.",
+                workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal("Done.", result.Response);
+        Assert.Equal(2, prompts.Count);
+    }
+
     [Fact]
     public async Task verbatim_answer_request_normalizes_final_message_to_file_content()
     {

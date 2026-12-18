@@ -99,6 +99,15 @@ public sealed class AgentActionRunner : IAgentActionRunner
         @"\A\s*(?:Leia (?:o arquivo )?(?<path>\S+) usando FileRead e responda (?:apenas|somente) o c[oó]digo(?: encontrado)?[.]?(?: N[aã]o altere arquivos[.]?)?|Read (?:the file )?(?<path>\S+) using FileRead and (?:reply|answer) only (?:with )?the code[.]?(?: Do not modify files[.]?)?)\s*\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly Regex SingleDirectoryListingRequest = new(
+        @"\A\s*(?:
+            (?:Liste|Listar|Mostre)\s+(?:os\s+|as\s+)?(?:arquivos|ficheiros|diret[oó]rios|pastas)(?:\s+e\s+(?:pastas|diret[oó]rios))?\s+(?:(?:do|da|no|na|em)\s+)?(?:(?:workspace|diret[oó]rio|pasta)\s+atual|workspace|diret[oó]rio|pasta)?\s*(?:usando|com)\s+um\s+comando(?:\s+de\s+terminal)?\s+e\s+responda\s+(?:apenas\s+|somente\s+)?com\s+a\s+lista[.!]?\s*
+            |
+            (?:List|Show)\s+(?:the\s+)?(?:files|directories|folders)(?:\s+and\s+(?:directories|folders))?\s+(?:in|of|from)\s+(?:the\s+)?(?:current\s+)?(?:workspace|directory|folder)\s*(?:using\s+a\s+terminal\s+command)?\s+and\s+(?:answer|reply|respond)\s+(?:only\s+)?with\s+the\s+list[.!]?\s*
+        )\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant |
+        RegexOptions.IgnorePatternWhitespace | RegexOptions.Compiled);
+
     private static readonly Regex VerbatimAnswerRequestRegex = new(
         @"\b(?:responda|responder|resposta|reply|answer|retorne|devolva|output)\b[^.\n]{0,60}\b(?:apenas|somente|s[oó]|only)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1085,6 +1094,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         var started = Stopwatch.GetTimestamp();
         var waitingForAction = !session.IsDryRun;
         var checkSingleRead = false;
+        var checkSingleListing = false;
         var attempts = 0;
         var runId = session.Request.RunId?.ToString("N") ?? "unbound";
         session.EmitValidationStarted();
@@ -1132,6 +1142,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
                     logger.Log($"[AGENT] Decision run={runId} attempt={attempts} durationMs={(long)Stopwatch.GetElapsedTime(decisionStarted).TotalMilliseconds} cancelled={cancellationToken.IsCancellationRequested}");
                 }
             }
+            else if (checkSingleListing && TryCompleteSingleDirectoryListing(session, session.Request.Prompt) is { } listingCompletion)
+            {
+                checkSingleListing = false;
+                localDecision = true;
+                decisionAttempt = DecisionAttempt.Success(listingCompletion);
+            }
             else if (checkSingleRead && TryCompleteSingleCodeRead(session, session.Request.Prompt) is { } completion)
             {
                 // A failed deterministic verification must return to the planner.
@@ -1142,6 +1158,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             else
             {
                 checkSingleRead = false;
+                checkSingleListing = false;
                 decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
             }
             if (!decisionAttempt.Succeeded)
@@ -1310,6 +1327,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
                 checkSingleRead = !session.IsDryRun && session.StepNumber == 2;
+                checkSingleListing = !session.IsDryRun && session.StepNumber == 2;
             }
 
             await PersistRunAsync(
@@ -1349,6 +1367,74 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 RequiresSafetyReview = true
             }
         };
+    }
+
+    private static AgentActionDecision? TryCompleteSingleDirectoryListing(
+        AgentActionSession session,
+        string prompt)
+    {
+        if (session.Evidence is not [{ Success: true, OperationKind: OperationKind.TerminalCommand,
+                Command: { } command, StdOut: { } output }] ||
+            session.Plan.Any(step => step.Status != "completed") ||
+            !SingleDirectoryListingRequest.IsMatch(prompt))
+        {
+            return null;
+        }
+
+        var listing = output.Trim();
+        if (listing.Length is 0 or > 8000 ||
+            !IsSimpleDirectoryListingCommand(command))
+        {
+            return null;
+        }
+
+        return new AgentActionDecision
+        {
+            IsComplete = true,
+            CompletionMessage = listing,
+            ReasoningSummary = prompt.TrimStart().StartsWith("Liste", StringComparison.OrdinalIgnoreCase) ||
+                              prompt.TrimStart().StartsWith("Listar", StringComparison.OrdinalIgnoreCase) ||
+                              prompt.TrimStart().StartsWith("Mostre", StringComparison.OrdinalIgnoreCase)
+                ? "A listagem solicitada foi obtida."
+                : "The requested directory listing was captured."
+        };
+    }
+
+    private static bool IsSimpleDirectoryListingCommand(string command)
+    {
+        var inner = command.Trim();
+        var wrapper = Regex.Match(
+            inner,
+            @"\A(?:\S*/)?(?:ba|z)?sh\s+-c\s+""(?<inner>.*)""\z",
+            RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        if (!wrapper.Success)
+        {
+            wrapper = Regex.Match(
+                inner,
+                @"\A(?:\S*[\\/])?(?:powershell|pwsh)(?:\.exe)?\s+-(?:Command|c)\s+""(?<inner>.*)""\z",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        }
+        if (!wrapper.Success)
+        {
+            wrapper = Regex.Match(
+                inner,
+                @"\Acmd(?:\.exe)?\s+/c\s+(?<inner>.+)\z",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        }
+        if (wrapper.Success)
+        {
+            inner = wrapper.Groups["inner"].Value.Replace("\\\"", "\"", StringComparison.Ordinal);
+        }
+
+        if (inner.IndexOfAny([';', '|', '&', '<', '>', '`', '$', '\n', '\r']) >= 0)
+        {
+            return false;
+        }
+
+        return Regex.IsMatch(
+            inner.TrimStart(),
+            @"\A(?:ls|dir|get-childitem|gci)(?:\s|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session, string prompt)
@@ -8516,6 +8602,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             - Keep step IDs stable and dependencies acyclic. Match the action objective to the step description. The executor marks completed steps after success.
             - After PlannedPatch/FileWrite/ScriptContent, verify using a command valid for this runtime.
             - After TerminalCommand, verify the output matches the objective.
+            - If a command already succeeded and its output answers the request, set isComplete=true with that output instead of repeating the command.
             - Use PlannedPatch for new code or for changing multiple code files. Use FileWrite for a single text/data file (README, notes, JSON, config). Use ScriptContent only for a runnable script.
             - Use ProjectScaffold ONLY when the user explicitly asks for a new project from a listed template and does not ask for specific file content. Never use ProjectScaffold for HTML/CSS/JavaScript/frontend requests or when the request names files (for example index.html or script.js); write those files with PlannedPatch.
             - To create or change file content, write the COMPLETE REAL content with PlannedPatch, FileWrite or ScriptContent. Never use TerminalCommand with echo/cat/redirection to create code files.

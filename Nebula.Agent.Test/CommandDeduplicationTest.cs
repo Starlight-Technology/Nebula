@@ -45,6 +45,7 @@ public sealed class CommandDeduplicationTest
 
         Assert.False(result.Allowed);
         Assert.Contains("same command", result.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("isComplete=true", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -204,7 +204,9 @@ public sealed class CommandDeduplication
                 return CommandDeduplicationResult.Block(
                     "The same command was already executed successfully and the workspace " +
                     "state has not changed since. Repeating it cannot produce new evidence. " +
-                    "Provide a different command or update the workspace first.");
+                    "If the previous successful output already satisfies the objective, " +
+                    "set isComplete=true with that output. Otherwise provide a different " +
+                    "command or update the workspace first.");
             }
 
             return CommandDeduplicationResult.Allow(
