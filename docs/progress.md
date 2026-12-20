@@ -1,5 +1,13 @@
 # Progresso em 2026-12-18
 
+## 2026-12-19 — execução controlada de benchmarks em workspaces descartáveis
+
+`AgentRunBenchmarkExecutionOptions`, `AgentRunBenchmarkExecutionResult`, `IAgentRunBenchmarkExecutor` e o CLI `--execute-agent-benchmark <results-workspace> <model> <case-id> [...]` adicionam execução manual e controlada do corpus. O executor valida seleção/limites, seleciona o modelo via `ILlamaClient.SelectModelAsync`, materializa cada caso em workspace temporário próprio com `AgentRunBenchmarkWorkspace`, submete um run Agent normal sem autoaprovação, aguarda término com polling limitado e persiste um relatório por caso no workspace de resultados separado via `AgentRunBenchmarkService.EvaluateAndPersistAsync`; depois agrega a suíte com `AgentRunBenchmarkSuiteService`. O `SelectedModel` resolvido é registrado na requisição porque o runner envia esse valor ao cliente LLM.
+
+Timeout cancela o run e aguarda settle; cancelamento não confirmado, erro ao consultar status ou `AwaitingApproval` preservam o workspace para inspeção e falham fechado. Somente após término terminal confirmado e persistência o workspace descartável é apagado. Opções vêm de `Nebula:Benchmarks:MaxSteps`, `MaxRetriesPerStep`, `RunTimeoutSeconds`, `SettleTimeoutSeconds` e `PollIntervalMilliseconds`; o parser rejeita argumentos/casos/modelo inválidos antes de abrir PostgreSQL.
+
+Testes determinísticos com fakes cobrem execução de dois casos com relatórios/suíte e limpeza, modelo indisponível, timeout com cancelamento resolvido, timeout sem settle, `AwaitingApproval`, parser e persistência separada source/results. Filtro `AgentRunBenchmark`: 54 passaram. Agent 1.075/8 skips, Autonomy 63/5, App 58, Web 27, Habitat 16. Build completo incluindo Android: 0 avisos/erros em 45,20 s. Smoke do CLI rejeitou argumento ausente/case desconhecido com exit 2 antes do banco e listou os seis casos. PostgreSQL não foi reexecutado (persistência inalterada); ensaio real com Ollama/PostgreSQL ainda pendente.
+
 ## 2026-12-19 — corpus v2 de benchmarks com bug, testes e refactor
 
 `AgentRunBenchmarkCorpus` foi ampliado para a versão 2 com seis casos e dez fixtures locais sem dependências externas. Além de leitura, escrita/leitura e build/run, o corpus agora cobre:

@@ -169,6 +169,33 @@ if (summarizeBenchmarksIndex >= 0)
     return;
 }
 
+AgentRunBenchmarkExecutionCommand? benchmarkExecutionCommand = null;
+var executeBenchmarkIndex = Array.FindIndex(args, argument =>
+    string.Equals(argument, "--execute-agent-benchmark", StringComparison.OrdinalIgnoreCase));
+if (executeBenchmarkIndex >= 0)
+{
+    if (args.Length < executeBenchmarkIndex + 4)
+    {
+        Console.Error.WriteLine(
+            "Usage: Nebula.Cli --execute-agent-benchmark <results-workspace> <model> <case-id> [...]");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    try
+    {
+        benchmarkExecutionCommand = AgentRunBenchmarkExecutionParser.Parse(
+            args.Skip(executeBenchmarkIndex + 1),
+            benchmarkCases);
+    }
+    catch (ArgumentException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 2;
+        return;
+    }
+}
+
 if (args.Contains("--train-command-safety", StringComparer.OrdinalIgnoreCase))
 {
     var trainingDataPath = configuration["COMMAND_SAFETY_TRAINING_DATA"]
@@ -682,6 +709,71 @@ using var host = hostBuilder.Build();
 
 await PostgresDatabaseInitializer.InitializeWithRetryAsync(host.Services);
 await host.StartAsync();
+if (benchmarkExecutionCommand is not null)
+{
+    var benchmarkStopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+    try
+    {
+        using var scope = host.Services.CreateScope();
+        var executor = scope.ServiceProvider.GetRequiredService<IAgentRunBenchmarkExecutor>();
+        var options = new AgentRunBenchmarkExecutionOptions(
+            benchmarkExecutionCommand.ModelName,
+            MaxSteps: int.TryParse(configuration["Nebula:Benchmarks:MaxSteps"], out var benchmarkMaxSteps)
+                ? benchmarkMaxSteps
+                : AgentRunBenchmarkExecutionOptions.DefaultMaxSteps,
+            MaxRetriesPerStep: int.TryParse(configuration["Nebula:Benchmarks:MaxRetriesPerStep"], out var benchmarkMaxRetries)
+                ? benchmarkMaxRetries
+                : AgentRunBenchmarkExecutionOptions.DefaultMaxRetriesPerStep,
+            RunTimeout: TimeSpan.FromSeconds(
+                int.TryParse(configuration["Nebula:Benchmarks:RunTimeoutSeconds"], out var benchmarkRunTimeout)
+                    ? benchmarkRunTimeout
+                    : (int)AgentRunBenchmarkExecutionOptions.DefaultRunTimeout.TotalSeconds),
+            SettleTimeout: TimeSpan.FromSeconds(
+                int.TryParse(configuration["Nebula:Benchmarks:SettleTimeoutSeconds"], out var benchmarkSettleTimeout)
+                    ? benchmarkSettleTimeout
+                    : (int)AgentRunBenchmarkExecutionOptions.DefaultSettleTimeout.TotalSeconds),
+            PollInterval: TimeSpan.FromMilliseconds(
+                int.TryParse(configuration["Nebula:Benchmarks:PollIntervalMilliseconds"], out var benchmarkPollInterval)
+                    ? benchmarkPollInterval
+                    : (int)AgentRunBenchmarkExecutionOptions.DefaultPollInterval.TotalMilliseconds));
+
+        var execution = await executor.ExecuteAsync(
+            benchmarkExecutionCommand.ReportWorkspaceRoot,
+            benchmarkExecutionCommand.CaseIds,
+            options,
+            benchmarkStopping);
+        Console.WriteLine(JsonSerializer.Serialize(execution, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            WriteIndented = true
+        }));
+        if (execution.Reports
+            .SelectMany(report => report.Summary.Results)
+            .Any(result => !result.Passed))
+        {
+            Environment.ExitCode = 1;
+        }
+    }
+    catch (OperationCanceledException) when (benchmarkStopping.IsCancellationRequested)
+    {
+        Console.Error.WriteLine("Encerramento solicitado.");
+        Environment.ExitCode = 2;
+    }
+    catch (Exception exception) when (exception is ArgumentException
+        or IOException
+        or InvalidOperationException
+        or HttpRequestException)
+    {
+        Console.Error.WriteLine(exception.Message);
+        Environment.ExitCode = 2;
+    }
+    finally
+    {
+        await host.StopAsync();
+    }
+
+    return;
+}
+
 if (autonomyWorkerMode)
 {
     Console.WriteLine("Nebula autonomy worker running. Press Ctrl+C to stop.");

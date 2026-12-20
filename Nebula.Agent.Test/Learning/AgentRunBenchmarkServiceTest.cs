@@ -51,6 +51,39 @@ public sealed class AgentRunBenchmarkServiceTest
     }
 
     [Fact]
+    public async Task evaluate_and_persist_async_must_keep_report_out_of_disposable_source_workspace()
+    {
+        var sourceRoot = CreateWorkspace();
+        var reportRoot = CreateWorkspace();
+        try
+        {
+            var id = Guid.NewGuid();
+            var run = CreateRun(id, sourceRoot, "verified output");
+            var store = new Mock<IAgentRunStore>();
+            store.Setup(value => value.GetRunAsync(id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(run);
+            var service = new AgentRunBenchmarkService(store.Object);
+
+            var report = await service.EvaluateAndPersistAsync(
+                sourceRoot,
+                reportRoot,
+                [new AgentRunBenchmarkCase("read", "Read file", [Nebula.Core.Operations.OperationKind.FileRead],
+                    ["verified output"])],
+                [new AgentRunBenchmarkSelection("read", id)]);
+
+            Assert.True(report.Summary.Results.Single().Passed);
+            Assert.False(Directory.Exists(Path.Combine(sourceRoot, ".nebula")));
+            var files = Directory.GetFiles(Path.Combine(reportRoot, ".nebula", "benchmarks", "agent-runs"), "*.json");
+            Assert.Equal(report.Id.ToString("N"), Path.GetFileNameWithoutExtension(Assert.Single(files)));
+        }
+        finally
+        {
+            Directory.Delete(sourceRoot, recursive: true);
+            Directory.Delete(reportRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task evaluate_async_must_reject_runs_from_another_workspace_before_writing()
     {
         var selectedRoot = CreateWorkspace();

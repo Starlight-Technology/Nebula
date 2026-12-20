@@ -63,6 +63,41 @@ public interface IAgentRunBenchmarkService
         IReadOnlyList<AgentRunBenchmarkCase> cases,
         IReadOnlyList<AgentRunBenchmarkSelection> selections,
         CancellationToken cancellationToken = default);
+
+    Task<AgentRunBenchmarkReport> EvaluateAndPersistAsync(
+        string sourceWorkspaceRoot,
+        string reportWorkspaceRoot,
+        IReadOnlyList<AgentRunBenchmarkCase> cases,
+        IReadOnlyList<AgentRunBenchmarkSelection> selections,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed record AgentRunBenchmarkExecutionOptions(
+    string ModelName,
+    int MaxSteps = AgentRunBenchmarkExecutionOptions.DefaultMaxSteps,
+    int MaxRetriesPerStep = AgentRunBenchmarkExecutionOptions.DefaultMaxRetriesPerStep,
+    TimeSpan? RunTimeout = null,
+    TimeSpan? SettleTimeout = null,
+    TimeSpan? PollInterval = null)
+{
+    public const int DefaultMaxSteps = 20;
+    public const int DefaultMaxRetriesPerStep = 2;
+    public static readonly TimeSpan DefaultRunTimeout = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan DefaultSettleTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(500);
+}
+
+public sealed record AgentRunBenchmarkExecutionResult(
+    IReadOnlyList<AgentRunBenchmarkReport> Reports,
+    AgentRunBenchmarkSuiteReport Suite);
+
+public interface IAgentRunBenchmarkExecutor
+{
+    Task<AgentRunBenchmarkExecutionResult> ExecuteAsync(
+        string reportWorkspaceRoot,
+        IReadOnlyList<string> caseIds,
+        AgentRunBenchmarkExecutionOptions options,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record AgentRunBenchmarkSuiteMetrics(
