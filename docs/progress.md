@@ -1,5 +1,17 @@
 # Progresso em 2026-12-18
 
+## 2026-12-19 — corpus v2 de benchmarks com bug, testes e refactor
+
+`AgentRunBenchmarkCorpus` foi ampliado para a versão 2 com seis casos e dez fixtures locais sem dependências externas. Além de leitura, escrita/leitura e build/run, o corpus agora cobre:
+
+- `fix-bug-v1`: `fixtures/BugFix/Program.cs` contém um bug de cálculo que imprime `NEBULA-CORPUS-FIX-WRONG`; a correção deve preservar o marcador exigido `NEBULA-CORPUS-FIX-001`.
+- `write-tests-v1`: o projeto `fixtures/TestTarget` só compila quando o agente cria `Tests.cs` com `TestTarget.Tests.Run`, cobrindo `Calculator.Add`, `Calculator.Divide` e divisão por zero; o marcador esperado é `NEBULA-CORPUS-TEST-001`.
+- `refactor-v1`: o agente deve extrair a formatação repetida em `fixtures/RefactorTarget/Program.cs` sem mudar a saída esperada `NEBULA-CORPUS-REFACTOR-001`.
+
+Todos os casos mantêm operações/artefatos/termos obrigatórios, limites de ações/retries, bloqueio de exceções de segurança e aprovações, além de checklists humanas separadas; nenhum caso executa tarefas automaticamente. O teste focado de corpus agora também materializa as fixtures e executa `dotnet run` dos projetos de bug (confirmando o marcador errado inicial), refactor (marcador correto) e testes (com um `Tests.cs` mínimo) dentro do Toolbox.
+
+Validação: 40 testes do filtro `AgentRunBenchmark` passaram; Agent 1.061 aprovados e 8 integrações opt-in ignoradas, App 58, Web 27; build completo incluindo Android com 0 avisos/erros em 46,45 s; smoke do CLI `--list-agent-benchmarks` listou os seis IDs. Persistência não mudou, então PostgreSQL não foi reexecutado. Ainda faltam execução controlada do corpus, dimensões operacionais amplas e validação em navegador.
+
 ## 2026-12-19 — comparação histórica por caso e modelo
 
 `AgentRunBenchmarkSuiteHistoryEntry` agora carrega também os agregados por caso e por modelo (`Cases`/`Models`), sem reter as listas completas de resultados. `AgentRunBenchmarkSuiteEvaluator` limita cada suíte a 100 grupos de caso e 100 grupos de modelo (`MaximumGroupsPerSuite`), tanto na geração (`Summarize`) quanto na validação (`ValidateSuiteReport`), preservando o limite de memória de `ListRecentAsync`.

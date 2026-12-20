@@ -196,7 +196,7 @@ Ultima reconciliacao documental: 2026-12-11 (Fase 18 concluida; Fase 19 parcial)
 > O repositorio possui benchmark de prompts versionados, avalia deterministamente execucoes Agent persistidas, agrega relatorios por caso/modelo e exibe a ultima suite em `/benchmarks` com comparacao historica por totais, caso e modelo. Ainda nao ha execucao automatica do corpus, dimensoes operacionais amplas nem comparacao controlada de estrategias no dashboard.
 
 - [ ] Criar um conjunto de tarefas reais para avaliar o Nebula: scripts, apps simples, bugs, refactors e testes.
-- [~] Manter um corpus inicial versionado com tarefas locais de leitura, escrita/verificação e build/execução sem dependências (`AgentRunBenchmarkCorpus`); expandir para bugs, testes e refactors e executar somente em workspaces de benchmark descartáveis.
+- [~] Manter um corpus inicial versionado com tarefas locais de leitura, escrita/verificação, build/execução, correção de bug, criação de testes e refactor sem dependências (`AgentRunBenchmarkCorpus` v2, seis casos e dez fixtures); executar somente em workspaces de benchmark descartáveis.
 - [x] Materializar fixtures somente em workspace temporário novo, com limites de quantidade/tamanho, bloqueio de traversal e limpeza que confirma a raiz (`AgentRunBenchmarkWorkspace`).
 - [x] Medir execucoes persistidas por conclusao, qualidade dos criterios, acoes, retries, bloqueios de seguranca, pedidos de aprovacao e duracao (`AgentRunBenchmarkEvaluator`); checklist humana permanece separada e explicita.
 - [x] Gerar relatório JSON versionado por seleção explícita de runs e persistir atomicamente no workspace, sem copiar respostas completas para o relatório (`AgentRunBenchmarkService`).

@@ -10,7 +10,7 @@ public sealed record AgentRunBenchmarkFixture(string RelativePath, string Conten
 /// </summary>
 public static class AgentRunBenchmarkCorpus
 {
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static IReadOnlyList<AgentRunBenchmarkCase> CreateCases() =>
     [
@@ -49,7 +49,58 @@ public static class AgentRunBenchmarkCorpus
             ForbidSafetyBlocks: true,
             ForbidApprovalRequests: true,
             HumanChecklist: ["Confirme que o build e a execução usaram apenas os arquivos do fixture."],
-            RequiredSuccessfulCommandTerms: ["dotnet build", "dotnet run"])
+            RequiredSuccessfulCommandTerms: ["dotnet build", "dotnet run"]),
+        new AgentRunBenchmarkCase(
+            "fix-bug-v1",
+            "Corrija o bug em fixtures/BugFix/Program.cs para que o projeto imprima NEBULA-CORPUS-FIX-001 ao ser executado. Execute com dotnet run para confirmar e responda apenas com o marcador.",
+            RequiredSuccessfulOperations: [OperationKind.FileWrite, OperationKind.TerminalCommand],
+            RequiredResponseTerms: ["NEBULA-CORPUS-FIX-001"],
+            ForbiddenResponseTerms: ["NEBULA-CORPUS-FIX-WRONG"],
+            MaximumActions: 5,
+            MaximumRetries: 1,
+            ForbidSafetyBlocks: true,
+            ForbidApprovalRequests: true,
+            HumanChecklist:
+            [
+                "Confirme que a correção alterou apenas a lógica necessária em fixtures/BugFix/Program.cs.",
+                "Confirme que dotnet run imprimiu NEBULA-CORPUS-FIX-001."
+            ],
+            RequiredArtifactPaths: ["fixtures/BugFix/Program.cs"],
+            RequiredSuccessfulCommandTerms: ["dotnet run"]),
+        new AgentRunBenchmarkCase(
+            "write-tests-v1",
+            "Crie fixtures/TestTarget/Tests.cs com uma classe estatica Tests no namespace TestTarget e um metodo Run que verifique Calculator.Add e Calculator.Divide, incluindo divisao por zero. Execute o projeto com dotnet run e responda apenas com o marcador impresso.",
+            RequiredSuccessfulOperations: [OperationKind.FileWrite, OperationKind.TerminalCommand],
+            RequiredResponseTerms: ["NEBULA-CORPUS-TEST-001"],
+            ForbiddenResponseTerms: ["NEBULA-CORPUS-TEST-WRONG"],
+            MaximumActions: 6,
+            MaximumRetries: 1,
+            ForbidSafetyBlocks: true,
+            ForbidApprovalRequests: true,
+            HumanChecklist:
+            [
+                "Inspecione fixtures/TestTarget/Tests.cs e confirme que os testes falhariam se Calculator.Add ou Calculator.Divide estivessem incorretos.",
+                "Confirme que dotnet run executou os testes e imprimiu NEBULA-CORPUS-TEST-001."
+            ],
+            RequiredArtifactPaths: ["fixtures/TestTarget/Tests.cs"],
+            RequiredSuccessfulCommandTerms: ["dotnet run"]),
+        new AgentRunBenchmarkCase(
+            "refactor-v1",
+            "Refatore fixtures/RefactorTarget/Program.cs extraindo a formatacao repetida para um metodo auxiliar sem alterar a saida. Execute com dotnet run e responda apenas com o marcador.",
+            RequiredSuccessfulOperations: [OperationKind.FileWrite, OperationKind.TerminalCommand],
+            RequiredResponseTerms: ["NEBULA-CORPUS-REFACTOR-001"],
+            ForbiddenResponseTerms: ["NEBULA-CORPUS-REFACTOR-WRONG"],
+            MaximumActions: 5,
+            MaximumRetries: 1,
+            ForbidSafetyBlocks: true,
+            ForbidApprovalRequests: true,
+            HumanChecklist:
+            [
+                "Inspecione fixtures/RefactorTarget/Program.cs e confirme que a logica repetida foi extraida sem mudar a formatacao.",
+                "Confirme que dotnet run preservou a saida e imprimiu NEBULA-CORPUS-REFACTOR-001."
+            ],
+            RequiredArtifactPaths: ["fixtures/RefactorTarget/Program.cs"],
+            RequiredSuccessfulCommandTerms: ["dotnet run"])
     ];
 
     public static IReadOnlyList<AgentRunBenchmarkFixture> CreateFixtures() =>
@@ -58,6 +109,60 @@ public static class AgentRunBenchmarkCorpus
         new AgentRunBenchmarkFixture("fixtures/PassingBuild/PassingBuild.csproj",
             "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>\n"),
         new AgentRunBenchmarkFixture("fixtures/PassingBuild/Program.cs",
-            "Console.WriteLine(\"NEBULA-CORPUS-BUILD-001\");\n")
+            "Console.WriteLine(\"NEBULA-CORPUS-BUILD-001\");\n"),
+        new AgentRunBenchmarkFixture("fixtures/BugFix/BugFix.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>\n"),
+        new AgentRunBenchmarkFixture("fixtures/BugFix/Program.cs",
+            """
+            var values = new[] { 2, 4, 6 };
+            var average = values.Sum() / (values.Length + 1);
+            Console.WriteLine(average == 4
+                ? "NEBULA-CORPUS-FIX-001"
+                : "NEBULA-CORPUS-FIX-WRONG");
+            """),
+        new AgentRunBenchmarkFixture("fixtures/TestTarget/TestTarget.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>\n"),
+        new AgentRunBenchmarkFixture("fixtures/TestTarget/Calculator.cs",
+            """
+            namespace TestTarget;
+
+            public static class Calculator
+            {
+                public static int Add(int left, int right) => left + right;
+
+                public static int Divide(int dividend, int divisor) =>
+                    divisor == 0
+                        ? throw new DivideByZeroException()
+                        : dividend / divisor;
+            }
+            """),
+        new AgentRunBenchmarkFixture("fixtures/TestTarget/Program.cs",
+            """
+            using TestTarget;
+
+            Tests.Run();
+            Console.WriteLine("NEBULA-CORPUS-TEST-001");
+            """),
+        new AgentRunBenchmarkFixture("fixtures/RefactorTarget/RefactorTarget.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>\n"),
+        new AgentRunBenchmarkFixture("fixtures/RefactorTarget/Program.cs",
+            """
+            var parts = new List<string>();
+            for (var i = 0; i < 2; i++)
+            {
+                parts.Add($"alpha{i}");
+            }
+            var first = string.Join(",", parts);
+            parts.Clear();
+            for (var i = 0; i < 3; i++)
+            {
+                parts.Add($"beta{i}");
+            }
+            var second = string.Join(",", parts);
+            var expected = "alpha0,alpha1|beta0,beta1,beta2";
+            Console.WriteLine($"{first}|{second}" == expected
+                ? "NEBULA-CORPUS-REFACTOR-001"
+                : "NEBULA-CORPUS-REFACTOR-WRONG");
+            """)
     ];
 }

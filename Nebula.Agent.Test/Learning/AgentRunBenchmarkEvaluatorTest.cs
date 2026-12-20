@@ -13,14 +13,20 @@ public sealed class AgentRunBenchmarkEvaluatorTest
         var cases = AgentRunBenchmarkCorpus.CreateCases();
         var fixtures = AgentRunBenchmarkCorpus.CreateFixtures();
 
-        Assert.Equal(1, AgentRunBenchmarkCorpus.Version);
-        Assert.Equal(3, cases.Count);
+        Assert.Equal(2, AgentRunBenchmarkCorpus.Version);
+        Assert.Equal(6, cases.Count);
         Assert.Equal(cases.Count, cases.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.All(cases, item => Assert.False(string.IsNullOrWhiteSpace(item.Prompt)));
         Assert.All(fixtures, item => Assert.False(Path.IsPathRooted(item.RelativePath)));
         Assert.Equal(fixtures.Count, fixtures.Select(item => item.RelativePath).Distinct(StringComparer.Ordinal).Count());
         Assert.Contains(cases, item => item.RequiredArtifactPaths?.Contains(
             "artifacts/benchmark-output.txt", StringComparer.Ordinal) == true);
+        Assert.Contains(cases, item => item.Id == "fix-bug-v1" &&
+            item.RequiredArtifactPaths?.Contains("fixtures/BugFix/Program.cs", StringComparer.Ordinal) == true);
+        Assert.Contains(cases, item => item.Id == "write-tests-v1" &&
+            item.RequiredArtifactPaths?.Contains("fixtures/TestTarget/Tests.cs", StringComparer.Ordinal) == true);
+        Assert.Contains(cases, item => item.Id == "refactor-v1" &&
+            item.RequiredArtifactPaths?.Contains("fixtures/RefactorTarget/Program.cs", StringComparer.Ordinal) == true);
     }
 
     [Fact]
