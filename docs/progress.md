@@ -1,5 +1,11 @@
 # Progresso em 2026-12-18
 
+## 2026-12-20 — primeiro ensaio real do executor de benchmarks
+
+Um caso `read-marker-v1` foi executado ponta a ponta pelo CLI contra PostgreSQL 15 descartável e um container Ollama novo com `qwen2.5-coder:3b` (`f72c60cabf62`), somente CPU, três CPUs e 6 GB. A primeira tentativa revelou um defeito real: o executor submetia o run Agent sem gravar a linha de auditoria em `requests`, então o primeiro insert em `commands` violava `FK_commands_requests_RequestId`; o runner não conseguia persistir a falha e o run acabou recuperado como "worker heartbeat expired". `AgentRunBenchmarkExecutor` agora persiste um `PromptRequest` com o `RequestId` do run antes de submeter, e o teste focado verifica a auditoria antes da orquestração.
+
+A repetição terminou com exit 0, `completedRuns=1`, `passedRuns=1`, qualidade 1, resposta exata `NEBULA-CORPUS-READ-001`, duas ações bem-sucedidas (FileRead e `cat`), zero retries, zero bloqueios e zero aprovações em 319,465 s. Um relatório por caso e uma suíte foram persistidos no workspace de resultados separado, e o workspace descartável de origem foi removido. Filtro `AgentRunBenchmark` passou 54 testes. Os outros cinco casos do corpus, agregação real entre modelos e dimensões operacionais de custo/satisfação continuam pendentes.
+
 ## 2026-12-19 — execução controlada de benchmarks em workspaces descartáveis
 
 `AgentRunBenchmarkExecutionOptions`, `AgentRunBenchmarkExecutionResult`, `IAgentRunBenchmarkExecutor` e o CLI `--execute-agent-benchmark <results-workspace> <model> <case-id> [...]` adicionam execução manual e controlada do corpus. O executor valida seleção/limites, seleciona o modelo via `ILlamaClient.SelectModelAsync`, materializa cada caso em workspace temporário próprio com `AgentRunBenchmarkWorkspace`, submete um run Agent normal sem autoaprovação, aguarda término com polling limitado e persiste um relatório por caso no workspace de resultados separado via `AgentRunBenchmarkService.EvaluateAndPersistAsync`; depois agrega a suíte com `AgentRunBenchmarkSuiteService`. O `SelectedModel` resolvido é registrado na requisição porque o runner envia esse valor ao cliente LLM.

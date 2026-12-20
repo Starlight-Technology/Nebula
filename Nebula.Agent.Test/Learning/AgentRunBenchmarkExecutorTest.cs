@@ -1,6 +1,7 @@
 using Moq;
 
 using Nebula.Agent.Application;
+using Nebula.Agent.Data;
 using Nebula.Agent.Application.Events;
 using Nebula.Core.Agent;
 using Nebula.Core.Commands;
@@ -19,8 +20,10 @@ public sealed class AgentRunBenchmarkExecutorTest
         var reportRoot = CreateWorkspace("results");
         var runs = new Dictionary<Guid, AgentRun>();
         var requests = new List<AgentActionRunRequest>();
+        var auditedRequests = new List<PromptRequest>();
         var orchestrator = new FakeOrchestrator((request, runId) =>
         {
+            Assert.Contains(auditedRequests, audited => audited.Id == request.RequestId);
             requests.Add(request);
             var run = CreateCompliantRun(request, runId);
             runs[runId] = run;
@@ -31,11 +34,17 @@ public sealed class AgentRunBenchmarkExecutorTest
         llama.Setup(client => client.SelectModelAsync("requested-model", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         llama.SetupGet(client => client.SelectedModel).Returns("resolved-model:latest");
+        var promptRepository = CreatePromptRequests();
+        promptRepository
+            .Setup(repository => repository.SaveAsync(It.IsAny<PromptRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<PromptRequest, CancellationToken>((request, _) => auditedRequests.Add(request))
+            .ReturnsAsync((PromptRequest request, CancellationToken _) => request);
         var executor = new AgentRunBenchmarkExecutor(
             llama.Object,
             orchestrator,
             new AgentRunBenchmarkService(store.Object),
-            new AgentRunBenchmarkSuiteService());
+            new AgentRunBenchmarkSuiteService(),
+            promptRepository.Object);
 
         try
         {
@@ -53,6 +62,12 @@ public sealed class AgentRunBenchmarkExecutorTest
                 client => client.SelectModelAsync("requested-model", It.IsAny<CancellationToken>()),
                 Times.Once);
             Assert.Equal(2, requests.Count);
+            Assert.Equal(2, auditedRequests.Count);
+            Assert.All(auditedRequests, request =>
+            {
+                Assert.Equal(InteractionMode.Agent, request.Mode);
+                Assert.Equal(nameof(InteractionMode.Agent), request.Classification);
+            });
             Assert.Equal(2, requests.Select(request => request.WorkspaceRoot).Distinct().Count());
             Assert.All(requests, request =>
             {
@@ -129,7 +144,8 @@ public sealed class AgentRunBenchmarkExecutorTest
             llama.Object,
             orchestrator,
             new AgentRunBenchmarkService(CreateStore(runs, orchestrator).Object),
-            new AgentRunBenchmarkSuiteService());
+            new AgentRunBenchmarkSuiteService(),
+            CreatePromptRequests().Object);
 
         try
         {
@@ -189,7 +205,8 @@ public sealed class AgentRunBenchmarkExecutorTest
             CreateLlama("bench-model").Object,
             orchestrator,
             new AgentRunBenchmarkService(CreateStore(runs, orchestrator).Object),
-            new AgentRunBenchmarkSuiteService());
+            new AgentRunBenchmarkSuiteService(),
+            CreatePromptRequests().Object);
 
         try
         {
@@ -249,7 +266,8 @@ public sealed class AgentRunBenchmarkExecutorTest
             CreateLlama("bench-model").Object,
             orchestrator,
             new AgentRunBenchmarkService(CreateStore(runs, orchestrator).Object),
-            new AgentRunBenchmarkSuiteService());
+            new AgentRunBenchmarkSuiteService(),
+            CreatePromptRequests().Object);
 
         try
         {
@@ -290,7 +308,8 @@ public sealed class AgentRunBenchmarkExecutorTest
             llama.Object,
             orchestrator,
             new AgentRunBenchmarkService(new Mock<IAgentRunStore>().Object),
-            new AgentRunBenchmarkSuiteService());
+            new AgentRunBenchmarkSuiteService(),
+            CreatePromptRequests().Object);
 
         try
         {
@@ -307,6 +326,14 @@ public sealed class AgentRunBenchmarkExecutorTest
         {
             Directory.Delete(reportRoot, recursive: true);
         }
+    }
+
+    private static Mock<IPromptRequestRepository> CreatePromptRequests()
+    {
+        var repository = new Mock<IPromptRequestRepository>();
+        repository.Setup(value => value.SaveAsync(It.IsAny<PromptRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PromptRequest request, CancellationToken _) => request);
+        return repository;
     }
 
     private static Mock<ILlamaClient> CreateLlama(string selectedModel)

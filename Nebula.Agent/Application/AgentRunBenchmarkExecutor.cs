@@ -1,4 +1,5 @@
 using Nebula.Agent;
+using Nebula.Agent.Data;
 using Nebula.Core.Agent;
 using Nebula.Core.Interactions;
 using Nebula.Core.Learning;
@@ -10,7 +11,8 @@ public sealed class AgentRunBenchmarkExecutor(
     ILlamaClient llamaClient,
     IAgentRunOrchestrator orchestrator,
     IAgentRunBenchmarkService benchmarkService,
-    IAgentRunBenchmarkSuiteService suiteService) : IAgentRunBenchmarkExecutor
+    IAgentRunBenchmarkSuiteService suiteService,
+    IPromptRequestRepository promptRequests) : IAgentRunBenchmarkExecutor
 {
     private static readonly HashSet<string> TerminalStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -168,6 +170,13 @@ public sealed class AgentRunBenchmarkExecutor(
             Guid runId;
             try
             {
+                await promptRequests.SaveAsync(new PromptRequest
+                {
+                    Id = request.RequestId,
+                    Prompt = request.Prompt,
+                    Mode = InteractionMode.Agent,
+                    Classification = InteractionMode.Agent.ToString()
+                }, cancellationToken);
                 runId = await orchestrator.RunAsync(request, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
