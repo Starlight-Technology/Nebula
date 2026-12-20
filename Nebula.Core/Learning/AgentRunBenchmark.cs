@@ -104,7 +104,9 @@ public sealed record AgentRunBenchmarkSuiteHistoryEntry(
     DateTimeOffset CreatedAt,
     int SourceReportCount,
     int DuplicateEvaluationCount,
-    AgentRunBenchmarkSuiteMetrics Metrics);
+    AgentRunBenchmarkSuiteMetrics Metrics,
+    IReadOnlyList<AgentRunBenchmarkCaseSuiteMetrics> Cases,
+    IReadOnlyList<AgentRunBenchmarkModelSuiteMetrics> Models);
 
 public interface IAgentRunBenchmarkSuiteService
 {
@@ -360,6 +362,7 @@ public static class AgentRunBenchmarkSuiteEvaluator
     public const int SchemaVersion = 1;
     public const int MaximumReports = 256;
     public const int MaximumResultsPerReport = 100;
+    public const int MaximumGroupsPerSuite = 100;
 
     public static AgentRunBenchmarkSuiteReport Summarize(
         IReadOnlyList<AgentRunBenchmarkReport> reports,
@@ -424,6 +427,11 @@ public static class AgentRunBenchmarkSuiteEvaluator
                 group.Key,
                 Aggregate(group)))
             .ToArray();
+        if (cases.Length > MaximumGroupsPerSuite || models.Length > MaximumGroupsPerSuite)
+        {
+            throw new InvalidDataException(
+                $"A benchmark suite may contain at most {MaximumGroupsPerSuite} case and model groups.");
+        }
 
         return new AgentRunBenchmarkSuiteReport(
             SchemaVersion,
@@ -473,6 +481,13 @@ public static class AgentRunBenchmarkSuiteEvaluator
         {
             throw new InvalidDataException(
                 "Benchmark suite reports require metrics, results, cases and models.");
+        }
+
+        if (report.Cases.Count > MaximumGroupsPerSuite ||
+            report.Models.Count > MaximumGroupsPerSuite)
+        {
+            throw new InvalidDataException(
+                $"A benchmark suite may contain at most {MaximumGroupsPerSuite} case and model groups.");
         }
 
         var runIds = new HashSet<Guid>();

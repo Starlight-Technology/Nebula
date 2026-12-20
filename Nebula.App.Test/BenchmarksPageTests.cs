@@ -94,13 +94,17 @@ public sealed class BenchmarksPageTests : HomePageTestContext
                 AverageQualityScore = 1,
                 AverageRetryCount = 1,
                 AverageDuration = TimeSpan.FromMinutes(2)
-            });
+            },
+            [],
+            []);
         var current = new AgentRunBenchmarkSuiteHistoryEntry(
             suite.Id,
             suite.CreatedAt,
             suite.SourceReportCount,
             suite.DuplicateEvaluationCount,
-            suite.Metrics);
+            suite.Metrics,
+            suite.Cases,
+            suite.Models);
         suiteService
             .Setup(service => service.GetLatestAsync(
                 It.IsAny<string>(),
@@ -129,6 +133,91 @@ public sealed class BenchmarksPageTests : HomePageTestContext
                 8,
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public void benchmarks_page_compares_per_case_and_model_history_with_new_and_removed_entries()
+    {
+        var suiteService = RegisterPage(out var suite);
+        var previousCaseMetrics = suite.Cases[0].Metrics with
+        {
+            PassedRuns = 0,
+            PassRate = 0,
+            AverageQualityScore = 0.25
+        };
+        var previousModelMetrics = suite.Models[0].Metrics with
+        {
+            PassedRuns = 0,
+            PassRate = 0,
+            AverageQualityScore = 0.25
+        };
+        suite = suite with
+        {
+            Cases =
+            [
+                .. suite.Cases,
+                new AgentRunBenchmarkCaseSuiteMetrics("new-case-v1", suite.Cases[0].Metrics)
+            ],
+            Models =
+            [
+                .. suite.Models,
+                new AgentRunBenchmarkModelSuiteMetrics("new-model", suite.Models[0].Metrics)
+            ]
+        };
+        var previous = new AgentRunBenchmarkSuiteHistoryEntry(
+            Guid.Parse("00000099-0000-0000-0000-000000000099"),
+            suite.CreatedAt.AddHours(-1),
+            1,
+            0,
+            suite.Metrics with
+            {
+                PassedRuns = 0,
+                PassRate = 0,
+                AverageQualityScore = 0.25
+            },
+            [
+                new AgentRunBenchmarkCaseSuiteMetrics("read-marker-v1", previousCaseMetrics),
+                new AgentRunBenchmarkCaseSuiteMetrics("removed-case-v1", previousCaseMetrics)
+            ],
+            [
+                new AgentRunBenchmarkModelSuiteMetrics(suite.Models[0].ModelName, previousModelMetrics),
+                new AgentRunBenchmarkModelSuiteMetrics("removed-model", previousModelMetrics)
+            ]);
+        var current = new AgentRunBenchmarkSuiteHistoryEntry(
+            suite.Id,
+            suite.CreatedAt,
+            suite.SourceReportCount,
+            suite.DuplicateEvaluationCount,
+            suite.Metrics,
+            suite.Cases,
+            suite.Models);
+        suiteService
+            .Setup(service => service.GetLatestAsync(
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(suite);
+        suiteService
+            .Setup(service => service.ListRecentAsync(
+                It.IsAny<string>(),
+                It.IsAny<int>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([current, previous]);
+
+        var component = Render<Benchmarks>();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Contains("Comparacao por caso", component.Markup);
+            Assert.Contains("Comparacao por modelo", component.Markup);
+            Assert.Contains("Novo", component.Markup);
+            Assert.Contains("Removido", component.Markup);
+            Assert.Contains("new-case-v1", component.Markup);
+            Assert.Contains("new-model", component.Markup);
+            Assert.Contains("removed-case-v1", component.Markup);
+            Assert.Contains("removed-model", component.Markup);
+            Assert.Contains("+25 p.p.", component.Markup);
+            Assert.Contains("anterior:", component.Markup);
+        });
     }
 
     private Mock<IAgentRunBenchmarkSuiteService> RegisterPage(

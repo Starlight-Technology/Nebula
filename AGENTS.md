@@ -170,6 +170,21 @@ Thirteen focused evaluator/service tests and three bUnit page tests passed. Agen
 including Android built with 0 warnings and 0 errors (37.80 s). Per-case/model history,
 broader operational dimensions and live browser validation remain pending.
 
+2026-12-19 benchmark per-case/model history validation: `AgentRunBenchmarkSuiteHistoryEntry`
+now carries compact per-case and per-model metrics, still bounded by the validated suite
+and without full result lists. `AgentRunBenchmarkSuiteEvaluator` caps a suite at 100 case
+and 100 model groups (`MaximumGroupsPerSuite`) in both `Summarize` and `ValidateSuiteReport`,
+so `ListRecentAsync` stays bounded. The `/benchmarks` page compares the latest and previous
+suites per case and model, showing pass-rate/quality/run deltas and new/removed entries
+(up to 25 displayed groups with a truncation note); the latest-suite group data remains the
+source of truth for current values. Three new focused tests (two evaluator, one service)
+and one new bUnit test passed; the benchmark filter passed 39 Agent tests and
+`BenchmarksPageTests` passed 4. Agent passed 1,060 and skipped 8 opt-in integration tests;
+App passed 58 and Web 27. Full solution including Android built with 0 warnings and 0 errors
+(39.92 s). Persistence was unchanged, so PostgreSQL integration was not rerun; broader
+operational dimensions, executable benchmark runs and live browser validation remain
+pending.
+
 2026-12-18 list completion and API 404 validation: a prompt-only rule asking the
 planner to complete after a successful command did not stop `qwen2.5-coder:3b`
 from repeating `ls`; the CLI still failed after `NEBULA_MAX_ACTION_RETRIES=2`.

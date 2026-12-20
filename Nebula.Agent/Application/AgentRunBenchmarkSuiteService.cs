@@ -156,7 +156,9 @@ public sealed class AgentRunBenchmarkSuiteService(TimeProvider? timeProvider = n
                 report.CreatedAt,
                 report.SourceReportCount,
                 report.DuplicateEvaluationCount,
-                report.Metrics));
+                report.Metrics,
+                report.Cases,
+                report.Models));
             recent.Sort(CompareHistoryDescending);
             if (recent.Count > maximumCount)
             {

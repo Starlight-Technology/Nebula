@@ -329,6 +329,45 @@ public sealed class AgentRunBenchmarkSuiteServiceTest
         }
     }
 
+    [Fact]
+    public async Task list_recent_async_must_include_case_and_model_metrics()
+    {
+        var root = CreateWorkspace();
+        try
+        {
+            var started = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+            var source = Report(
+                Guid.NewGuid(),
+                started,
+                Result("read-marker-v1", Guid.NewGuid(), "model-a", true, true, 1,
+                    1, 0, 0, 0, TimeSpan.FromSeconds(2), [], []),
+                Result("write-read-marker-v1", Guid.NewGuid(), "model-b", true, false,
+                    0.5, 2, 0, 0, 0, TimeSpan.FromSeconds(4), ["failed"], []));
+            var suite = AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [source], Guid.NewGuid(), started.AddMinutes(1));
+            var suiteDirectory = Path.Combine(root, ".nebula", "benchmarks", "agent-suites");
+            Directory.CreateDirectory(suiteDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(suiteDirectory, $"{suite.Id:N}.json"),
+                JsonSerializer.Serialize(suite));
+            var service = new AgentRunBenchmarkSuiteService();
+
+            var entry = Assert.Single(await service.ListRecentAsync(root));
+
+            Assert.Equal(suite.Id, entry.Id);
+            Assert.Equal(
+                suite.Cases.Select(item => (item.CaseId, item.Metrics)),
+                entry.Cases.Select(item => (item.CaseId, item.Metrics)));
+            Assert.Equal(
+                suite.Models.Select(item => (item.ModelName, item.Metrics)),
+                entry.Models.Select(item => (item.ModelName, item.Metrics)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string CreateWorkspace()
     {
         var path = Path.Combine(Path.GetTempPath(), $"nebula-benchmark-suite-{Guid.NewGuid():N}");

@@ -1,5 +1,13 @@
 # Progresso em 2026-12-18
 
+## 2026-12-19 — comparação histórica por caso e modelo
+
+`AgentRunBenchmarkSuiteHistoryEntry` agora carrega também os agregados por caso e por modelo (`Cases`/`Models`), sem reter as listas completas de resultados. `AgentRunBenchmarkSuiteEvaluator` limita cada suíte a 100 grupos de caso e 100 grupos de modelo (`MaximumGroupsPerSuite`), tanto na geração (`Summarize`) quanto na validação (`ValidateSuiteReport`), preservando o limite de memória de `ListRecentAsync`.
+
+A página `/benchmarks` compara a suíte atual com a anterior por caso e por modelo: taxa de aprovação, qualidade, runs e revisão de itens novos/removidos, com até 25 grupos exibidos e aviso de truncamento. Os valores atuais vêm da suíte mais recente carregada por `GetLatestAsync`; o histórico fornece os agregados da suíte anterior. Nenhuma métrica é interpretada como prova de qualidade semântica.
+
+Validação: 39 testes do filtro `AgentRunBenchmark` (três novos) e 4 testes `BenchmarksPageTests` (um novo) passaram; Agent 1.060 aprovados e 8 integrações opt-in ignoradas, App 58 e Web 27 aprovados; build completo incluindo Android com 0 avisos/erros em 39,92 s. Persistência não mudou, então PostgreSQL não foi reexecutado. Ainda faltam dimensões operacionais amplas, ampliação do corpus e execução controlada de benchmarks, além de validação em navegador.
+
 ## 2026-12-18 — histórico recente de benchmarks
 
 `IAgentRunBenchmarkSuiteService.ListRecentAsync` devolve resumos compactos das suítes persistidas, do mais novo para o mais antigo, sem manter as listas completas de resultados. O padrão é 10 itens e o máximo aceito é 50; cada arquivo continua sujeito a `PathContainment`, ao limite de 256 suítes e 16 MiB, à validação completa de `ValidateSuiteReport` e ao desempate por `(CreatedAt, Id)`. Contagem fora de 1..50 falha antes de ler arquivos.

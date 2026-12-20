@@ -218,6 +218,85 @@
                     </div>
                 </CoronaCard>
             }
+            @if (previousSuite is not null)
+            {
+                @if (CaseComparison.Rows.Count > 0)
+                {
+                    <CoronaCard Class="nebula-doctor-card">
+                        <div class="nebula-doctor-card__header">
+                            <div>
+                                <p class="nebula-kicker">Comparacao por caso</p>
+                                <h3>@previousSuite.Id.ToString()[..8] &rarr; @suite.Id.ToString()[..8]</h3>
+                            </div>
+                        </div>
+                        @if (CaseComparison.Total > CaseComparison.Rows.Count)
+                        {
+                            <p><small>Exibindo os primeiros @CaseComparison.Rows.Count de @CaseComparison.Total casos.</small></p>
+                        }
+                        <div class="nebula-status-list">
+                            @foreach (var row in CaseComparison.Rows)
+                            {
+                                <div class="nebula-status-row">
+                                    <span>
+                                        <strong>@row.Name</strong>
+                                        @if (row.Current is null)
+                                        {
+                                            <CoronaBadge Content="Removido"
+                                                         Variant="CoronaBadgeVariant.Outlined"
+                                                         Color="CoronaColorSemantic.Neutral" />
+                                        }
+                                        else if (row.Previous is null)
+                                        {
+                                            <CoronaBadge Content="Novo"
+                                                         Variant="CoronaBadgeVariant.Outlined"
+                                                         Color="CoronaColorSemantic.Primary" />
+                                        }
+                                    </span>
+                                    <strong>@FormatComparisonSummary(row.Current, row.Previous)</strong>
+                                </div>
+                            }
+                        </div>
+                    </CoronaCard>
+                }
+                @if (ModelComparison.Rows.Count > 0)
+                {
+                    <CoronaCard Class="nebula-doctor-card">
+                        <div class="nebula-doctor-card__header">
+                            <div>
+                                <p class="nebula-kicker">Comparacao por modelo</p>
+                                <h3>@previousSuite.Id.ToString()[..8] &rarr; @suite.Id.ToString()[..8]</h3>
+                            </div>
+                        </div>
+                        @if (ModelComparison.Total > ModelComparison.Rows.Count)
+                        {
+                            <p><small>Exibindo os primeiros @ModelComparison.Rows.Count de @ModelComparison.Total modelos.</small></p>
+                        }
+                        <div class="nebula-status-list">
+                            @foreach (var row in ModelComparison.Rows)
+                            {
+                                <div class="nebula-status-row">
+                                    <span>
+                                        <strong>@(string.IsNullOrWhiteSpace(row.Name) ? "nao informado" : row.Name)</strong>
+                                        @if (row.Current is null)
+                                        {
+                                            <CoronaBadge Content="Removido"
+                                                         Variant="CoronaBadgeVariant.Outlined"
+                                                         Color="CoronaColorSemantic.Neutral" />
+                                        }
+                                        else if (row.Previous is null)
+                                        {
+                                            <CoronaBadge Content="Novo"
+                                                         Variant="CoronaBadgeVariant.Outlined"
+                                                         Color="CoronaColorSemantic.Primary" />
+                                        }
+                                    </span>
+                                    <strong>@FormatComparisonSummary(row.Current, row.Previous)</strong>
+                                </div>
+                            }
+                        </div>
+                    </CoronaCard>
+                }
+            }
             <div class="nebula-runs-list">
                 @foreach (var entry in history)
                 {
@@ -404,6 +483,7 @@
 
 @code {
     private const int MaximumDisplayedProblems = 50;
+    private const int MaximumDisplayedGroups = 25;
     private AgentRunBenchmarkSuiteReport? suite;
     private IReadOnlyList<AgentRunBenchmarkSuiteHistoryEntry> history = [];
     private bool isLoading = true;
@@ -486,6 +566,67 @@
 
     private static string FormatPercent(double value) =>
         $"{value * 100d:0.#}%";
+
+    private static string FormatComparisonSummary(
+        AgentRunBenchmarkSuiteMetrics? current,
+        AgentRunBenchmarkSuiteMetrics? previous)
+    {
+        if (current is not null && previous is not null)
+        {
+            return $"{current.PassedRuns}/{current.TotalRuns} · {FormatSignedPoints(current.PassRate - previous.PassRate)} aprovacao · {FormatSignedPoints(current.AverageQualityScore - previous.AverageQualityScore)} qualidade · {FormatSignedNumber(current.TotalRuns - previous.TotalRuns, " run(s)")}";
+        }
+
+        if (current is not null)
+        {
+            return $"{current.PassedRuns}/{current.TotalRuns} · {FormatPercent(current.PassRate)} aprovacao · {FormatPercent(current.AverageQualityScore)} qualidade";
+        }
+
+        return previous is not null
+            ? $"anterior: {previous.PassedRuns}/{previous.TotalRuns} · {FormatPercent(previous.PassRate)} aprovacao · {FormatPercent(previous.AverageQualityScore)} qualidade"
+            : "n/d";
+    }
+
+    private GroupComparisonSet CaseComparison => BuildCaseComparison();
+    private GroupComparisonSet ModelComparison => BuildModelComparison();
+
+    private GroupComparisonSet BuildCaseComparison() => BuildComparison(
+        suite?.Cases.Select(item => (Name: item.CaseId, item.Metrics)),
+        previousSuite?.Cases.Select(item => (Name: item.CaseId, item.Metrics)));
+
+    private GroupComparisonSet BuildModelComparison() => BuildComparison(
+        suite?.Models.Select(item => (Name: item.ModelName, item.Metrics)),
+        previousSuite?.Models.Select(item => (Name: item.ModelName, item.Metrics)));
+
+    private static GroupComparisonSet BuildComparison(
+        IEnumerable<(string Name, AgentRunBenchmarkSuiteMetrics Metrics)>? currentSource,
+        IEnumerable<(string Name, AgentRunBenchmarkSuiteMetrics Metrics)>? previousSource)
+    {
+        var current = (currentSource ?? []).ToDictionary(
+            item => item.Name, item => item.Metrics, StringComparer.Ordinal);
+        var previous = (previousSource ?? []).ToDictionary(
+            item => item.Name, item => item.Metrics, StringComparer.Ordinal);
+        var keys = current.Keys
+            .Union(previous.Keys, StringComparer.Ordinal)
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToArray();
+        var rows = keys
+            .Take(MaximumDisplayedGroups)
+            .Select(key => new GroupComparisonRow(
+                key,
+                current.GetValueOrDefault(key),
+                previous.GetValueOrDefault(key)))
+            .ToArray();
+        return new GroupComparisonSet(rows, keys.Length);
+    }
+
+    private sealed record GroupComparisonRow(
+        string Name,
+        AgentRunBenchmarkSuiteMetrics? Current,
+        AgentRunBenchmarkSuiteMetrics? Previous);
+
+    private sealed record GroupComparisonSet(
+        IReadOnlyList<GroupComparisonRow> Rows,
+        int Total);
 
     private static string FormatNumber(double value) =>
         value.ToString("0.##", CultureInfo.InvariantCulture);

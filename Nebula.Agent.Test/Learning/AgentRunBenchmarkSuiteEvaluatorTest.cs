@@ -181,6 +181,66 @@ public sealed class AgentRunBenchmarkSuiteEvaluatorTest
             AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(mismatchedSourceIds));
     }
 
+    [Fact]
+    public void summarize_must_bound_case_and_model_groups_per_suite()
+    {
+        var now = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+        var first = Enumerable.Range(0, 51)
+            .Select(index => Result($"case-a-{index:D2}", Guid.NewGuid(), "local",
+                true, true, 1, 1, 0, 0, 0, null, [], []))
+            .ToArray();
+        var second = Enumerable.Range(0, 51)
+            .Select(index => Result($"case-b-{index:D2}", Guid.NewGuid(), "local",
+                true, true, 1, 1, 0, 0, 0, null, [], []))
+            .ToArray();
+
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.Summarize(
+                [
+                    Report(Guid.NewGuid(), now, first),
+                    Report(Guid.NewGuid(), now.AddMinutes(1), second)
+                ],
+                Guid.NewGuid(),
+                now.AddMinutes(2)));
+
+        Assert.Contains("at most", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void validate_suite_report_must_bound_case_and_model_groups()
+    {
+        var now = DateTimeOffset.Parse("2026-12-18T10:00:00Z");
+        var results = Enumerable.Range(0, AgentRunBenchmarkSuiteEvaluator.MaximumGroupsPerSuite + 1)
+            .Select(index => Result($"case-{index:D3}", Guid.NewGuid(), "local",
+                true, true, 1, 1, 0, 0, 0, TimeSpan.FromSeconds(1), [], []))
+            .ToArray();
+        var metrics = new AgentRunBenchmarkSuiteMetrics(
+            results.Length, results.Length, results.Length, 1, 1, 1, 1, 0, 0, 0, 0,
+            TimeSpan.FromSeconds(1));
+        var cases = results
+            .Select(result => new AgentRunBenchmarkCaseSuiteMetrics(
+                result.CaseId,
+                new AgentRunBenchmarkSuiteMetrics(
+                    1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, TimeSpan.FromSeconds(1))))
+            .ToArray();
+        var suite = new AgentRunBenchmarkSuiteReport(
+            AgentRunBenchmarkSuiteEvaluator.SchemaVersion,
+            Guid.NewGuid(),
+            now,
+            0,
+            0,
+            [],
+            metrics,
+            cases,
+            [new AgentRunBenchmarkModelSuiteMetrics("local", metrics)],
+            results);
+
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            AgentRunBenchmarkSuiteEvaluator.ValidateSuiteReport(suite));
+
+        Assert.Contains("at most", exception.Message, StringComparison.Ordinal);
+    }
+
     private static AgentRunBenchmarkReport ValidReport(out AgentRunBenchmarkResult result)
     {
         result = Result("read", Guid.NewGuid(), "local", true, true, 1, 1,
