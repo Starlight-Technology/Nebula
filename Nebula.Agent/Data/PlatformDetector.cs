@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Nebula.Agent.Data;
 
 /// <summary>
@@ -47,12 +49,21 @@ public static class PlatformDetector
 
         var lowerCommand = command.ToLowerInvariant();
 
+        // The request validator receives prose as well as commands. Keep the
+        // formatting nouns harmless only when there is no storage target.
+        if (lowerCommand.Contains("format", StringComparison.Ordinal) &&
+            (Regex.IsMatch(lowerCommand, @"\b[a-z]:|/dev/|\b(?:disks?|discos?|drives?|unidades?|volumes?|partitions?|parti[cç](?:[aã]o|[oõ]es)|usb|pendrive|ssd|hdd|storage)\b") ||
+             Regex.Replace(lowerCommand, @"\b(?:formata[cç][aã]o|formatting)\b", " ")
+                 .Contains("format", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
         // Dangerous patterns to prevent
         var dangerousPatterns = new[]
         {
             "rm -rf",  // Recursive delete
             "del /s", // Windows recursive delete
-            "format",  // Disk format
             "cipher /w", // Windows secure deletion
             "dd if=", // Raw disk operations
             "mkfs", // Create filesystem
