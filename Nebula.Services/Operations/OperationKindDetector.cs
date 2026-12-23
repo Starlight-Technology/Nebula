@@ -113,7 +113,7 @@ public sealed class OperationKindDetector : IOperationKindDetector
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex ScriptExecutionRegex = new(
-        @"^\s*(?:(?:python|python3|py)\s+.+\.py|dotnet\s+(?:run|build|test)\b.*(?:\.csproj|\.sln)?|(?:powershell|pwsh).+\.ps1|.+\.(?:ps1|bat|cmd))\s*$",
+        @"^\s*(?:(?:python|python3|py)\s+.+\.py|(?:powershell|pwsh).+\.ps1|.+\.(?:ps1|bat|cmd))\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex FileReadRegex = new(

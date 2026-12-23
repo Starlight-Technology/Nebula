@@ -103,6 +103,30 @@ public static class AgentRunBenchmarkCorpus
             RequiredSuccessfulCommandTerms: ["dotnet run"])
     ];
 
+    public static IReadOnlyList<AgentRunBenchmarkFixture> CreateFixturesForCase(string caseId)
+    {
+        var fixtures = CreateFixtures();
+        return caseId switch
+        {
+            "read-marker-v1" => SelectFixtures(fixtures, "fixtures/read-marker.txt"),
+            "write-read-marker-v1" => [],
+            "build-run-fixture-v1" => SelectFixtures(fixtures, "fixtures/PassingBuild/"),
+            "fix-bug-v1" => SelectFixtures(fixtures, "fixtures/BugFix/"),
+            "write-tests-v1" => SelectFixtures(fixtures, "fixtures/TestTarget/"),
+            "refactor-v1" => SelectFixtures(fixtures, "fixtures/RefactorTarget/"),
+            _ => throw new ArgumentException($"Unknown benchmark case ID: '{caseId}'.", nameof(caseId))
+        };
+    }
+
+    private static AgentRunBenchmarkFixture[] SelectFixtures(
+        IReadOnlyList<AgentRunBenchmarkFixture> fixtures,
+        string pathOrPrefix) =>
+        fixtures
+            .Where(fixture => pathOrPrefix.EndsWith('/')
+                ? fixture.RelativePath.StartsWith(pathOrPrefix, StringComparison.Ordinal)
+                : string.Equals(fixture.RelativePath, pathOrPrefix, StringComparison.Ordinal))
+            .ToArray();
+
     public static IReadOnlyList<AgentRunBenchmarkFixture> CreateFixtures() =>
     [
         new AgentRunBenchmarkFixture("fixtures/read-marker.txt", "NEBULA-CORPUS-READ-001\n"),

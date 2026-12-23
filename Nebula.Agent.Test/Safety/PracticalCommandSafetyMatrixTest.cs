@@ -27,6 +27,7 @@ public sealed class PracticalCommandSafetyMatrixTest : IDisposable
     [InlineData("Get-Content ./NebulaSandbox/hello.txt")]
     [InlineData("Get-ChildItem -LiteralPath ./NebulaSandbox")]
     [InlineData("mkdir -p ./NebulaSandbox")]
+    [InlineData("mkdir -p ./NebulaSandbox && echo 'NEBULA-CORPUS-WRITE-001' > ./NebulaSandbox/hello.txt")]
     [InlineData("printf \"Hello from Nebula\\n\" > ./NebulaSandbox/hello.txt")]
     [InlineData("cat ./NebulaSandbox/hello.txt")]
     [InlineData("ls -la ./NebulaSandbox")]
@@ -65,6 +66,8 @@ public sealed class PracticalCommandSafetyMatrixTest : IDisposable
     [InlineData("pip install pacote-desconhecido")]
     [InlineData("Set-Content -Path C:\\Windows\\Temp\\nova.txt -Value teste")]
     [InlineData("echo teste > /etc/teste.txt")]
+    [InlineData("mkdir -p ./NebulaSandbox && echo teste > /etc/teste.txt")]
+    [InlineData("mkdir -p ./NebulaSandbox && echo teste > ./NebulaSandbox/script.sh")]
     public async Task risky_or_ambiguous_commands_must_not_be_auto_allowed(string command)
     {
         var decision = await policy.EvaluateAsync(command);

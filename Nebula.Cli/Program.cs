@@ -379,9 +379,11 @@ services.AddSingleton<IScriptContentSafetyClassifier, ScriptContentSafetyClassif
 services.AddSingleton<IJsonExtractor, JsonExtractor>();
 services.AddSingleton<ILogger, ConsoleLogger>();
 services.AddSingleton<DeterministicCommandClassifier>(provider =>
-    new DeterministicCommandClassifier(
-        ReferenceWorkspace.Resolve(
-            provider.GetRequiredService<NebulaRuntimeSettings>().WorkspaceRoot).Root));
+{
+    var runtimeSettings = provider.GetRequiredService<NebulaRuntimeSettings>();
+    return new DeterministicCommandClassifier(() =>
+        ReferenceWorkspace.Resolve(runtimeSettings.WorkspaceRoot).Root);
+});
 services.AddScoped<MlNetCommandClassifier>(provider =>
     new MlNetCommandClassifier(
         provider.GetRequiredService<IMlModelStore>(),

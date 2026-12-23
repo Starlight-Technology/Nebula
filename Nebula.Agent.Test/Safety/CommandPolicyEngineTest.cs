@@ -43,6 +43,62 @@ public sealed class CommandPolicyEngineTest : IDisposable
     }
 
     [Fact]
+    public async Task dotnet_run_requires_an_existing_workspace_project()
+    {
+        await File.WriteAllTextAsync(Path.Combine(workspace, "App.csproj"), "<Project />");
+
+        var allowed = await policy.EvaluateAsync("dotnet run --project App.csproj");
+        var allowedNoBuild = await policy.EvaluateAsync("dotnet run --project ./App.csproj --no-build");
+        var allowedAbsolute = await policy.EvaluateAsync(
+            $"dotnet run --project \"{Path.Combine(workspace, "App.csproj")}\"");
+
+        Assert.Equal(CommandSafetyDecisionType.Allow, allowed.Decision);
+        Assert.Equal(CommandIntent.SafeExecuteLocal, allowed.Intent);
+        Assert.Equal(CommandSafetyDecisionType.Allow, allowedNoBuild.Decision);
+        Assert.Equal(CommandSafetyDecisionType.Allow, allowedAbsolute.Decision);
+
+        string[] rejected =
+        [
+            "dotnet run",
+            "dotnet run --project Missing.csproj",
+            "dotnet run --project ../outside/App.csproj",
+            "dotnet run --project /tmp/outside/App.csproj",
+            "dotnet run --project App.csproj -- --arg",
+            "dotnet run --project App.csproj --property:Configuration=Release",
+            "dotnet run --project App.csproj && echo hi"
+        ];
+        foreach (var command in rejected)
+        {
+            var decision = await policy.EvaluateAsync(command);
+            Assert.NotEqual(CommandSafetyDecisionType.Allow, decision.Decision);
+        }
+    }
+
+    [Fact]
+    public async Task dotnet_run_rechecks_the_active_workspace_and_project_links()
+    {
+        var first = Directory.CreateDirectory(Path.Combine(workspace, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(workspace, "second")).FullName;
+        var project = Path.Combine(first, "App.csproj");
+        await File.WriteAllTextAsync(project, "<Project />");
+        var active = first;
+        var classifier = new DeterministicCommandClassifier(() => active);
+        var command = $"dotnet run --project \"{project}\"";
+        Assert.Equal(CommandIntent.SafeExecuteLocal, (await classifier.ClassifyAsync(command)).Intent);
+        active = second;
+        Assert.NotEqual(CommandIntent.SafeExecuteLocal, (await classifier.ClassifyAsync(command)).Intent);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(Path.Combine(second, "App.csproj"), project);
+            foreach (var target in new[] { ".", "App.csproj" })
+            {
+                var result = await classifier.ClassifyAsync($"dotnet run --project {target}");
+                Assert.NotEqual(CommandIntent.SafeExecuteLocal, result.Intent);
+            }
+        }
+    }
+
+    [Fact]
     public async Task inspected_simple_python_script_is_allowed()
     {
         await File.WriteAllTextAsync(Path.Combine(workspace, "hello.py"), "print('hello world')");

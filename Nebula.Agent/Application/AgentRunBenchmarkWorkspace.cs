@@ -25,9 +25,9 @@ public static class AgentRunBenchmarkWorkspace
             throw new ArgumentException("Temporary root must be an existing directory.", nameof(temporaryRoot));
         }
 
-        if (fixtures.Count is 0 or > MaximumFixtureFiles)
+        if (fixtures.Count > MaximumFixtureFiles)
         {
-            throw new ArgumentException($"Fixture count must be between 1 and {MaximumFixtureFiles}.", nameof(fixtures));
+            throw new ArgumentException($"Fixture count must be at most {MaximumFixtureFiles}.", nameof(fixtures));
         }
 
         var root = Path.GetFullPath(temporaryRoot);

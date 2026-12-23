@@ -80,6 +80,24 @@ public sealed class AgentRunBenchmarkWorkspaceTest
     }
 
     [Fact]
+    public void create_fixtures_for_case_must_materialize_only_case_inputs()
+    {
+        var buildRun = AgentRunBenchmarkCorpus.CreateFixturesForCase("build-run-fixture-v1");
+        Assert.Equal(2, buildRun.Count);
+        Assert.All(buildRun, fixture =>
+            Assert.StartsWith("fixtures/PassingBuild/", fixture.RelativePath, StringComparison.Ordinal));
+
+        var fixBug = AgentRunBenchmarkCorpus.CreateFixturesForCase("fix-bug-v1");
+        Assert.Equal(2, fixBug.Count);
+        Assert.All(fixBug, fixture =>
+            Assert.StartsWith("fixtures/BugFix/", fixture.RelativePath, StringComparison.Ordinal));
+
+        Assert.Empty(AgentRunBenchmarkCorpus.CreateFixturesForCase("write-read-marker-v1"));
+        Assert.Throws<ArgumentException>(() =>
+            AgentRunBenchmarkCorpus.CreateFixturesForCase("unknown-case"));
+    }
+
+    [Fact]
     public async Task create_async_must_materialize_fixtures_in_a_unique_disposable_workspace()
     {
         var root = CreateRoot();

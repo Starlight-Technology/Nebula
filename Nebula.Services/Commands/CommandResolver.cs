@@ -27,7 +27,8 @@ public sealed partial class CommandResolver : ICommandResolver
             return ResolveListDirectory(path, environment);
         }
 
-        if (IsCreateDirectoryIntent(intentText))
+        if (IsCreateDirectoryIntent(intentText) &&
+            !ContainsShellControlOperator(rawCommand))
         {
             var path = ResolveTargetPath(request, environment);
             return ResolveCreateDirectory(path, environment);
@@ -292,6 +293,42 @@ public sealed partial class CommandResolver : ICommandResolver
 
     private static bool HasExplicitListingTarget(string text) =>
         ExplicitListingRegex().IsMatch(text);
+
+    private static bool ContainsShellControlOperator(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            return false;
+        }
+
+        var quote = '\0';
+        for (var index = 0; index < command.Length; index++)
+        {
+            var current = command[index];
+            if (quote != '\0')
+            {
+                if (current == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (current is '\'' or '"')
+            {
+                quote = current;
+                continue;
+            }
+
+            if (current is '&' or '|' or ';' or '>' or '<')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsCreateDirectoryIntent(string text) =>
         CreateDirectoryRegex().IsMatch(text);

@@ -25,6 +25,19 @@ public sealed class OperationSafetyTest
     }
 
     [Fact]
+    public void detector_must_treat_dotnet_commands_as_terminal()
+    {
+        var detector = new OperationKindDetector();
+        var step = new AgentStep
+        {
+            OriginalText = "dotnet run --project App.csproj",
+            Command = "dotnet run --project App.csproj"
+        };
+
+        Assert.Equal(OperationKind.TerminalCommand, detector.Detect(step));
+    }
+
+    [Fact]
     public void python_hello_world_and_json_dumps_must_be_allowed()
     {
         var target = ControlledTempPath("hello.py");

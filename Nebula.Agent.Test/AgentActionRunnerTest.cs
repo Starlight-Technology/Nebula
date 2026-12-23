@@ -2656,6 +2656,153 @@ public sealed class AgentActionRunnerTest
     }
 
     [Fact]
+    public async Task file_write_content_is_inferred_from_echo_redirection_when_missing()
+    {
+        using var workspace = new TempTestWorkspace();
+        const string relativeTarget = "artifacts/benchmark-output.txt";
+        var targetPath = Path.Combine(workspace.Path, "artifacts", "benchmark-output.txt");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Create the benchmark output file.",
+                "Create artifacts/benchmark-output.txt",
+                OperationKind.FileWrite,
+                command: "echo 'NEBULA-CORPUS-WRITE-001' > artifacts/benchmark-output.txt",
+                targetPath: relativeTarget,
+                workingDirectory: workspace.Path),
+            CompleteDecision(
+                "The benchmark output file was created.",
+                "NEBULA-CORPUS-WRITE-001")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        var runner = CreateRunner(llamaClientMock);
+
+        var result = await runner.RunAsync(
+            CreateRequest(
+                "Crie artifacts/benchmark-output.txt com exatamente NEBULA-CORPUS-WRITE-001.",
+                workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.True(File.Exists(targetPath));
+        Assert.Equal("NEBULA-CORPUS-WRITE-001", await File.ReadAllTextAsync(targetPath));
+    }
+
+    [Fact]
+    public async Task terminal_mkdir_echo_write_is_normalized_to_file_write_and_requires_requested_read()
+    {
+        using var workspace = new TempTestWorkspace();
+        var targetPath = Path.Combine(workspace.Path, "artifacts", "benchmark-output.txt");
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Create the benchmark output file.",
+                "Create artifacts/benchmark-output.txt",
+                OperationKind.TerminalCommand,
+                command:
+                    "mkdir -p artifacts && echo 'NEBULA-CORPUS-WRITE-001' > artifacts/benchmark-output.txt",
+                workingDirectory: workspace.Path),
+            CompleteDecision(
+                "The benchmark output file was created.",
+                "NEBULA-CORPUS-WRITE-001"),
+            StructuredActionDecision(
+                "Read the written file.",
+                "Read artifacts/benchmark-output.txt",
+                OperationKind.TerminalCommand,
+                command: "cat artifacts/benchmark-output.txt",
+                workingDirectory: workspace.Path)
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+        var runner = CreateRunner(llamaClientMock);
+
+        var result = await runner.RunAsync(
+            CreateRequest(
+                "Crie artifacts/benchmark-output.txt com exatamente NEBULA-CORPUS-WRITE-001. " +
+                "Em seguida leia o arquivo e responda apenas com o codigo.",
+                workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.True(File.Exists(targetPath));
+        Assert.Equal(
+            "NEBULA-CORPUS-WRITE-001",
+            await File.ReadAllTextAsync(targetPath));
+        Assert.Contains(
+            result.Evidence,
+            evidence => evidence.OperationKind == OperationKind.FileWrite);
+        Assert.Contains(
+            result.Evidence,
+            evidence => evidence.OperationKind == OperationKind.FileRead);
+        Assert.Contains(
+            result.Evidence.First(evidence => evidence.OperationKind == OperationKind.FileWrite)
+                .FilePath,
+            result.Artifacts.Select(artifact => artifact.Path));
+        Assert.Equal("NEBULA-CORPUS-WRITE-001", result.Response);
+    }
+
+    [Theory]
+    [InlineData("dotnet build", "Build fixtures/PassingBuild/PassingBuild.csproj. Do not run it.", "Built.")]
+    [InlineData("dotnet run", "Run fixtures/PassingBuild/PassingBuild.csproj. Reply only with the marker.", "MARKER-42")]
+    public async Task dotnet_project_command_uses_target_project_directory_when_working_directory_is_empty(
+        string requestedCommand, string prompt, string expectedResponse)
+    {
+        using var workspace = new TempTestWorkspace();
+        var projectDirectory = Path.Combine(workspace.Path, "fixtures", "PassingBuild");
+        Directory.CreateDirectory(projectDirectory);
+        var projectPath = Path.Combine(projectDirectory, "PassingBuild.csproj");
+        await File.WriteAllTextAsync(projectPath, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision(
+                "Build the project.",
+                "Build PassingBuild",
+                OperationKind.TerminalCommand,
+                command: requestedCommand,
+                targetPath: projectPath),
+            CompleteDecision("Built the project.", "Built.")
+        ]);
+        var llamaClientMock = CreateLlamaClientMock();
+        SetupDecisionSequence(llamaClientMock, decisions);
+
+        var executorMock = CreateExecutorMock();
+        executorMock
+            .As<IDetailedShellExecutor>()
+            .Setup(detail => detail.RunCommandDetailedAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string command, string workingDirectory, CancellationToken _) =>
+                SuccessResult(command, "MARKER-42", workingDirectory: workingDirectory));
+
+        var policy = CreateRealPolicyEngine(workspace.Path);
+        var runner = CreateRunner(
+            llamaClientMock,
+            executorMock: executorMock,
+            commandPolicyEngine: policy,
+            operationPolicyEngine: new Nebula.Services.Safety.OperationPolicyEngine(policy, _ => { }),
+            deterministicVerificationService: CreateDeterministicVerificationService(
+                executorMock,
+                new DeterministicStackDetector()));
+
+        var result = await runner.RunAsync(
+            CreateRequest(prompt, workspace.Path),
+            progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(expectedResponse, result.Response);
+        var command = Assert.Single(
+            result.Commands,
+            item => item.OperationKind == OperationKind.TerminalCommand);
+        Assert.Equal(
+            Path.GetFullPath(projectDirectory),
+            Path.GetFullPath(command.WorkingDirectory));
+    }
+
+    [Fact]
     public async Task run_async_must_ignore_planned_files_on_file_write()
     {
         using var workspace = new TempTestWorkspace();
@@ -6630,9 +6777,9 @@ public sealed class AgentActionRunnerTest
         return mock.Object;
     }
 
-    private static ICommandPolicyEngine CreateRealPolicyEngine()
+    private static ICommandPolicyEngine CreateRealPolicyEngine(string? workspace = null)
     {
-        var deterministic = new Nebula.Services.Safety.DeterministicCommandClassifier();
+        var deterministic = new Nebula.Services.Safety.DeterministicCommandClassifier(workspace);
         var unavailableMl = new Nebula.Services.Safety.MlNetCommandClassifier(
             Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".zip"));
         return new Nebula.Services.Safety.CommandPolicyEngine(
@@ -7033,12 +7180,13 @@ public sealed class AgentActionRunnerTest
 
     private static ShellCommandResult SuccessResult(
         string command,
-        string standardOutput)
+        string standardOutput,
+        string? workingDirectory = null)
     {
         return new ShellCommandResult
         {
             Command = command,
-            WorkingDirectory = Environment.CurrentDirectory,
+            WorkingDirectory = workingDirectory ?? Environment.CurrentDirectory,
             StandardOutput = standardOutput,
             ExitCode = 0,
             Timestamp = DateTimeOffset.UtcNow

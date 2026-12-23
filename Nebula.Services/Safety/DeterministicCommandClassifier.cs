@@ -12,22 +12,31 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
         "api_key", "apikey", "access_token", "auth_token", "private key", "secret key"
     ];
 
-    private readonly string workspaceRoot;
+    private readonly Func<string> workspaceRootProvider;
     private readonly string controlledTempRoot;
-    private readonly IScriptContentSafetyClassifier scriptContentClassifier;
+    private readonly IScriptContentSafetyClassifier? scriptContentClassifier;
 
     public DeterministicCommandClassifier(
         string? workspaceRoot = null,
         IScriptContentSafetyClassifier? scriptContentClassifier = null)
+        : this(
+            () => workspaceRoot ?? Environment.CurrentDirectory,
+            scriptContentClassifier)
     {
-        this.workspaceRoot = Path.GetFullPath(workspaceRoot ?? Environment.CurrentDirectory);
+    }
+
+    public DeterministicCommandClassifier(
+        Func<string> workspaceRootProvider,
+        IScriptContentSafetyClassifier? scriptContentClassifier = null)
+    {
+        ArgumentNullException.ThrowIfNull(workspaceRootProvider);
+        this.workspaceRootProvider = workspaceRootProvider;
         controlledTempRoot = Path.GetFullPath(
             Path.Combine(Path.GetTempPath(), "Nebula"));
-        this.scriptContentClassifier =
-            scriptContentClassifier ??
-            new ScriptContentSafetyClassifier(
-                new FileWriteSafetyClassifier(this.workspaceRoot));
+        this.scriptContentClassifier = scriptContentClassifier;
     }
+
+    private string WorkspaceRoot => Path.GetFullPath(workspaceRootProvider());
 
     public Task<CommandClassification> ClassifyAsync(
         string commandText,
@@ -195,6 +204,11 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
             return Result(command, CommandIntent.SafeExecuteLocal, 0.99, "dotnet build, test and format are explicitly allowed.");
         }
 
+        if (IsSafeDotnetRun(command))
+        {
+            return Result(command, CommandIntent.SafeExecuteLocal, 0.97, "dotnet run is limited to an existing project inside the workspace.");
+        }
+
         if (PythonInlinePrintRegex().IsMatch(command) || IsSimplePythonScript(command))
         {
             return Result(command, CommandIntent.SafeExecuteLocal, 0.96, "The Python command is limited to an inspected local script or a simple print expression.");
@@ -213,12 +227,72 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
             return Result(command, CommandIntent.SafeWriteLocal, 0.97, "The command creates an allowed text or source file inside the workspace.");
         }
 
+        if (TryGetSafeDirectoryAndFileWrite(command, out var directory, out var file)
+            && IsInsideWorkspace(directory)
+            && IsAllowedWorkspaceFile(file))
+        {
+            return Result(command, CommandIntent.SafeWriteLocal, 0.96, "The command creates a directory and writes an allowed text or source file inside the workspace.");
+        }
+
         if (IsWorkspaceBuildCleanup(normalized))
         {
             return Result(command, CommandIntent.SafeWriteLocal, 0.93, "The command only removes generated bin/obj artifacts in the workspace.");
         }
 
         return null;
+    }
+
+    private bool IsSafeDotnetRun(string command)
+    {
+        var match = DotnetRunSafeRegex().Match(command);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var project = CleanPath(match.Groups["project"].Value);
+        if (string.IsNullOrWhiteSpace(project) ||
+            project.Any(char.IsControl) ||
+            project.Contains('"') ||
+            project.Contains('\'') ||
+            WindowsAbsolutePathRegex().IsMatch(project))
+        {
+            return false;
+        }
+
+        var segments = project.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0 || segments.Any(segment => segment == ".."))
+        {
+            return false;
+        }
+
+        var fullPath = Path.IsPathRooted(project)
+            ? Path.GetFullPath(project)
+            : Path.GetFullPath(project, WorkspaceRoot);
+        if (!PathContainment.IsUnder(fullPath, WorkspaceRoot))
+        {
+            return false;
+        }
+
+        if (File.Exists(fullPath))
+        {
+            return fullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!Directory.Exists(fullPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var projects = Directory.EnumerateFiles(fullPath, "*.csproj").Take(2).ToArray();
+            return projects.Length == 1 && PathContainment.IsUnder(projects[0], WorkspaceRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private bool IsSimplePythonScript(string command)
@@ -230,14 +304,16 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
 
         var fullPath = Path.IsPathRooted(scriptPath)
             ? Path.GetFullPath(scriptPath)
-            : Path.GetFullPath(scriptPath, workspaceRoot);
+            : Path.GetFullPath(scriptPath, WorkspaceRoot);
         if (!IsInsideWorkspace(fullPath) || !File.Exists(fullPath))
         {
             return false;
         }
 
         var content = File.ReadAllText(fullPath);
-        var classification = scriptContentClassifier.Classify(
+        var classifier = scriptContentClassifier ??
+            new ScriptContentSafetyClassifier(new FileWriteSafetyClassifier(WorkspaceRoot));
+        var classification = classifier.Classify(
             content,
             "python",
             fullPath);
@@ -273,14 +349,14 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
             }
 
             var fullPath = Path.GetFullPath(path);
-            return IsUnder(fullPath, workspaceRoot) ||
+            return IsUnder(fullPath, WorkspaceRoot) ||
                    IsUnder(fullPath, controlledTempRoot);
         }
 
         var candidate = Path.IsPathRooted(path)
             ? Path.GetFullPath(path)
-            : Path.GetFullPath(path, workspaceRoot);
-        return IsUnder(candidate, workspaceRoot) ||
+            : Path.GetFullPath(path, WorkspaceRoot);
+        return IsUnder(candidate, WorkspaceRoot) ||
                IsUnder(candidate, controlledTempRoot);
     }
 
@@ -320,6 +396,17 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
     {
         var match = DirectoryCreationRegex().Match(command);
         target = match.Success ? CleanPath(match.Groups["path"].Value) : string.Empty;
+        return match.Success;
+    }
+
+    private static bool TryGetSafeDirectoryAndFileWrite(
+        string command,
+        out string directory,
+        out string file)
+    {
+        var match = SafeDirectoryAndFileWriteRegex().Match(command);
+        directory = match.Success ? CleanPath(match.Groups["dir"].Value) : string.Empty;
+        file = match.Success ? CleanPath(match.Groups["file"].Value) : string.Empty;
         return match.Success;
     }
 
@@ -383,6 +470,9 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
     [GeneratedRegex(@"^dotnet\s+(?:build|test|format)(?:\s+[^;&|]*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex DotnetSafeRegex();
 
+    [GeneratedRegex(@"\Adotnet +run +--project +(?<project>""[\w./-]+""|'[\w./-]+'|[\w./-]+)(?: +(?:--no-build|--no-restore))* *\z", RegexOptions.IgnoreCase)]
+    private static partial Regex DotnetRunSafeRegex();
+
     [GeneratedRegex(@"^(?:python|python3|py)\s+-c\s+['""]\s*print\s*\([^;&|]*\)\s*['""]$", RegexOptions.IgnoreCase)]
     private static partial Regex PythonInlinePrintRegex();
 
@@ -409,6 +499,9 @@ public sealed partial class DeterministicCommandClassifier : ICommandClassifier
 
     [GeneratedRegex(@"^(?:mkdir\s+(?:-p\s+)?(?<path>[^;&|]+)|new-item\s+(?=.*(?:-itemtype\s+directory|directory))(?=.*-path\s+).*?-path\s+(?<path>[^;&|]+))$", RegexOptions.IgnoreCase)]
     private static partial Regex DirectoryCreationRegex();
+
+    [GeneratedRegex(@"\Amkdir +(?:-p +)?(?<dir>[\w./-]+) *&& *echo +(?:-n +)?(?:'[\w .-]+'|""[\w .-]+""|[\w.-]+) *> *(?<file>[\w./-]+)\z", RegexOptions.IgnoreCase)]
+    private static partial Regex SafeDirectoryAndFileWriteRegex();
 
     [GeneratedRegex(@"^(?:(?:rm\s+-rf|rmdir\s+/s\s+/q|remove-item\s+-recurse\s+-force)\s+)?(?:(?:\./)?(?:bin|obj)(?:\s+(?:\./)?(?:bin|obj))?|(?:find|dotnet\s+clean).*(?:bin|obj))$", RegexOptions.IgnoreCase)]
     private static partial Regex WorkspaceBuildCleanupRegex();

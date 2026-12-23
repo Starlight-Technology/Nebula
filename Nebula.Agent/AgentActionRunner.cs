@@ -79,6 +79,38 @@ public sealed class AgentActionRunner : IAgentActionRunner
             RegexOptions.IgnoreCase | RegexOptions.Compiled)
     ];
 
+    private static readonly Regex EchoRedirectionRegex = new(
+        @"^\s*echo\s+(?:-n\s+)?(?<quote>['""])(?<content>[^'""\r\n]*)\k<quote>\s*>\s*(?<path>""[^""]+""|'[^']+'|\S+)\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SafeEchoFileWriteCommandRegex = new(
+        @"\A\s*(?:mkdir\s+(?:-p\s+)?(?<dir>[^;&|`$<>""']+?)\s*&&\s*)?echo\s+(?:-n\s+)?(?<quote>['""])(?<content>.*?)\k<quote>\s*(?<op>>>?)\s*(?<path>""[^""\r\n]+""|'[^'\r\n]+'|[^;&|<>`$\s]+)\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.Singleline);
+
+    private static readonly Regex SafeFileReadCommandRegex = new(
+        @"\A\s*(?:cat|type|get-content(?:\s+-(?:literal)?path)?)\s+(?<path>""[^""\r\n]+""|'[^'\r\n]+'|[^;&|<>`$\s]+)\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex DotnetProjectCommandRegex = new(
+        @"\A\s*dotnet\s+(?:build|test|run|format|publish)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex ReadAfterWriteRequestRegex = new(
+        @"\b(?:em\s+seguida|depois|then|after(?:wards)?)\s*,?\s*(?:leia|read)\s+(?:o\s+|the\s+)?(?:arquivo|file)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex ProjectExecutionRequestRegex = new(
+        @"(?:^|[.!?]\s+)(?:construa e |build and )?(?:execute|rode|run)\s+(?:(?:o projeto |the project )?(?:com |with )?dotnet\s+run\b|[^.!?\r\n]{0,80}\.csproj\b)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex ProjectPathRegex = new(
+        @"(?<path>[^\s""'`<>|;&]+\.csproj)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SourcePathRegex = new(
+        @"(?<path>[^\s""'`<>|;&]+\.cs)(?!\w)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Regex FrontendImplementationRegex = new(
         @"\b(?:html|css|javascript|ecmascript|front-?end|web\s*page|p[aá]gina\s+web|website|web\s*site)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1095,6 +1127,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         var waitingForAction = !session.IsDryRun;
         var checkSingleRead = false;
         var checkSingleListing = false;
+        var checkReadAfterWrite = false;
         var attempts = 0;
         var runId = session.Request.RunId?.ToString("N") ?? "unbound";
         session.EmitValidationStarted();
@@ -1152,13 +1185,21 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 // A failed deterministic verification must return to the planner.
                 checkSingleRead = false;
+                checkReadAfterWrite = false;
                 localDecision = true;
                 decisionAttempt = DecisionAttempt.Success(completion);
+            }
+            else if (checkReadAfterWrite && TryCompleteReadAfterWrite(session) is { } readAfterWriteCompletion)
+            {
+                checkReadAfterWrite = false;
+                localDecision = true;
+                decisionAttempt = DecisionAttempt.Success(readAfterWriteCompletion);
             }
             else
             {
                 checkSingleRead = false;
                 checkSingleListing = false;
+                checkReadAfterWrite = false;
                 decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
             }
             if (!decisionAttempt.Succeeded)
@@ -1328,6 +1369,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
                 checkSingleRead = !session.IsDryRun && session.StepNumber == 2;
                 checkSingleListing = !session.IsDryRun && session.StepNumber == 2;
+                checkReadAfterWrite = !session.IsDryRun &&
+                                      ReadAfterWriteRequestRegex.IsMatch(session.Request.Prompt);
             }
 
             await PersistRunAsync(
@@ -1437,6 +1480,65 @@ public sealed class AgentActionRunner : IAgentActionRunner
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
+    private static AgentActionDecision? TryCompleteReadAfterWrite(AgentActionSession session)
+    {
+        if (session.IsDryRun ||
+            session.Request.ParentRunId.HasValue ||
+            !VerbatimAnswerRequestRegex.IsMatch(session.Request.Prompt) ||
+            !ReadAfterWriteRequestRegex.IsMatch(session.Request.Prompt) ||
+            session.Plan.Any(step => step.Status != "completed"))
+        {
+            return null;
+        }
+
+        var write = session.Evidence.LastOrDefault(evidence =>
+            evidence.Success &&
+            evidence.OperationKind == OperationKind.FileWrite &&
+            !string.IsNullOrWhiteSpace(evidence.FilePath));
+        if (write?.FilePath is null)
+        {
+            return null;
+        }
+
+        var read = session.Evidence.LastOrDefault(evidence =>
+            evidence.Success &&
+            evidence.OperationKind == OperationKind.FileRead &&
+            evidence.CreatedAt > write.CreatedAt &&
+            string.Equals(evidence.FilePath, write.FilePath, StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(evidence.StdOut));
+        if (read?.StdOut is null)
+        {
+            return null;
+        }
+
+        var readPath = read.FilePath!;
+        var fileName = Path.GetFileName(readPath);
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            !session.Request.Prompt.Contains(fileName, StringComparison.OrdinalIgnoreCase) ||
+            !session.TryGetUnchangedFileRead(readPath, out _))
+        {
+            return null;
+        }
+
+        var content = read.StdOut.Trim();
+        if (content.Length is 0 or > 200 ||
+            content.Contains('\n') ||
+            content.Contains('\r'))
+        {
+            return null;
+        }
+
+        return new AgentActionDecision
+        {
+            IsComplete = true,
+            CompletionMessage = content,
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase) ||
+                               session.Request.Prompt.Contains("leia o arquivo", StringComparison.OrdinalIgnoreCase)
+                ? "O arquivo escrito foi lido e contém o código solicitado."
+                : "The written file was read and contains the requested code."
+        };
+    }
+
     private static AgentActionDecision? TryCompleteSingleCodeRead(AgentActionSession session, string prompt)
     {
         if (session.Evidence is not [{ Success: true, OperationKind: OperationKind.FileRead,
@@ -1478,39 +1580,61 @@ public sealed class AgentActionRunner : IAgentActionRunner
             return completionMessage;
         }
 
-        var evidence = session.Evidence
+        var fileRead = session.Evidence
             .LastOrDefault(item =>
                 item.Success &&
                 item.OperationKind == OperationKind.FileRead &&
                 !string.IsNullOrWhiteSpace(item.StdOut));
-        if (evidence?.StdOut is null)
+        if (fileRead?.StdOut is not null && !ProjectExecutionRequestRegex.IsMatch(session.Request.Prompt))
+        {
+            var content = fileRead.StdOut.Trim();
+            if (content.Length > 0 &&
+                content.Length <= 200 &&
+                !content.Contains('\n') &&
+                !content.Contains('\r'))
+            {
+                var explicitRead = SingleCodeReadRequest.Match(session.Request.Prompt);
+                var fileName = Path.GetFileName(fileRead.FilePath);
+                if ((!explicitRead.Success ||
+                     string.Equals(
+                         explicitRead.Groups["path"].Value,
+                         fileRead.FilePath,
+                         StringComparison.Ordinal)) &&
+                    (string.IsNullOrWhiteSpace(fileName) ||
+                     session.Request.Prompt.Contains(
+                         fileName,
+                         StringComparison.OrdinalIgnoreCase)))
+                {
+                    return UseVerbatimAnswer(completionMessage, content, ref verbatimAnswer);
+                }
+            }
+        }
+
+        var terminal = session.Evidence.LastOrDefault();
+        if (!ProjectExecutionRequestRegex.IsMatch(session.Request.Prompt) ||
+            terminal is not { Success: true, OperationKind: OperationKind.TerminalCommand, StdOut: not null } ||
+            !Regex.IsMatch(terminal.Command ?? string.Empty, @"^dotnet\s+run\b", RegexOptions.IgnoreCase))
         {
             return completionMessage;
         }
 
-        var content = evidence.StdOut.Trim();
-        if (content.Length == 0 ||
-            content.Length > 200 ||
-            content.Contains('\n') ||
-            content.Contains('\r'))
+        var output = terminal.StdOut.Trim();
+        if (output.Length == 0 ||
+            output.Length > 200 ||
+            output.Contains('\n') ||
+            output.Contains('\r'))
         {
             return completionMessage;
         }
 
-        var explicitRead = SingleCodeReadRequest.Match(session.Request.Prompt);
-        if (explicitRead.Success &&
-            !string.Equals(explicitRead.Groups["path"].Value, evidence.FilePath, StringComparison.Ordinal))
-        {
-            return completionMessage;
-        }
+        return UseVerbatimAnswer(completionMessage, output, ref verbatimAnswer);
+    }
 
-        var fileName = Path.GetFileName(evidence.FilePath);
-        if (!string.IsNullOrWhiteSpace(fileName) &&
-            !session.Request.Prompt.Contains(fileName, StringComparison.OrdinalIgnoreCase))
-        {
-            return completionMessage;
-        }
-
+    private string UseVerbatimAnswer(
+        string completionMessage,
+        string content,
+        ref bool verbatimAnswer)
+    {
         verbatimAnswer = true;
         if (string.Equals(completionMessage.Trim(), content, StringComparison.Ordinal))
         {
@@ -1655,8 +1779,35 @@ public sealed class AgentActionRunner : IAgentActionRunner
         {
             if (session.TryTakeRecoveryDecision(out var recoveryDecision))
             {
-                ApplyDecisionPlan(session, recoveryDecision!);
-                return DecisionAttempt.Success(recoveryDecision!);
+                var recoveryAllowed = true;
+                if (!session.IsDryRun &&
+                    recoveryDecision?.Action is not null &&
+                    !string.IsNullOrWhiteSpace(recoveryDecision.Action.Command))
+                {
+                    var command = recoveryDecision.Action.Command.Trim();
+                    var policy = await operationPolicyEngine.EvaluateAsync(
+                        new OperationPolicyRequest(
+                            session.Request.RequestId,
+                            Guid.NewGuid(),
+                            OperationKind.TerminalCommand,
+                            command,
+                            command,
+                            recoveryDecision.Action.TargetPath,
+                            new CommandClassification(
+                                command,
+                                CommandIntent.Unknown,
+                                0,
+                                "recovery",
+                                [])),
+                        cancellationToken);
+                    recoveryAllowed = policy.Decision == CommandSafetyDecisionType.Allow;
+                }
+
+                if (recoveryAllowed)
+                {
+                    ApplyDecisionPlan(session, recoveryDecision!);
+                    return DecisionAttempt.Success(recoveryDecision!);
+                }
             }
 
             if (directRead is not null)
@@ -1675,6 +1826,23 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 var failure = "You claimed the task is complete, but no actions were executed. " +
                               "You must execute at least one action and collect evidence before completing.";
                 session.RecordDecisionFailure(failure, "Premature completion without evidence");
+                return DecisionAttempt.Failed(failure);
+            }
+            if (decision.IsComplete && !session.IsDryRun &&
+                TryGetUnreadWrittenFile(session, out var unreadWrittenFile))
+            {
+                var failure = $"You claimed the task is complete, but the request asks to read the file " +
+                              $"after writing it. Use FileRead with targetPath '{unreadWrittenFile}' to verify " +
+                              "its content before completing.";
+                session.RecordDecisionFailure(failure, "Premature completion before requested file read");
+                return DecisionAttempt.Failed(failure);
+            }
+            if (decision.IsComplete && !session.IsDryRun &&
+                TryGetMissingProjectRun(session, out var projectToRun))
+            {
+                var failure = $"You claimed the task is complete, but the request asks to execute the project. " +
+                              $"Run it with `dotnet run --project {projectToRun}` and verify the output before completing.";
+                session.RecordDecisionFailure(failure, "Premature completion before requested project execution");
                 return DecisionAttempt.Failed(failure);
             }
             ApplyDecisionPlan(session, decision);
@@ -3170,9 +3338,18 @@ public sealed class AgentActionRunner : IAgentActionRunner
     {
         var execution = session.CreateExecution(action, step, operationKind);
         var environment = environmentDetector.Detect(execution.WorkingDirectory);
+        var normalizedCommand = NormalizeBareDotnetRun(
+            action.Command,
+            string.IsNullOrWhiteSpace(execution.WorkingDirectory)
+                ? session.WorkspaceRoot.Root
+                : ResolveOperationPath(execution.WorkingDirectory, session.WorkspaceRoot.Root),
+            string.IsNullOrWhiteSpace(action.TargetPath)
+                ? null
+                : ResolveOperationPath(action.TargetPath, session.WorkspaceRoot.Root),
+            session.WorkspaceRoot.Root);
         var commandRequest = commandIntentParser.Parse(
             session.Request.Prompt,
-            action.Command,
+            normalizedCommand,
             execution.WorkingDirectory);
         var resolvedCommand = commandResolver.Resolve(commandRequest, environment);
         ApplyResolution(execution, resolvedCommand, environment);
@@ -7645,6 +7822,105 @@ public sealed class AgentActionRunner : IAgentActionRunner
         return decision;
     }
 
+    private static string NormalizeBareDotnetRun(
+        string? rawCommand,
+        string workingDirectory,
+        string? targetPath = null,
+        string? workspaceRoot = null)
+    {
+        var trimmed = rawCommand?.Trim() ?? string.Empty;
+        var match = Regex.Match(
+            trimmed,
+            @"^dotnet\s+run(?<options>(?:\s+(?:--no-build|--no-restore))*)\s*$",
+            RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            return rawCommand ?? string.Empty;
+        }
+
+        var project = FindSingleProjectForRun(workingDirectory, targetPath, workspaceRoot);
+        if (project is null)
+        {
+            return rawCommand ?? string.Empty;
+        }
+
+        var options = match.Groups["options"].Value.Trim();
+        return $"dotnet run --project \"{project}\"" +
+               (options.Length > 0 ? $" {options}" : string.Empty);
+    }
+
+    private static string? FindSingleProjectForRun(
+        string workingDirectory,
+        string? targetPath,
+        string? workspaceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot) || !Directory.Exists(workspaceRoot))
+        {
+            return null;
+        }
+
+        foreach (var candidate in new[] { targetPath, workingDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || !PathContainment.IsUnder(candidate, workspaceRoot) ||
+                !Directory.Exists(candidate))
+            {
+                continue;
+            }
+
+            var projects = Directory.GetFiles(
+                candidate,
+                "*.csproj",
+                SearchOption.TopDirectoryOnly);
+            if (projects.Length == 1)
+            {
+                return projects[0];
+            }
+        }
+
+        var discovered = new List<string>();
+        CollectProjects(workspaceRoot, discovered, 0);
+        return discovered.Count == 1 ? discovered[0] : null;
+    }
+
+    private static void CollectProjects(string directory, List<string> projects, int depth)
+    {
+        if (depth > 6 || projects.Count > 1)
+        {
+            return;
+        }
+
+        try
+        {
+            projects.AddRange(Directory.GetFiles(directory, "*.csproj", SearchOption.TopDirectoryOnly));
+            if (projects.Count > 1)
+            {
+                return;
+            }
+
+            foreach (var child in Directory.GetDirectories(directory))
+            {
+                var name = Path.GetFileName(child);
+                if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0 ||
+                    name.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("node_modules", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                CollectProjects(child, projects, depth + 1);
+                if (projects.Count > 1)
+                {
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static string ResolveOperationPath(
         string? targetPath,
         string workingDirectory)
@@ -7723,6 +7999,300 @@ public sealed class AgentActionRunner : IAgentActionRunner
         var resolved = ResolveOperationPath(target, workingDirectory);
         return !string.IsNullOrWhiteSpace(resolved) &&
                session.TryGetUnchangedFileRead(resolved, out _);
+    }
+
+    private static void ClearToolMetadata(AgentToolAction action)
+    {
+        action.Tool = null;
+        action.ToolRisk = null;
+        action.ToolTimeoutSeconds = null;
+        action.ToolIdempotent = null;
+        action.ToolProvenance = null;
+    }
+
+    private static bool TryNormalizeSafeFileRead(
+        string? command,
+        out string targetPath)
+    {
+        targetPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            return false;
+        }
+
+        var match = SafeFileReadCommandRegex.Match(command);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        targetPath = NormalizePathSeparators(
+            match.Groups["path"].Value.Trim().Trim('\'', '"'));
+        return !string.IsNullOrWhiteSpace(targetPath);
+    }
+
+    private static bool TryNormalizeSafeEchoFileWrite(
+        string? command,
+        out string targetPath,
+        out string content)
+    {
+        targetPath = string.Empty;
+        content = string.Empty;
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            return false;
+        }
+
+        var segments = SplitShellAndChain(command);
+        if (segments is null || segments.Count == 0)
+        {
+            return false;
+        }
+
+        var combined = new System.Text.StringBuilder();
+        string? expectedTarget = null;
+        foreach (var segment in segments)
+        {
+            if (!TryParseSafeEchoWriteSegment(
+                    segment,
+                    out var segmentTarget,
+                    out var segmentContent,
+                    out var append))
+            {
+                return false;
+            }
+
+            if (expectedTarget is null)
+            {
+                expectedTarget = segmentTarget;
+                if (append)
+                {
+                    return false;
+                }
+
+                combined.Clear();
+            }
+            else if (!string.Equals(expectedTarget, segmentTarget, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            else if (!append)
+            {
+                combined.Clear();
+            }
+            else if (combined.Length > 0)
+            {
+                combined.Append('\n');
+            }
+
+            combined.Append(segmentContent);
+        }
+
+        if (expectedTarget is null || combined.Length == 0)
+        {
+            return false;
+        }
+
+        targetPath = expectedTarget;
+        content = combined.ToString();
+        return content.Length > 0;
+    }
+
+    private static List<string>? SplitShellAndChain(string command)
+    {
+        var segments = new List<string>();
+        var start = 0;
+        char quote = '\0';
+        for (var index = 0; index < command.Length; index++)
+        {
+            var current = command[index];
+            if (quote != '\0')
+            {
+                if (current == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (current is '\'' or '"')
+            {
+                quote = current;
+                continue;
+            }
+
+            if (current == '&' && index + 1 < command.Length && command[index + 1] == '&')
+            {
+                var segment = command[start..index].Trim();
+                // Keep the optional mkdir prefix attached to its echo redirection.
+                if (segments.Count == 0 && segment.StartsWith("mkdir ", StringComparison.OrdinalIgnoreCase) &&
+                    !segment.Contains("&&", StringComparison.Ordinal))
+                {
+                    index++;
+                    continue;
+                }
+
+                segments.Add(segment);
+                index++;
+                start = index + 1;
+            }
+        }
+
+        if (quote != '\0')
+        {
+            return null;
+        }
+
+        segments.Add(command[start..].Trim());
+        return segments.All(segment => segment.Length > 0) ? segments : null;
+    }
+
+    private static bool TryParseSafeEchoWriteSegment(
+        string segment,
+        out string targetPath,
+        out string content,
+        out bool append)
+    {
+        targetPath = string.Empty;
+        content = string.Empty;
+        append = false;
+        var match = SafeEchoFileWriteCommandRegex.Match(segment);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var candidate = NormalizePathSeparators(
+            match.Groups["path"].Value.Trim().Trim('\'', '"'));
+        var directory = match.Groups["dir"].Success
+            ? NormalizePathSeparators(match.Groups["dir"].Value.Trim())
+            : string.Empty;
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(directory))
+        {
+            var parent = NormalizePathSeparators(
+                Path.GetDirectoryName(candidate) ?? string.Empty);
+            if (!string.Equals(
+                    parent.TrimEnd('/'),
+                    directory.TrimEnd('/'),
+                    StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        targetPath = candidate;
+        content = match.Groups["content"].Value;
+        append = match.Groups["op"].Value == ">>";
+        return content.Length > 0;
+    }
+
+    private static bool TryGetMissingProjectRun(
+        AgentActionSession session,
+        out string projectPath)
+    {
+        projectPath = string.Empty;
+        if (!ProjectExecutionRequestRegex.IsMatch(session.Request.Prompt))
+        {
+            return false;
+        }
+
+        projectPath = ResolveRequestedProjectPath(session.Request.Prompt);
+        var lastWrite = session.Evidence.LastOrDefault(evidence =>
+            evidence.Success && evidence.OperationKind == OperationKind.FileWrite);
+        var ran = session.Evidence.Any(evidence =>
+            evidence.Success &&
+            evidence.OperationKind == OperationKind.TerminalCommand &&
+            !string.IsNullOrWhiteSpace(evidence.Command) &&
+            Regex.IsMatch(evidence.Command, @"^\s*dotnet\s+run\b", RegexOptions.IgnoreCase) &&
+            (lastWrite is null || evidence.CreatedAt > lastWrite.CreatedAt));
+        return !ran;
+    }
+
+    private static string ResolveRequestedProjectPath(string prompt)
+    {
+        var match = ProjectPathRegex.Match(prompt);
+        if (match.Success)
+        {
+            return match.Groups["path"].Value.Trim().Trim('\'', '"');
+        }
+
+        var sourceMatch = SourcePathRegex.Match(prompt);
+        if (sourceMatch.Success)
+        {
+            var sourcePath = sourceMatch.Groups["path"].Value.Trim().Trim('\'', '"');
+            return Path.GetDirectoryName(sourcePath) ?? ".";
+        }
+
+        return ".";
+    }
+
+    private static bool TryGetUnreadWrittenFile(
+        AgentActionSession session,
+        out string writtenFile)
+    {
+        writtenFile = string.Empty;
+        if (!ReadAfterWriteRequestRegex.IsMatch(session.Request.Prompt))
+        {
+            return false;
+        }
+
+        var write = session.Evidence.LastOrDefault(evidence =>
+            evidence.Success &&
+            evidence.OperationKind == OperationKind.FileWrite &&
+            !string.IsNullOrWhiteSpace(evidence.FilePath));
+        if (write?.FilePath is null)
+        {
+            return false;
+        }
+
+        var read = session.Evidence.Any(evidence =>
+            evidence.Success &&
+            evidence.OperationKind == OperationKind.FileRead &&
+            evidence.CreatedAt > write.CreatedAt &&
+            string.Equals(evidence.FilePath, write.FilePath, StringComparison.Ordinal));
+        if (read)
+        {
+            return false;
+        }
+
+        writtenFile = write.FilePath;
+        return true;
+    }
+
+    private static bool TryExtractFileWriteLiteralContent(
+        string? command,
+        string targetPath,
+        out string content)
+    {
+        content = string.Empty;
+        if (string.IsNullOrWhiteSpace(command) ||
+            string.IsNullOrWhiteSpace(targetPath))
+        {
+            return false;
+        }
+
+        var match = EchoRedirectionRegex.Match(command);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var commandTarget = NormalizePathSeparators(
+            match.Groups["path"].Value.Trim().Trim('\'', '"'));
+        var normalizedTarget = NormalizePathSeparators(targetPath.Trim());
+        if (!string.Equals(commandTarget, normalizedTarget, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        content = match.Groups["content"].Value;
+        return content.Length > 0;
     }
 
     private static bool TryExtractFileWriteTarget(
@@ -8603,13 +9173,19 @@ public sealed class AgentActionRunner : IAgentActionRunner
             - After PlannedPatch/FileWrite/ScriptContent, verify using a command valid for this runtime.
             - After TerminalCommand, verify the output matches the objective.
             - If a command already succeeded and its output answers the request, set isComplete=true with that output instead of repeating the command.
+            - If the user asks to build and execute/run a project, do not complete after only building it; run it with dotnet run and verify its printed output before completing.
+            - To build and execute a .NET project from the workspace, use `dotnet build <project.csproj>` and then `dotnet run --project <project.csproj>`. Do not use `dotnet test` unless the user asks for tests.
+            - If the workspace already contains a .csproj, never run `dotnet new` or scaffold a new project; create or edit files in the existing project with FileWrite/edit/PlannedPatch.
             - Use PlannedPatch for new code or for changing multiple code files. Use FileWrite for a single text/data file (README, notes, JSON, config). Use ScriptContent only for a runnable script.
             - Use ProjectScaffold ONLY when the user explicitly asks for a new project from a listed template and does not ask for specific file content. Never use ProjectScaffold for HTML/CSS/JavaScript/frontend requests or when the request names files (for example index.html or script.js); write those files with PlannedPatch.
             - To create or change file content, write the COMPLETE REAL content with PlannedPatch, FileWrite or ScriptContent. Never use TerminalCommand with echo/cat/redirection to create code files.
+            - When the request names a file to create, write exactly that path with FileWrite/PlannedPatch; never append with >> and never target a different file.
+            - To edit an existing file, use the edit tool with oldString/newString or rewrite it with PlannedPatch/FileWrite. Never use sed, perl, awk or shell redirection to modify files.
             - Placeholder text such as "HTML and JS code for calculator" or "complete calculator code" is INVALID and will be rejected. When the user asks for a calculator, write the actual working HTML/JS.
             - To inspect existing file content, use FileRead instead of running cat/type.
             - Do not read a file that is already listed under "Files already read in this run" unless it changed on disk; reuse the previous observation instead of reading it again.
-            - If a read is blocked because the file was already read, do NOT switch to cat/type to read it. Reuse the content from the previous observation and set isComplete=true with the final answer, or take a genuinely different action.
+            - If a read is blocked because the file was already read, do NOT switch to cat/type/grep to inspect it again. Reuse the content from the previous observation and edit it with the edit tool or take a genuinely different action.
+            - To search file contents, use the grep tool with pattern and optional targetPath; never run grep in TerminalCommand. To list files, use glob.
             - When the user asks for a file's content (or only a value found in it), the completionMessage MUST be that content/value exactly. Do not describe the actions or say the content is available in an observation.
             - Set isComplete=true ONLY after at least one action succeeded and its result was verified with real output.
             - Never set isComplete=true on the first response - you must execute steps first.
@@ -9136,6 +9712,18 @@ public sealed class AgentActionRunner : IAgentActionRunner
         decision.Action.CalendarTitle = decision.Action.CalendarTitle?.Trim();
         decision.Action.CalendarDescription = decision.Action.CalendarDescription?.Trim();
         decision.Action.CalendarLocation = decision.Action.CalendarLocation?.Trim();
+        if (decision.Action.OperationKind == OperationKind.TerminalCommand &&
+            string.IsNullOrWhiteSpace(decision.Action.WorkingDirectory) &&
+            !string.IsNullOrWhiteSpace(decision.Action.TargetPath) &&
+            DotnetProjectCommandRegex.IsMatch(decision.Action.Command) &&
+            (decision.Action.TargetPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+             decision.Action.TargetPath.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
+             decision.Action.TargetPath.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)))
+        {
+            decision.Action.WorkingDirectory = NormalizePathSeparators(
+                Path.GetDirectoryName(decision.Action.TargetPath) ?? string.Empty);
+        }
+
         ValidatePathArgument(decision.Action.TargetPath, "targetPath");
         ValidatePathArgument(decision.Action.WorkingDirectory, "workingDirectory");
         ValidatePathArgument(decision.Action.WebUploadPath, "webUploadPath");
@@ -9158,6 +9746,30 @@ public sealed class AgentActionRunner : IAgentActionRunner
             decision.Action.ToolIdempotent = tool.IsIdempotent;
             decision.Action.ToolProvenance = tool.Provenance;
             ValidateToolArguments(decision.Action, tool);
+        }
+
+        if ((decision.Action.OperationKind == OperationKind.TerminalCommand ||
+             (decision.Action.OperationKind == OperationKind.FileWrite &&
+              string.IsNullOrWhiteSpace(decision.Action.Content))) &&
+            TryNormalizeSafeEchoFileWrite(
+                decision.Action.Command,
+                out var echoTarget,
+                out var echoContent))
+        {
+            decision.Action.OperationKind = OperationKind.FileWrite;
+            decision.Action.TargetPath = NormalizePathSeparators(echoTarget);
+            decision.Action.Content = echoContent;
+            ClearToolMetadata(decision.Action);
+            ValidatePathArgument(decision.Action.TargetPath, "targetPath");
+        }
+        else if (decision.Action.OperationKind == OperationKind.TerminalCommand &&
+                 ReadAfterWriteRequestRegex.IsMatch(requestObjective) &&
+                 TryNormalizeSafeFileRead(decision.Action.Command, out var readTarget))
+        {
+            decision.Action.OperationKind = OperationKind.FileRead;
+            decision.Action.TargetPath = NormalizePathSeparators(readTarget);
+            ClearToolMetadata(decision.Action);
+            ValidatePathArgument(decision.Action.TargetPath, "targetPath");
         }
 
         var writesSingleFile =
@@ -9194,6 +9806,15 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 throw new ArgumentException(
                     "The ReAct decision for FileWrite/ScriptContent requires targetPath " +
                     "with the actual file path. Put the file path in targetPath, not only in command.");
+            }
+
+            if (string.IsNullOrWhiteSpace(decision.Action.Content) &&
+                TryExtractFileWriteLiteralContent(
+                    decision.Action.Command,
+                    decision.Action.TargetPath,
+                    out var inferredContent))
+            {
+                decision.Action.Content = inferredContent;
             }
         }
 

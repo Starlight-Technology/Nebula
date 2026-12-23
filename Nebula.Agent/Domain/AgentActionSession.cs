@@ -1497,10 +1497,14 @@ internal sealed class AgentActionSession
         string? workingDirectory,
         string workspaceRoot)
     {
-        return Path.GetFullPath(
-            string.IsNullOrWhiteSpace(workingDirectory)
-                ? workspaceRoot
-                : workingDirectory);
+        if (string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            return Path.GetFullPath(workspaceRoot);
+        }
+
+        return Path.IsPathRooted(workingDirectory)
+            ? Path.GetFullPath(workingDirectory)
+            : Path.GetFullPath(workingDirectory, workspaceRoot);
     }
 }
 

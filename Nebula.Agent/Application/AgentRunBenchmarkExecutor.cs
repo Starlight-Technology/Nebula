@@ -1,4 +1,5 @@
 using Nebula.Agent;
+using Nebula.Core.Configuration;
 using Nebula.Agent.Data;
 using Nebula.Core.Agent;
 using Nebula.Core.Interactions;
@@ -12,7 +13,8 @@ public sealed class AgentRunBenchmarkExecutor(
     IAgentRunOrchestrator orchestrator,
     IAgentRunBenchmarkService benchmarkService,
     IAgentRunBenchmarkSuiteService suiteService,
-    IPromptRequestRepository promptRequests) : IAgentRunBenchmarkExecutor
+    IPromptRequestRepository promptRequests,
+    NebulaRuntimeSettings? runtimeSettings = null) : IAgentRunBenchmarkExecutor
 {
     private static readonly HashSet<string> TerminalStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -150,9 +152,15 @@ public sealed class AgentRunBenchmarkExecutor(
     {
         var workspace = await AgentRunBenchmarkWorkspace.CreateAsync(
             Path.GetTempPath(),
-            AgentRunBenchmarkCorpus.CreateFixtures(),
+            AgentRunBenchmarkCorpus.CreateFixturesForCase(benchmarkCase.Id),
             cancellationToken);
         var preserveWorkspace = false;
+        var previousWorkspaceRoot = runtimeSettings?.WorkspaceRoot;
+        if (runtimeSettings is not null)
+        {
+            runtimeSettings.WorkspaceRoot = workspace.RootPath;
+        }
+
         try
         {
             var request = new AgentActionRunRequest
@@ -268,6 +276,11 @@ public sealed class AgentRunBenchmarkExecutor(
         }
         finally
         {
+            if (runtimeSettings is not null)
+            {
+                runtimeSettings.WorkspaceRoot = previousWorkspaceRoot ?? string.Empty;
+            }
+
             if (!preserveWorkspace)
             {
                 await workspace.DisposeAsync();

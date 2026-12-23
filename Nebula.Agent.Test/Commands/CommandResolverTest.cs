@@ -256,6 +256,26 @@ public sealed class CommandResolverTest
         Assert.DoesNotContain("pwd", resolved.DisplayCommand, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void compound_mkdir_and_write_command_is_not_mapped_to_directory_creation()
+    {
+        var environment = new RuntimeCommandEnvironment(
+            OperatingSystemKind.Linux,
+            ShellKind.Bash,
+            "/workspace");
+        const string rawCommand =
+            "mkdir -p artifacts && echo 'NEBULA-CORPUS-WRITE-001' > artifacts/benchmark-output.txt";
+        var request = parser.Parse(
+            "Crie artifacts/benchmark-output.txt com exatamente NEBULA-CORPUS-WRITE-001.",
+            rawCommand,
+            environment.WorkingDirectory);
+
+        var resolved = resolver.Resolve(request, environment);
+
+        Assert.Equal(rawCommand, resolved.DisplayCommand);
+        Assert.Contains("artifacts/benchmark-output.txt", resolved.DisplayCommand);
+    }
+
     private static RuntimeCommandEnvironment WindowsPowerShell() =>
         new(
             OperatingSystemKind.Windows,

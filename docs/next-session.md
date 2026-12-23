@@ -1,6 +1,32 @@
-# Continuidade em 2026-12-16
+# Continuidade em 2026-12-22
 
 ## Última atualização
+
+O executor de benchmarks agora prepara somente os arquivos de cada caso.
+`write-read-marker-v1` começa vazio. O CLI usa a raiz temporária durante a
+execução e restaura a configuração anterior ao sair. Execute os casos em
+série, pois a raiz do runtime é compartilhada no processo.
+
+O runner reconhece escrita literal com `mkdir && echo`, exige leitura posterior
+à escrita quando solicitada e preserva a verificação de leituras repetidas.
+Para projetos .NET, o runner resolve o diretório do projeto e cobra evidência de
+`dotnet run` quando solicitado. A política verifica a existência e a contenção
+do projeto na raiz ativa. O planejador continua responsável por propor a execução.
+
+Próxima validação em ambiente descartável com Ollama e PostgreSQL: começar por
+`write-read-marker-v1` e `build-run-fixture-v1`, depois executar os três casos
+de alteração de código. Conferir artefatos e respostas exatas além das métricas.
+O teste do runner usa terminal simulado e política real. O ensaio anterior com
+modelo real cobriu somente `read-marker-v1`.
+
+Validação no Toolbox `dotnet-dev` em 22/12/2026 com
+`dotnet build Nebula.slnx --no-restore -p:JavaSdkDirectory=/opt/microsoft-jdk-21`.
+Build completo com Android em 97,74 s, zero erros e três avisos (XA0033 na
+detecção da versão do JDK e dois XA0141 do SkiaSharp para páginas de 16 KB).
+Agent 1.087, Autonomy 63, App 58, Web 27 e Habitat 16 passaram. As 13 integrações
+opcionais de PostgreSQL e container foram ignoradas. O CLI listou os seis casos.
+
+## Histórico
 
 Web liveness/readiness implementados. `/health/live` não depende de serviços; `/health/ready` confere AgentRunBackgroundService (1 s), PostgreSQL e Ollama (2 s), saída anônima e sem exceções. Compose consulta o endpoint via Bash da imagem ASP.NET (30 s/5 s/3 tentativas, período inicial 180 s); `bash -n` e parse PyYAML passaram no Toolbox. Testes Web passaram (27). O build integral mais recente compilou os projetos .NET, mas Android falhou com XA0030: Toolbox tem JDK 25.0.4.1 e Android exige JDK 21. `sudo` requer senha; tentativa de forçar net10.0 foi inválida por assets/cache, não usar. Repetir build em Toolbox/container com JDK 21. O worker de autonomia roda em processo CLI separado do Web; health compartilhado exige heartbeat persistente e política que não marque como defeito quando a autonomia estiver desativada. `docker compose config` ainda precisa validação quando o plugin estiver disponível.
 
