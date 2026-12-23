@@ -2,6 +2,15 @@
 
 ## Última atualização
 
+No ensaio de escrita de 22/12, o binário de `eec38e3` gravou 26 bytes para
+o marcador de 23 bytes de `write-read-marker-v1`. O prefixo era o BOM UTF-8
+(`EF BB BF`). A leitura como texto removia esse prefixo. O teste
+`file_write_content_is_inferred_from_echo_redirection_when_missing` passou a
+comparar bytes, falhou antes da correção e passou após mudar o FileWrite do
+runner para a sobrecarga UTF-8 sem BOM. A mudança vale também para regravações.
+No Toolbox passaram 1.087 testes Agent, com oito integrações opcionais ignoradas.
+O CLI compilou sem erros ou avisos.
+
 O executor de benchmarks agora prepara somente os arquivos de cada caso.
 `write-read-marker-v1` começa vazio. O CLI usa a raiz temporária durante a
 execução e restaura a configuração anterior ao sair. Execute os casos em

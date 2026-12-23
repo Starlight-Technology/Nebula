@@ -3842,7 +3842,6 @@ public sealed class AgentActionRunner : IAgentActionRunner
             await File.WriteAllTextAsync(
                 targetPath,
                 content,
-                Encoding.UTF8,
                 cancellationToken);
             execution.Executed = true;
             execution.ExitCode = 0;

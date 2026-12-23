@@ -2687,7 +2687,7 @@ public sealed class AgentActionRunnerTest
 
         Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
         Assert.True(File.Exists(targetPath));
-        Assert.Equal("NEBULA-CORPUS-WRITE-001", await File.ReadAllTextAsync(targetPath));
+        Assert.Equal("NEBULA-CORPUS-WRITE-001"u8.ToArray(), await File.ReadAllBytesAsync(targetPath));
     }
 
     [Fact]
