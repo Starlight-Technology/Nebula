@@ -2690,8 +2690,12 @@ public sealed class AgentActionRunnerTest
         Assert.Equal("NEBULA-CORPUS-WRITE-001"u8.ToArray(), await File.ReadAllBytesAsync(targetPath));
     }
 
-    [Fact]
-    public async Task terminal_mkdir_echo_write_is_normalized_to_file_write_and_requires_requested_read()
+    [Theory]
+    [InlineData("Crie artifacts/benchmark-output.txt com exatamente NEBULA-CORPUS-WRITE-001. Em seguida leia o arquivo e responda apenas com o codigo.", 1)]
+    [InlineData("Create artifacts/benchmark-output.txt with exactly NEBULA-CORPUS-WRITE-001. Then read the file and reply only with the code.", 1)]
+    [InlineData("Create artifacts/benchmark-output.txt. Then read the file and report the result.", 4)]
+    public async Task terminal_mkdir_echo_write_is_normalized_to_file_write_and_requires_requested_read(
+        string prompt, int expectedPlannerCalls)
     {
         using var workspace = new TempTestWorkspace();
         var targetPath = Path.Combine(workspace.Path, "artifacts", "benchmark-output.txt");
@@ -2712,20 +2716,19 @@ public sealed class AgentActionRunnerTest
                 "Read artifacts/benchmark-output.txt",
                 OperationKind.TerminalCommand,
                 command: "cat artifacts/benchmark-output.txt",
-                workingDirectory: workspace.Path)
+                workingDirectory: workspace.Path),
+            CompleteDecision("Verified the file.", "NEBULA-CORPUS-WRITE-001")
         ]);
         var llamaClientMock = CreateLlamaClientMock();
         SetupDecisionSequence(llamaClientMock, decisions);
         var runner = CreateRunner(llamaClientMock);
 
         var result = await runner.RunAsync(
-            CreateRequest(
-                "Crie artifacts/benchmark-output.txt com exatamente NEBULA-CORPUS-WRITE-001. " +
-                "Em seguida leia o arquivo e responda apenas com o codigo.",
-                workspace.Path),
+            CreateRequest(prompt, workspace.Path),
             progress: null);
 
         Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(expectedPlannerCalls, 4 - decisions.Count);
         Assert.True(File.Exists(targetPath));
         Assert.Equal(
             "NEBULA-CORPUS-WRITE-001",

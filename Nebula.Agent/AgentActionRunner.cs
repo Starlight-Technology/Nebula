@@ -95,6 +95,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         @"\A\s*dotnet\s+(?:build|test|run|format|publish)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex SingleWriteReadRequest = new(
+        @"\A\s*(?:Crie|Create) (?<path>(?:[\w-]+/)*[\w-]+\.txt) (?:com exatamente|with exactly) (?<code>[A-Za-z0-9_-]{1,200})\. (?:Em seguida leia o arquivo e responda (?:apenas|somente) com o c[oó]digo|Then read the file and (?:reply|answer) only with the code)\.?\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private static readonly Regex ReadAfterWriteRequestRegex = new(
         @"\b(?:em\s+seguida|depois|then|after(?:wards)?)\s*,?\s*(?:leia|read)\s+(?:o\s+|the\s+)?(?:arquivo|file)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1189,6 +1193,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 localDecision = true;
                 decisionAttempt = DecisionAttempt.Success(completion);
             }
+            else if (checkReadAfterWrite && TryPlanReadAfterWrite(session) is { } readDecision)
+            {
+                checkReadAfterWrite = false;
+                localDecision = true;
+                decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken, readDecision);
+            }
             else if (checkReadAfterWrite && TryCompleteReadAfterWrite(session) is { } readAfterWriteCompletion)
             {
                 checkReadAfterWrite = false;
@@ -1480,50 +1490,62 @@ public sealed class AgentActionRunner : IAgentActionRunner
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
-    private static AgentActionDecision? TryCompleteReadAfterWrite(AgentActionSession session)
+    private static AgentActionDecision? TryPlanReadAfterWrite(AgentActionSession session)
     {
-        if (session.IsDryRun ||
-            session.Request.ParentRunId.HasValue ||
-            !VerbatimAnswerRequestRegex.IsMatch(session.Request.Prompt) ||
-            !ReadAfterWriteRequestRegex.IsMatch(session.Request.Prompt) ||
+        if (session.IsDryRun || session.Request.ParentRunId.HasValue || session.StepNumber != 2 ||
             session.Plan.Any(step => step.Status != "completed"))
         {
             return null;
         }
 
-        var write = session.Evidence.LastOrDefault(evidence =>
-            evidence.Success &&
-            evidence.OperationKind == OperationKind.FileWrite &&
-            !string.IsNullOrWhiteSpace(evidence.FilePath));
-        if (write?.FilePath is null)
+        var request = SingleWriteReadRequest.Match(session.Request.Prompt);
+        if (!request.Success)
         {
             return null;
         }
 
-        var read = session.Evidence.LastOrDefault(evidence =>
-            evidence.Success &&
-            evidence.OperationKind == OperationKind.FileRead &&
-            evidence.CreatedAt > write.CreatedAt &&
-            string.Equals(evidence.FilePath, write.FilePath, StringComparison.Ordinal) &&
-            !string.IsNullOrWhiteSpace(evidence.StdOut));
-        if (read?.StdOut is null)
+        var path = Path.GetFullPath(request.Groups["path"].Value, session.WorkingDirectory);
+        var write = session.Evidence.LastOrDefault(item => item.OperationKind == OperationKind.FileWrite);
+        if (write is not { Success: true } || !string.Equals(write.FilePath, path, StringComparison.Ordinal) ||
+            !PathContainment.IsUnder(path, session.WorkingDirectory) || !File.Exists(path) ||
+            new FileInfo(path).LinkTarget is not null)
         {
             return null;
         }
 
-        var readPath = read.FilePath!;
-        var fileName = Path.GetFileName(readPath);
-        if (string.IsNullOrWhiteSpace(fileName) ||
-            !session.Request.Prompt.Contains(fileName, StringComparison.OrdinalIgnoreCase) ||
-            !session.TryGetUnchangedFileRead(readPath, out _))
+        return new AgentActionDecision
+        {
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Crie", StringComparison.OrdinalIgnoreCase)
+                ? "Conferindo o código no arquivo gravado."
+                : "Checking the code in the written file.",
+            Action = new AgentToolAction
+            {
+                Objective = "Read the file after writing it",
+                TargetPath = path,
+                OperationKind = OperationKind.FileRead,
+                RequiresSafetyReview = true
+            }
+        };
+    }
+
+    private static AgentActionDecision? TryCompleteReadAfterWrite(AgentActionSession session)
+    {
+        var request = SingleWriteReadRequest.Match(session.Request.Prompt);
+        if (!request.Success || session.IsDryRun || session.Request.ParentRunId.HasValue ||
+            session.StepNumber != 3 || session.Plan.Any(step => step.Status != "completed"))
         {
             return null;
         }
 
-        var content = read.StdOut.Trim();
-        if (content.Length is 0 or > 200 ||
-            content.Contains('\n') ||
-            content.Contains('\r'))
+        var path = Path.GetFullPath(request.Groups["path"].Value, session.WorkingDirectory);
+        var write = session.Evidence.LastOrDefault(item => item.OperationKind == OperationKind.FileWrite);
+        var read = session.Evidence.LastOrDefault(item => item.OperationKind == OperationKind.FileRead);
+        if (write is not { Success: true } || read is not { Success: true, StdOut: not null } ||
+            read.CreatedAt <= write.CreatedAt ||
+            !string.Equals(write.FilePath, path, StringComparison.Ordinal) ||
+            !string.Equals(read.FilePath, path, StringComparison.Ordinal) ||
+            !string.Equals(request.Groups["code"].Value, read.StdOut, StringComparison.Ordinal) ||
+            !session.TryGetUnchangedFileRead(path, out _))
         {
             return null;
         }
@@ -1531,9 +1553,8 @@ public sealed class AgentActionRunner : IAgentActionRunner
         return new AgentActionDecision
         {
             IsComplete = true,
-            CompletionMessage = content,
-            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Leia", StringComparison.OrdinalIgnoreCase) ||
-                               session.Request.Prompt.Contains("leia o arquivo", StringComparison.OrdinalIgnoreCase)
+            CompletionMessage = read.StdOut,
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Crie", StringComparison.OrdinalIgnoreCase)
                 ? "O arquivo escrito foi lido e contém o código solicitado."
                 : "The written file was read and contains the requested code."
         };

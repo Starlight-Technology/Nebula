@@ -2,6 +2,15 @@
 
 ## Última atualização
 
+Em `eec38e3`, o caso real de escrita concluiu com três FileWrites antes
+do FileRead. Para pedidos simples de criar um único .txt com código explícito,
+ler e devolver só o código, o runner agora propõe FileRead após a primeira
+escrita confirmada no caminho solicitado. Mantém validação, política, plano
+e verificação final. O encerramento local exige leitura posterior do mesmo
+arquivo, snapshot inalterado e código exato. Testes em português e inglês
+usam uma decisão do modelo. Pedido aberto continua no planejador. Agent
+passou 1.089 testes com oito integrações ignoradas e o CLI compilou sem avisos.
+
 No ensaio de escrita de 22/12, o binário de `eec38e3` gravou 26 bytes para
 o marcador de 23 bytes de `write-read-marker-v1`. O prefixo era o BOM UTF-8
 (`EF BB BF`). A leitura como texto removia esse prefixo. O teste
