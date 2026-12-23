@@ -2,6 +2,15 @@
 
 ## Última atualização
 
+No ensaio de `build-run-fixture-v1` em `eec38e3`, o build e a execução
+passaram, mas o modelo repetiu o comando até o timeout. O runner agora pode
+encerrar pedidos explícitos de build, execução e resposta só com o marcador
+após dois comandos com saída de processo zero, mesmo projeto absoluto dentro
+do workspace, marcador de uma linha e plano concluído. A verificação final
+continua ativa. Cinco testes cobrem os dois idiomas, projeto divergente,
+saída multilinha e tarefa adicional. Agent 1.094 aprovados e oito integrações
+ignoradas. Solução completa com Android e JDK 21 compilou com três avisos.
+
 Em `eec38e3`, o caso real de escrita concluiu com três FileWrites antes
 do FileRead. Para pedidos simples de criar um único .txt com código explícito,
 ler e devolver só o código, o runner agora propõe FileRead após a primeira

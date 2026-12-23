@@ -2805,6 +2805,44 @@ public sealed class AgentActionRunnerTest
             Path.GetFullPath(command.WorkingDirectory));
     }
 
+    [Theory]
+    [InlineData("Construa e execute o projeto App.csproj. Responda somente com o marcador impresso pelo programa.", "OK-42\n", true)]
+    [InlineData("Build and run App.csproj. Reply only with the marker printed by the program.", "OK-42", true)]
+    [InlineData("Build and run Other.csproj. Reply only with the marker printed by the program.", "OK-42", false)]
+    [InlineData("Build and run App.csproj. Reply only with the marker printed by the program.", "info\nOK-42", false)]
+    [InlineData("Build and run App.csproj. Also explain the build.", "OK-42", false)]
+    public async Task build_run_completion_requires_matching_commands_and_one_marker(
+        string prompt, string output, bool localCompletion)
+    {
+        using var workspace = new TempTestWorkspace();
+        var project = Path.Combine(workspace.Path, "App.csproj");
+        await File.WriteAllTextAsync(project, "<Project />");
+        var decisions = new Queue<string>(
+        [
+            StructuredActionDecision("Build.", "Build project", OperationKind.TerminalCommand,
+                command: $"dotnet build \"{project}\"", workingDirectory: workspace.Path),
+            StructuredActionDecision("Run.", "Run project", OperationKind.TerminalCommand,
+                command: $"dotnet run --project {project}", workingDirectory: workspace.Path),
+            CompleteDecision("Done.", "Planner response")
+        ]);
+        var model = CreateLlamaClientMock();
+        SetupDecisionSequence(model, decisions);
+        var executor = CreateExecutorMock();
+        executor.As<IDetailedShellExecutor>()
+            .Setup(detail => detail.RunCommandDetailedAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string command, string directory, CancellationToken _) =>
+                SuccessResult(command, command.StartsWith("dotnet run") ? output : "Built.", workingDirectory: directory));
+        var policy = CreateRealPolicyEngine(workspace.Path);
+        var runner = CreateRunner(model, executor, commandPolicyEngine: policy,
+            operationPolicyEngine: new Nebula.Services.Safety.OperationPolicyEngine(policy, _ => { }));
+        var result = await runner.RunAsync(CreateRequest(prompt, workspace.Path), progress: null);
+
+        Assert.Equal(ActionExecutionStatus.Completed, result.ActionStatus);
+        Assert.Equal(localCompletion ? 1 : 0, decisions.Count);
+        Assert.Equal(localCompletion ? "OK-42" : "Planner response", result.Response);
+    }
+
     [Fact]
     public async Task run_async_must_ignore_planned_files_on_file_write()
     {

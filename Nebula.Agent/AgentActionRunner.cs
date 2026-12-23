@@ -103,6 +103,10 @@ public sealed class AgentActionRunner : IAgentActionRunner
         @"\b(?:em\s+seguida|depois|then|after(?:wards)?)\s*,?\s*(?:leia|read)\s+(?:o\s+|the\s+)?(?:arquivo|file)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex SingleBuildRunRequest = new(
+        @"\A\s*(?:Construa e execute o projeto |Build and run (?:the project )?)(?<path>(?:[\w-]+/)*[\w-]+\.csproj)\. (?:Responda (?:somente|apenas) com o marcador impresso pelo programa|Reply only with the marker printed by the program)\.?\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private static readonly Regex ProjectExecutionRequestRegex = new(
         @"(?:^|[.!?]\s+)(?:construa e |build and )?(?:execute|rode|run)\s+(?:(?:o projeto |the project )?(?:com |with )?dotnet\s+run\b|[^.!?\r\n]{0,80}\.csproj\b)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1131,6 +1135,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
         var waitingForAction = !session.IsDryRun;
         var checkSingleRead = false;
         var checkSingleListing = false;
+        var checkBuildRun = false;
         var checkReadAfterWrite = false;
         var attempts = 0;
         var runId = session.Request.RunId?.ToString("N") ?? "unbound";
@@ -1193,6 +1198,12 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 localDecision = true;
                 decisionAttempt = DecisionAttempt.Success(completion);
             }
+            else if (checkBuildRun && TryCompleteBuildRun(session) is { } buildCompletion)
+            {
+                checkBuildRun = false;
+                localDecision = true;
+                decisionAttempt = DecisionAttempt.Success(buildCompletion);
+            }
             else if (checkReadAfterWrite && TryPlanReadAfterWrite(session) is { } readDecision)
             {
                 checkReadAfterWrite = false;
@@ -1209,6 +1220,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
             {
                 checkSingleRead = false;
                 checkSingleListing = false;
+                checkBuildRun = false;
                 checkReadAfterWrite = false;
                 decisionAttempt = await TryGenerateDecisionAsync(session, cancellationToken);
             }
@@ -1379,6 +1391,7 @@ public sealed class AgentActionRunner : IAgentActionRunner
                 session.CompleteStep(decision.Action!.Objective, actionResult.Observation);
                 checkSingleRead = !session.IsDryRun && session.StepNumber == 2;
                 checkSingleListing = !session.IsDryRun && session.StepNumber == 2;
+                checkBuildRun = !session.IsDryRun && session.StepNumber == 3;
                 checkReadAfterWrite = !session.IsDryRun &&
                                       ReadAfterWriteRequestRegex.IsMatch(session.Request.Prompt);
             }
@@ -1490,6 +1503,42 @@ public sealed class AgentActionRunner : IAgentActionRunner
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
+    private static AgentActionDecision? TryCompleteBuildRun(AgentActionSession session)
+    {
+        if (session.Request.ParentRunId.HasValue || session.Plan.Any(step => step.Status != "completed") ||
+            session.Evidence is not [var build, var run] ||
+            run.StdOut is null || !Regex.IsMatch(run.StdOut, @"\A[A-Za-z0-9_-]{1,200}\r?\n?\z"))
+        {
+            return null;
+        }
+
+        var request = SingleBuildRunRequest.Match(session.Request.Prompt);
+        if (!request.Success)
+        {
+            return null;
+        }
+
+        var project = Path.GetFullPath(request.Groups["path"].Value, session.WorkingDirectory);
+        if (!PathContainment.IsUnder(project, session.WorkingDirectory) || !File.Exists(project) ||
+            !Matches(build, "dotnet build") || !Matches(run, "dotnet run --project"))
+        {
+            return null;
+        }
+
+        return new AgentActionDecision
+        {
+            IsComplete = true,
+            CompletionMessage = run.StdOut.TrimEnd('\r', '\n'),
+            ReasoningSummary = session.Request.Prompt.TrimStart().StartsWith("Construa", StringComparison.OrdinalIgnoreCase)
+                ? "O projeto compilou e imprimiu o marcador solicitado."
+                : "The project built and printed the requested marker."
+        };
+
+        bool Matches(ExecutionEvidence evidence, string command) =>
+            evidence is { OperationKind: OperationKind.TerminalCommand, Executed: true, Success: true, ExitCode: 0 } &&
+            (evidence.Command == $"{command} {project}" || evidence.Command == $"{command} \"{project}\"");
+    }
+
     private static AgentActionDecision? TryPlanReadAfterWrite(AgentActionSession session)
     {
         if (session.IsDryRun || session.Request.ParentRunId.HasValue || session.StepNumber != 2 ||
@@ -1599,6 +1648,14 @@ public sealed class AgentActionRunner : IAgentActionRunner
         if (!VerbatimAnswerRequestRegex.IsMatch(session.Request.Prompt))
         {
             return completionMessage;
+        }
+
+        if (SingleBuildRunRequest.IsMatch(session.Request.Prompt))
+        {
+            var verified = TryCompleteBuildRun(session);
+            return verified is null
+                ? completionMessage
+                : UseVerbatimAnswer(completionMessage, verified.CompletionMessage, ref verbatimAnswer);
         }
 
         var fileRead = session.Evidence
